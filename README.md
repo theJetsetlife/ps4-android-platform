@@ -64,3 +64,13 @@ framebuffer is queued or active. After a failed import, check `cleanup_error`
 and release any populated slot. A GEM close failure requires connection
 recovery. The composer service still needs to load the mapper and drive these
 calls from its client-target cache.
+
+For Composer3 Buffer commands, initialize a `ps4_target_cache` with the
+negotiated number of empty slots. Bind it to one display and KMS connection.
+Call `ps4_resolve_target` with the slot index and optional handle. A null
+handle reuses that slot's buffer. Pass each command's acquire fence separately
+to presentation. Replacing a slot can displace both an active frame and a
+pending flip. Call `ps4_collect_targets` after flip completion or a synchronous
+modeset to retire displaced buffers. After disabling the output, call
+`ps4_clear_targets` before freeing slot storage. A failed clear can partially
+release the cache and must be retried before discarding it.

@@ -94,9 +94,12 @@ callbacks and simulated framebuffer registration and removal.
 
 ```sh
 d=hardware/ps4/graphics
+clang -Wall -Wextra -Werror -fsanitize=address,undefined -I"$LIBDRM_SOURCE/include/drm" \
+  -c "$d/present.c" -o out/present_host.o
 clang++ -Wall -Wextra -Werror -fsanitize=address,undefined \
   -I"$SYSTEM_CORE/libcutils/include" -I"$HARDWARE_INTERFACES/graphics/mapper/stable-c/include" \
   -idirafter "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include" \
-  "$d/client_target.cpp" "$d/tests/client_target_test.cpp" -o out/client_target_test
+  -I"$LIBDRM_SOURCE/include/drm" "$d/client_target.cpp" "$d/tests/client_target_test.cpp" \
+  out/present_host.o -Wl,--wrap=ioctl -o out/client_target_test
 out/client_target_test
 ```

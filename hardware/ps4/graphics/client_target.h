@@ -28,6 +28,29 @@ int ps4_import_client_target(struct ps4_client_target *slot, const struct AIMapp
 /* Run on the display thread. Retains ownership while queued or displayed. */
 int ps4_release_client_target(struct ps4_client_target *slot);
 
+/* Zero-initialize once per display connection. Only the display thread
+ * may access this cache. The caller supplies storage for count empty slots.
+ * Keep acquire fences per command, outside this cache. */
+struct ps4_target_cache {
+    const struct AIMapper *mapper;
+    const struct ps4_display *display;
+    int kms_fd;
+    int32_t count;
+    struct ps4_client_target *slots;
+    struct ps4_client_target displaced[2];
+    struct ps4_client_target scratch;
+    int connection_error;
+};
+
+/* Null raw reuses the cached handle. Consume the framebuffer before the next
+ * slot update. A connection_error requires teardown before further imports. */
+int ps4_resolve_target(struct ps4_target_cache *cache, int32_t slot,
+                       const struct native_handle *raw, uint32_t *framebuffer);
+/* Collect displaced targets after retirement. Clear after display disable.
+ * Keep storage alive and retry clear on failure. */
+int ps4_collect_targets(struct ps4_target_cache *cache);
+int ps4_clear_targets(struct ps4_target_cache *cache);
+
 #ifdef __cplusplus
 }
 #endif

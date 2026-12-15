@@ -59,3 +59,77 @@ int ps4_import_client_target(ps4_client_target *slot, const AIMapper *mapper,
     }
     return status ? status : result.cleanup_error;
 }
+
+static bool in_use(const ps4_client_target &target) {
+    return target.framebuffer && (target.framebuffer == target.display->current ||
+                                  target.framebuffer == target.display->pending);
+}
+
+int ps4_collect_targets(ps4_target_cache *cache) {
+    if (!cache)
+        return -EINVAL;
+    int status = ps4_release_client_target(&cache->scratch);
+    for (auto &target : cache->displaced) {
+        if (in_use(target))
+            continue;
+        int error = ps4_release_client_target(&target);
+        if (!status)
+            status = error;
+    }
+    return status;
+}
+
+int ps4_resolve_target(ps4_target_cache *cache, int32_t index, const native_handle *raw,
+                       uint32_t *framebuffer) {
+    if (!cache || !cache->slots || index < 0 || index >= cache->count || !framebuffer)
+        return -EINVAL;
+    if (cache->connection_error)
+        return cache->connection_error;
+    auto &slot = cache->slots[index];
+    if (!raw) {
+        if (!slot.framebuffer)
+            return -ENOENT;
+        *framebuffer = slot.framebuffer;
+        return 0;
+    }
+    int status = ps4_collect_targets(cache);
+    if (status)
+        return status;
+    auto &next = cache->scratch;
+    status = ps4_import_client_target(&next, cache->mapper, raw, cache->display, cache->kms_fd);
+    if (status) {
+        if (next.cleanup_error)
+            cache->connection_error = next.cleanup_error;
+        return status;
+    }
+    if (in_use(slot)) {
+        // A single CRTC can hold one active framebuffer and one pending flip.
+        auto &save = cache->displaced[cache->displaced[0].buffer ? 1 : 0];
+        if (save.buffer)
+            return -EBUSY;
+        save = slot;
+    } else {
+        status = ps4_release_client_target(&slot);
+        if (status)
+            return status;
+    }
+    slot = next;
+    next = {};
+    *framebuffer = slot.framebuffer;
+    return 0;
+}
+
+int ps4_clear_targets(ps4_target_cache *cache) {
+    if (!cache || cache->count < 0 || (cache->count && !cache->slots))
+        return -EINVAL;
+    int status = ps4_collect_targets(cache);
+    for (const auto &target : cache->displaced)
+        if (!status && target.buffer)
+            status = -EBUSY;
+    for (int32_t i = 0; i < cache->count; ++i) {
+        int error = ps4_release_client_target(&cache->slots[i]);
+        if (!status)
+            status = error;
+    }
+    return status;
+}
