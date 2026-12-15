@@ -36,6 +36,7 @@ cc_library_shared {
     srcs: [
         "client_target.cpp",
         "discovery.c",
+        "hotplug.c",
         "minigbm.cpp",
         "present.c",
         "scanout.c",
