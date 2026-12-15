@@ -44,8 +44,16 @@ int ps4_present_hdmi(struct ps4_hdmi *output, int kms_fd,
                      uint32_t framebuffer, int acquire_fence, uint64_t cookie,
                      uint32_t *retired);
 
-/* Dispatch one complete DRM event. Return 1 and the retired framebuffer on
- * completion, 0 for unrelated events, or negative errno for invalid input. */
+/* Sole reader on a dedicated flip-event fd. Consume one available batch.
+ * Return 1 on retirement, 0 for unrelated records, -EAGAIN if empty.
+ * A malformed batch (-EPROTO) requires connection recovery. */
+int ps4_dispatch_flips(struct ps4_display *display, int fd, uint32_t *retired);
+
+/* Release this output after draining its pending flip. On success the
+ * returned framebuffer (if nonzero) can be removed. */
+int ps4_disable_hdmi(struct ps4_hdmi *output, int fd, uint32_t *retired);
+
+/* Dispatch a single event from a caller-owned event loop. */
 int ps4_complete_flip(struct ps4_display *display, const void *event,
                       uint32_t bytes, uint32_t *retired);
 

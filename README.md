@@ -37,3 +37,12 @@ Call `ps4_present_hdmi` with the same timing until a mode change. A return of
 1 means SETCRTC completed synchronously. A return of 0 requires a matching
 flip event. If a same-mode event flip returns EINVAL, the library tries
 SETCRTC and remembers that path only after success. Hardware validation remains pending.
+
+On a dedicated flip-event connection, call `ps4_dispatch_flips` from the
+display thread when the fd becomes readable. It consumes one batch and
+returns 1 only when a matching event retires a framebuffer. Use
+`ps4_complete_flip` instead when an existing event loop owns DRM reads.
+If a malformed batch consumes a completion, keep both buffers alive until
+the connection is torn down. For normal shutdown, drain the pending flip,
+call `ps4_disable_hdmi`, then remove the returned nonzero framebuffer.
+A failed disable leaves the display state and framebuffer ownership intact.

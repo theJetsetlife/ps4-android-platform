@@ -67,3 +67,7 @@ cc -Wall -Wextra -Werror -fsanitize=address,undefined -I"$LIBDRM_SOURCE/include/
   "$d/present.c" "$d/discovery.c" "$d/tests/discovery_test.c" -Wl,--wrap=ioctl -o out/discovery_test
 out/discovery_test
 ```
+
+Repeat the presentation test command with `tests/events_test.c` and
+`out/events_test` to exercise batch reads through a host pipe and simulated
+KMS shutdown. No GPU or guest is required.

@@ -2,6 +2,8 @@
 #include <drm.h>
 #include <errno.h>
 #include <linux/sync_file.h>
+#include <poll.h>
+#include <unistd.h>
 #include <string.h>
 #include <sys/ioctl.h>
 
@@ -138,4 +140,63 @@ int ps4_present_hdmi(struct ps4_hdmi *output, int fd,
     if (fallback)
         output->synchronous = 1;
     return 1;
+}
+
+int ps4_dispatch_flips(struct ps4_display *d, int fd, uint32_t *retired) {
+    if (!d || fd < 0 || !retired)
+        return -EINVAL;
+    struct pollfd p = {.fd = fd, .events = POLLIN};
+    if (poll(&p, 1, 0) < 0)
+        return -errno;
+    if (!(p.revents & POLLIN)) {
+        if (p.revents & POLLNVAL)
+            return -EBADF;
+        return p.revents & (POLLERR | POLLHUP) ? -EIO : -EAGAIN;
+    }
+
+    /* DRM returns complete records. Commit retirement only after validating
+     * the entire batch. There can be only one outstanding flip. */
+    unsigned char data[4096];
+    ssize_t bytes = read(fd, data, sizeof(data));
+    if (bytes < 0)
+        return -errno;
+    if (!bytes)
+        return -EIO;
+    struct ps4_display next = *d;
+    uint32_t old = 0;
+    int completed = 0;
+    for (size_t offset = 0; offset < (size_t)bytes;) {
+        struct drm_event header;
+        size_t left = (size_t)bytes - offset;
+        if (left < sizeof(header))
+            return -EPROTO;
+        memcpy(&header, data + offset, sizeof(header));
+        if (header.length < sizeof(header) || header.length > left)
+            return -EPROTO;
+        int result = ps4_complete_flip(&next, data + offset, header.length, &old);
+        if (result < 0)
+            return -EPROTO;
+        completed |= result;
+        offset += header.length;
+    }
+    if (completed) {
+        *d = next;
+        *retired = old;
+    }
+    return completed;
+}
+
+int ps4_disable_hdmi(struct ps4_hdmi *output, int fd, uint32_t *retired) {
+    if (!output || !output->connector || !output->display.crtc || fd < 0 || !retired)
+        return -EINVAL;
+    if (output->display.pending)
+        return -EBUSY;
+    if (output->display.current) {
+        struct drm_mode_crtc request = {.crtc_id = output->display.crtc};
+        if (ioctl(fd, DRM_IOCTL_MODE_SETCRTC, &request) < 0)
+            return -errno;
+    }
+    *retired = output->display.current;
+    *output = (struct ps4_hdmi){0};
+    return 0;
 }
