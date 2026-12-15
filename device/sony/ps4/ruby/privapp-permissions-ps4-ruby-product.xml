@@ -1,0 +1,35 @@
+<permissions>
+    <privapp-permissions package="com.google.android.setupwizard">
+        <permission name="android.permission.CHANGE_COMPONENT_ENABLED_STATE" />
+        <permission name="android.permission.CHANGE_CONFIGURATION" />
+        <permission name="android.permission.DISPATCH_PROVISIONING_MESSAGE" />
+        <permission name="android.permission.INTERACT_ACROSS_USERS" />
+        <permission name="android.permission.MANAGE_TIME_AND_ZONE_DETECTION" />
+        <permission name="android.permission.MANAGE_USERS" />
+        <permission name="android.permission.MODIFY_DAY_NIGHT_MODE" />
+        <permission name="android.permission.NOTIFICATION_DURING_SETUP" />
+        <permission name="android.permission.SET_TIME" />
+        <permission name="android.permission.SET_TIME_ZONE" />
+        <permission name="android.permission.START_ACTIVITIES_FROM_BACKGROUND" />
+        <permission name="android.permission.STATUS_BAR" />
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+        <deny-permission name="android.permission.BACKUP" />
+        <deny-permission name="android.permission.CONNECTIVITY_INTERNAL" />
+        <deny-permission name="android.permission.INVOKE_CARRIER_SETUP" />
+        <deny-permission name="android.permission.LOCAL_MAC_ADDRESS" />
+        <deny-permission name="android.permission.LOCATION_HARDWARE" />
+        <deny-permission name="android.permission.MANAGE_FINGERPRINT" />
+        <deny-permission name="android.permission.MANAGE_USB" />
+        <deny-permission name="android.permission.MASTER_CLEAR" />
+        <deny-permission name="android.permission.MODIFY_PHONE_STATE" />
+        <deny-permission name="android.permission.OVERRIDE_WIFI_CONFIG" />
+        <deny-permission name="android.permission.PERFORM_CDMA_PROVISIONING" />
+        <deny-permission name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
+        <deny-permission name="android.permission.READ_WIFI_CREDENTIAL" />
+        <deny-permission name="android.permission.REBOOT" />
+        <deny-permission name="android.permission.SET_BIOMETRIC_DIALOG_ADVANCED" />
+        <deny-permission name="android.permission.SHUTDOWN" />
+        <deny-permission name="android.permission.SUBSTITUTE_NOTIFICATION_APP_NAME" />
+        <deny-permission name="android.permission.WRITE_APN_SETTINGS" />
+    </privapp-permissions>
+</permissions>

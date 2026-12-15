@@ -1,0 +1,46 @@
+<permissions>
+    <privapp-permissions package="com.google.android.desktop.identity.login">
+        <permission name="android.permission.MANAGE_USERS" />
+        <permission name="android.permission.REPORT_UI_LATENCY_STATS" />
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+    </privapp-permissions>
+    <privapp-permissions package="com.google.android.apps.nexuslauncher">
+        <permission name="android.permission.ALLOW_SLIPPERY_TOUCHES" />
+        <permission name="android.permission.BIND_APPWIDGET" />
+        <permission name="android.permission.BROADCAST_CLOSE_SYSTEM_DIALOGS" />
+        <permission name="android.permission.CONTROL_REMOTE_APP_TRANSITION_ANIMATIONS" />
+        <permission name="android.permission.READ_REMOTE_TASKS" />
+        <permission name="android.permission.REPORT_UI_LATENCY_STATS" />
+        <permission name="android.permission.REQUEST_TASK_HANDOFF" />
+        <permission name="android.permission.SET_UNRESTRICTED_KEEP_CLEAR_AREAS" />
+        <permission name="android.permission.START_TASKS_FROM_RECENTS" />
+        <permission name="android.permission.STATUS_BAR" />
+        <permission name="android.permission.STOP_APP_SWITCHES" />
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+        <deny-permission name="android.permission.ACCESS_CONTEXTUAL_SEARCH" />
+        <deny-permission name="android.permission.ACCESS_HIDDEN_PROFILES_FULL" />
+        <deny-permission name="android.permission.PACKAGE_USAGE_STATS" />
+        <deny-permission name="android.permission.PERSONAL_CONTEXT_HOST_INSIGHT_SURFACE" />
+        <deny-permission name="android.permission.PERSONAL_CONTEXT_PUBLISH_HINTS" />
+        <deny-permission name="android.permission.PERSONAL_CONTEXT_READ_SETTINGS" />
+        <deny-permission name="android.permission.PERSONAL_CONTEXT_RECEIVE_INSIGHTS" />
+        <deny-permission name="android.permission.READ_SEARCH_INDEXABLES" />
+        <deny-permission name="android.permission.REGISTER_STATS_PULL_ATOM" />
+        <deny-permission name="android.permission.USE_ON_DEVICE_INTELLIGENCE" />
+    </privapp-permissions>
+    <privapp-permissions package="com.google.android.desktop.setupwizard">
+        <permission name="android.permission.CHANGE_CONFIGURATION" />
+        <permission name="android.permission.CHANGE_OVERLAY_PACKAGES" />
+        <permission name="android.permission.DISPATCH_PROVISIONING_MESSAGE" />
+        <permission name="android.permission.INTERACT_ACROSS_USERS" />
+        <permission name="android.permission.MANAGE_MULTIUSER_DEVICE_PROVISIONING_STATE" />
+        <permission name="android.permission.MANAGE_USERS" />
+        <permission name="android.permission.START_ACTIVITIES_FROM_BACKGROUND" />
+        <permission name="android.permission.STATUS_BAR" />
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+        <deny-permission name="android.permission.GET_ACCOUNTS_PRIVILEGED" />
+        <deny-permission name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
+        <deny-permission name="android.permission.SCHEDULE_EXACT_ALARM" />
+        <deny-permission name="android.permission.SHUTDOWN" />
+    </privapp-permissions>
+</permissions>

@@ -10,4 +10,8 @@ TARGET_CPU_ABI := x86_64
 TARGET_NO_BOOTLOADER := true
 TARGET_NO_KERNEL := true
 
+# Build the read-only system payload using the Ruby filesystem format.
+# The PS4 loader and physical partition layout are qualified separately.
+BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := erofs
+
 BOARD_VENDOR_SEPOLICY_DIRS += device/sony/ps4/sepolicy

@@ -27,7 +27,10 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.egl=mesa \
     ro.hardware.vulkan=radeon
 
-# Define the product for component builds while boot integration is in progress.
+# Size system.img from its contents without assuming a super partition.
+PRODUCT_USE_DYNAMIC_PARTITION_SIZE := true
+
+# No qualified kernel or loader handoff yet.
 PRODUCT_BUILD_BOOT_IMAGE := false
 PRODUCT_BUILD_INIT_BOOT_IMAGE := false
 PRODUCT_BUILD_VENDOR_BOOT_IMAGE := false
@@ -44,6 +47,8 @@ PRODUCT_PACKAGES += \
     NexusLauncherRelease \
     SetupWizardPrebuilt_cl3b \
     SetupWizardDesktopPrebuilt_cl3b \
-    Login
+    Login \
+    privapp-permissions-ps4-ruby-product.xml \
+    privapp-permissions-ps4-ruby-system_ext.xml
 PRODUCT_PACKAGE_OVERLAYS += device/sony/ps4/ruby/overlay
 endif

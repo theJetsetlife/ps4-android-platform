@@ -41,6 +41,7 @@ class RubyDesktopTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("NexusLauncherRelease", result.stdout)
         self.assertNotIn("ruby/overlay", result.stdout)
+        self.assertNotIn("privapp-permissions-ps4-ruby", result.stdout)
 
     def test_only_complete_matching_inputs_select_overlay(self):
         digest = hashlib.sha256(b"test").hexdigest()
@@ -55,7 +56,32 @@ class RubyDesktopTest(unittest.TestCase):
         for path in self.paths:
             self.assertIn(Path(path).stem, result.stdout.split())
         self.assertIn("device/sony/ps4/ruby/overlay", result.stdout)
+        for part in ("product", "system_ext"):
+            self.assertIn(f"privapp-permissions-ps4-ruby-{part}.xml", result.stdout.split())
         apk.write_bytes(b"changed")
         self.assertNotEqual(self.evaluate().returncode, 0)
         apk.unlink()
         self.assertNotEqual(self.evaluate().returncode, 0)
+
+    def test_partition_permission_scope(self):
+        source = Path(__file__).resolve().parents[2] / "device/sony/ps4/ruby"
+        expected = {
+            "product": {"com.google.android.setupwizard": (13, 18)},
+            "system_ext": {
+                "com.google.android.desktop.identity.login": (3, 0),
+                "com.google.android.desktop.setupwizard": (9, 4),
+                "com.google.android.apps.nexuslauncher": (12, 10),
+            },
+        }
+        for part, packages in expected.items():
+            root = ET.parse(source / f"privapp-permissions-ps4-ruby-{part}.xml").getroot()
+            self.assertEqual(root.tag, "permissions")
+            self.assertCountEqual((app.get("package") for app in root), packages.keys())
+            for app in root:
+                self.assertEqual(app.tag, "privapp-permissions")
+                grants = {p.get("name") for p in app.findall("permission")}
+                denied = {p.get("name") for p in app.findall("deny-permission")}
+                self.assertEqual(len(app), len(grants | denied))
+                self.assertEqual((len(grants), len(denied)), packages[app.get("package")])
+                for name in ("MASTER_CLEAR", "READ_WIFI_CREDENTIAL", "REBOOT", "SHUTDOWN"):
+                    self.assertNotIn("android.permission." + name, grants)

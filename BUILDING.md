@@ -67,7 +67,10 @@ allocator, mapper, Vulkan loader and graphics modules with the Android
 dependencies needed by Mesa. Meson then builds RADV and RadeonSI against
 that output. Only after staging the driver libraries does the same product
 run `droid`. The wrapper checks installed APK hashes and requires a nonempty
-system image. Confirm image freshness, actual partition contents, AVB and
+system image. The board requests EROFS with content-based sizing via
+`PRODUCT_USE_DYNAMIC_PARTITION_SIZE`. Check `BUILDING_SYSTEM_IMAGE` and
+the effective filesystem in the evaluated product. This does not set a
+physical partition size or select a PS4 loader. Confirm image freshness, actual partition contents, AVB and
 reproducibility separately. Apply the storage and retention rules in
 `requests.md` §6. This workflow does not supply a qualified kernel or enable
 disabled boot-image targets. Continue native Kbuild under Gate 1.

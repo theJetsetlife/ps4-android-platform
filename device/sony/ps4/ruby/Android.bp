@@ -64,3 +64,17 @@ android_app_import {
         "androidx.window.sidecar",
     ],
 }
+
+prebuilt_etc {
+    name: "privapp-permissions-ps4-ruby-product.xml",
+    src: "privapp-permissions-ps4-ruby-product.xml",
+    sub_dir: "permissions",
+    product_specific: true,
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-ps4-ruby-system_ext.xml",
+    src: "privapp-permissions-ps4-ruby-system_ext.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}

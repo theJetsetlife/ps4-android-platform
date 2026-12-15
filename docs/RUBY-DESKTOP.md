@@ -29,6 +29,19 @@ The [product configuration](../device/sony/ps4/ps4_android.mk) selects the four 
 
 Host checks used the pinned SDK tools, `build/soong/scripts/check_prebuilt_presigned_apk.py` with privileged, preprocessed and uncompressed dex checks, AAPT2 compile and dump of the two PS4 resource values, Blueprint bpfmt and a Make selection fixture. A rejected incomplete or modified set must not trigger any attempt to re-sign, alter permissions or disable a security check. The source tree has local Soong edits outside app_import.go. Actual installed files, resource precedence, user policy and runtime behavior require further checks.
 
+## Privileged permissions
+
+For the four pinned APKs, intersect the AAPT2 manifest requests with the Android 17 platform permissions whose protection flags include `privileged`. Check each entry against the same package and partition in the donor allowlists. This identified 69 requests. `SystemConfig.readPrivappPermissions` separates product from system_ext. `AppIdPermissionPolicy.checkPrivilegedPermissionAllowlistIfNeeded` treats a missing decision differently from an explicit denial on boot.
+
+| Partition and role | Allowed | Explicitly denied |
+| --- | ---: | ---: |
+| product setup | 13 | 18 |
+| system_ext desktop setup | 9 | 4 |
+| system_ext login | 3 | 0 |
+| system_ext launcher | 12 | 10 |
+
+The initial profile allows user provisioning, settings, launcher transitions and related UI operations. It withholds unverified capabilities including factory reset, Wi-Fi credential access, reboot, shutdown and telephony controls. These are deliberate compatibility limits pending real call-path evidence. Revisit denials against observed service failures without disabling enforcement. Source lists inspected were product `privapp-permissions-google-p.xml` and system_ext `privapp-permissions-google-se.xml` and `com.google.android.desktop.identity.login.xml`. No complete donor policy file is imported. This comparison excludes vendor-defined permissions and does not establish runtime grants.
+
 ## Desktop services and board assumptions
 
 - Vendor VINTF declares `vendor.google.desktop.IEcExecutor/default` version 2. The x86-64 executor (SHA-256 `21ae522951ed19a811a7ea6f7feb53bf5a46ed7b78231f46519f84031aecbea0`) depends on `libec_executor.dylib.so`, `libec_executor_aidl_V2.dylib.so`, Rust Binder and Binder NDK. The V2 library (SHA-256 `2e87b889ee63cfe554dd89b5568cdc971b515b5c1509c25c29bbdf8601e5bc06`) exports 21 request builders plus version and hash. The executor contains the BOOT28 hash string `2dfc14cf19e97a887f17030ea7a15ed2944e9b48`. Runtime negotiation is unverified.
