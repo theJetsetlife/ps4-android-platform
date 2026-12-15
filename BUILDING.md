@@ -155,3 +155,45 @@ clang++ -std=c++20 -DNDEBUG -Wall -Wextra -fsanitize=address,undefined \
   -Wl,--wrap=ioctl -o out/composer_target_test
 out/composer_target_test
 ```
+
+### Platform C++ linkage
+
+Build the Composer3 adapter with Soong for Android platform integration.
+The standalone NDK archive checks compilation. Its libc++ uses
+`std::__ndk1`, while the platform allocator and composer AIDL libraries
+use `std::__1`. The allocator passes a C++ string across this boundary,
+so a successful ELF link alone cannot establish compatibility.
+
+For an offline platform link check, set PLATFORM_CLANG to the Android 17
+platform Clang directory, ANDROID_SYSROOT to the API 37 NDK sysroot, and
+PS4_PRODUCT_OUT to the output of the matching PS4 platform build. Generate
+the AIDL headers above first.
+
+```sh
+d=hardware/ps4/graphics
+mkdir -p out/platform
+for source in "$d"/{composer_display,composer_target,composer_vsync,mapper_allocator,mapper_library}.cpp \
+    "$HARDWARE_INTERFACES/common/support/NativeHandle.cpp"; do
+  "$PLATFORM_CLANG/bin/clang++" --target=x86_64-linux-android37 --sysroot="$ANDROID_SYSROOT" \
+    -nostdinc++ -isystem "$PLATFORM_CLANG/include/c++/v1" \
+    -std=c++20 -O2 -fPIC -march=btver2 -mno-avx2 -mno-bmi2 -mno-fma \
+    -Iout/gen/include -I"$HARDWARE_INTERFACES/common/support/include" \
+    -I"$HARDWARE_INTERFACES/graphics/mapper/stable-c/include" \
+    -I"$SYSTEM_CORE/libcutils/include" -I"$LIBDRM_SOURCE/include/drm" \
+    -isystem "$FRAMEWORKS_NATIVE/libs/binder/ndk/include_cpp" \
+    -isystem "$FRAMEWORKS_NATIVE/libs/binder/ndk/include_platform" \
+    -c "$source" -o "out/platform/$(basename "${source%.cpp}").o"
+done
+vendor=$PS4_PRODUCT_OUT/system/vendor/lib64
+system=$PS4_PRODUCT_OUT/system/lib64
+"$PLATFORM_CLANG/bin/clang++" --target=x86_64-linux-android37 --sysroot="$ANDROID_SYSROOT" \
+  -nostdlib++ -shared -Wl,--no-undefined out/platform/*.o out/libps4_scanout.so \
+  "$vendor"/android.hardware.graphics.allocator-V3-ndk.so \
+  "$vendor"/android.hardware.graphics.composer3-V5-ndk.so \
+  "$vendor"/android.hardware.common-V2-ndk.so "$vendor"/libcutils.so \
+  "$system"/libbinder_ndk.so "$vendor"/libc++.so -ldl -o out/platform/libps4_composer_linkcheck.so
+readelf -d out/platform/libps4_composer_linkcheck.so
+```
+
+The check links the adapter against platform artifacts. Runtime loading,
+service registration and image integration require separate verification.
