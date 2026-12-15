@@ -1,4 +1,5 @@
 #include "composer_display.h"
+#include <aidl/android/hardware/graphics/composer3/IComposerClient.h>
 #include <cerrno>
 
 namespace ps4 {
@@ -115,6 +116,30 @@ int ComposerDisplay::stageClientTarget(
         return 0;
     int status = prepare(*command.clientTarget, prepared);
     return status ? status : 1;
+}
+
+int ComposerDisplay::stageClientTargetCommand(
+        int64_t displayId, int32_t commandIndex,
+        const aidl::android::hardware::graphics::composer3::DisplayCommand &command,
+        PreparedTarget &prepared,
+        std::vector<aidl::android::hardware::graphics::composer3::CommandResultPayload> &results) {
+    using namespace aidl::android::hardware::graphics::composer3;
+    if (commandIndex < 0)
+        return -EINVAL;
+    const int status = stageClientTarget(displayId, command, prepared);
+    if (status >= 0)
+        return status;
+
+    int32_t code = IComposerClient::EX_NO_RESOURCES;
+    if (command.display != displayId || fd_.get() < 0)
+        code = IComposerClient::EX_BAD_DISPLAY;
+    else if (status == -EINVAL || status == -ENOENT)
+        code = IComposerClient::EX_BAD_PARAMETER;
+    else if (status == -EOPNOTSUPP)
+        code = IComposerClient::EX_UNSUPPORTED;
+    results.push_back(CommandResultPayload::make<CommandResultPayload::Tag::error>(
+            CommandError{.commandIndex = commandIndex, .errorCode = code}));
+    return status;
 }
 
 int ComposerDisplay::present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError) {

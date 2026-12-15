@@ -1,5 +1,6 @@
 #include "../composer_target.h"
 #include "../composer_display.h"
+#include <aidl/android/hardware/graphics/composer3/IComposerClient.h>
 #include <cutils/native_handle.h>
 #include <cstdlib>
 #include <android/hardware/graphics/mapper/IMapper.h>
@@ -224,7 +225,11 @@ int main() {
     check(display.setClientTargetSlotCount(3) == -EINVAL);
     check(!display.setClientTargetSlotCount(0) && display.cache.count == 0);
     check(!display.setClientTargetSlotCount(1) && display.cache.count == 1);
-    check(display.stageClientTarget(7, command, out) == -ENODEV);
+    std::vector<CommandResultPayload> results;
+    check(display.stageClientTargetCommand(7, 3, command, out, results) == -ENODEV);
+    check(results.size() == 1);
+    const auto &error = results[0].get<CommandResultPayload::Tag::error>();
+    check(error.commandIndex == 3 && error.errorCode == IComposerClient::EX_BAD_DISPLAY);
     auto &target = command.clientTarget.emplace();
     target.buffer = std::move(b);
     target.dataspace = aidl::android::hardware::graphics::common::Dataspace::DISPLAY_P3;
@@ -234,7 +239,7 @@ int main() {
     target.hdrSdrRatio = 2.0f;
     check(display.prepare(target, out) == -EOPNOTSUPP && calls == before);
     target.hdrSdrRatio = 1.0f;
-    check(display.stageClientTarget(4, command, out) == 1);
+    check(display.stageClientTargetCommand(4, 4, command, out, results) == 1 && results.size() == 1);
     const uint64_t generation = out.sequence;
     check(!display.close() && freed == 3);
     check(fcntl(opened, F_GETFD) < 0 && errno == EBADF);

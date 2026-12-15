@@ -3,6 +3,7 @@
 #include <drm_mode.h>
 #include <aidl/android/hardware/graphics/composer3/ClientTarget.h>
 #include <aidl/android/hardware/graphics/composer3/DisplayCommand.h>
+#include <aidl/android/hardware/graphics/composer3/CommandResultPayload.h>
 
 namespace ps4 {
 
@@ -31,6 +32,11 @@ public:
     int stageClientTarget(int64_t displayId,
                           const aidl::android::hardware::graphics::composer3::DisplayCommand &command,
                           PreparedTarget &prepared);
+    // Append a Composer3 command error on failure. Return the staging status.
+    int stageClientTargetCommand(int64_t displayId, int32_t commandIndex,
+        const aidl::android::hardware::graphics::composer3::DisplayCommand &command,
+        PreparedTarget &prepared,
+        std::vector<aidl::android::hardware::graphics::composer3::CommandResultPayload> &results);
     int present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError);
     int dispatch(int &cleanupError);
     // Service the subscription on the display thread after dispatch or enable.
