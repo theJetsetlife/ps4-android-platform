@@ -47,6 +47,16 @@ Record the Android 17 manifest, product, vendor, framework interface, Cuttlefish
 
 #### Handoff and packaging contract
 
+The intended boot approach is a kernel image and initramfs. The user described
+the kernel image as a “busy image”, which may mean x86 `bzImage`. Confirm the
+exact loader input before treating that interpretation as established. The
+kernel configuration must support loading the initramfs and include the
+boot-critical storage, filesystem, device and Android init requirements.
+Determine which drivers and firmware must be built in or supplied in the
+initramfs from the selected kernel, hardware and loader evidence. Resolve and
+check those options through Kbuild as described in Gate 1.
+
+
 - Match the selected kernel path and hash, modules and ramdisks to the evaluated product inputs. Trace dependencies through the actual Android build targets.
 - Confirm the actual PS4 loader's required artifact format and the relationship between that artifact and Android boot, init_boot, vendor_boot, recovery and vbmeta images.
 - Confirm the partition map, image sizes, boot header version, kernel command line, bootconfig, ramdisk contents, fstab, init selection, AVB policy and signature requirements from the current product evidence.

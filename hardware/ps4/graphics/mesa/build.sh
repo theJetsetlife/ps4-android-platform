@@ -32,6 +32,7 @@ native_targets=(
     "$elf_target"
     "$zstd_target"
     "$out_arg/soong/.intermediates/system/core/libcutils/libcutils/android_vendor_x86_64_shared/libcutils.so"
+    "$out_arg/soong/.intermediates/system/logging/liblog/liblog/android_vendor_x86_64_shared/liblog.so"
     "$out_arg/soong/.intermediates/hardware/libhardware/libhardware/android_x86_64_shared/libhardware.so"
     "$out_arg/soong/.intermediates/system/core/libsync/libsync/android_x86_64_shared/libsync.so"
     "$out_arg/soong/.intermediates/frameworks/native/libs/nativewindow/libnativewindow/android_x86_64_shared/libnativewindow.so"
@@ -133,6 +134,7 @@ pkgconfig = work / "deps/lib/pkgconfig"
 soong = out / "soong/.intermediates"
 modules = {
     "cutils": soong / "system/core/libcutils/libcutils/android_vendor_x86_64_shared/libcutils.so",
+    "log": soong / "system/logging/liblog/liblog/android_vendor_x86_64_shared/liblog.so",
     "hardware": soong / "hardware/libhardware/libhardware/android_x86_64_shared/libhardware.so",
     "sync": soong / "system/core/libsync/libsync/android_x86_64_shared/libsync.so",
     "nativewindow": soong / "frameworks/native/libs/nativewindow/libnativewindow/android_x86_64_shared/libnativewindow.so",
