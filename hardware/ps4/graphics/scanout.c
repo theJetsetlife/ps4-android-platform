@@ -4,9 +4,8 @@
 #include <drm.h>
 #include <drm_fourcc.h>
 
-int ps4_register_framebuffer(int fd, const struct ps4_scanout_buffer *b,
-                             uint32_t *framebuffer) {
-    if (fd < 0 || !b || !framebuffer || !b->handle || !b->width || !b->height)
+static int validate_layout(const struct ps4_scanout_buffer *b) {
+    if (!b || !b->width || !b->height)
         return -EINVAL;
     if (b->modifier != DRM_FORMAT_MOD_LINEAR ||
         (b->format != DRM_FORMAT_XRGB8888 && b->format != DRM_FORMAT_ARGB8888))
@@ -18,6 +17,16 @@ int ps4_register_framebuffer(int fd, const struct ps4_scanout_buffer *b,
     if (available < row || b->height - 1 > (available - row) / b->pitch)
         return -EINVAL;
 
+    return 0;
+}
+
+int ps4_register_framebuffer(int fd, const struct ps4_scanout_buffer *b,
+                             uint32_t *framebuffer) {
+    if (fd < 0 || !b || !framebuffer || !b->handle)
+        return -EINVAL;
+    int status = validate_layout(b);
+    if (status)
+        return status;
     struct drm_mode_fb_cmd2 request = {
         .width = b->width, .height = b->height, .pixel_format = b->format,
         .handles = {b->handle}, .pitches = {b->pitch}, .offsets = {b->offset},
@@ -33,4 +42,32 @@ int ps4_remove_framebuffer(int fd, uint32_t framebuffer) {
     if (fd < 0 || !framebuffer)
         return -EINVAL;
     return ioctl(fd, DRM_IOCTL_MODE_RMFB, &framebuffer) < 0 ? -errno : 0;
+}
+
+int ps4_import_framebuffer(int kms_fd, int dma_buf_fd,
+                           const struct ps4_scanout_buffer *layout,
+                           struct ps4_import_result *result) {
+    if (!result)
+        return -EINVAL;
+    *result = (struct ps4_import_result){0};
+    if (kms_fd < 0 || dma_buf_fd < 0 || !layout || layout->handle)
+        return -EINVAL;
+    int status = validate_layout(layout);
+    if (status)
+        return status;
+
+    struct drm_prime_handle prime = {.fd = dma_buf_fd};
+    if (ioctl(kms_fd, DRM_IOCTL_PRIME_FD_TO_HANDLE, &prime) < 0)
+        return -errno;
+
+    struct ps4_scanout_buffer imported = *layout;
+    imported.handle = prime.handle;
+    status = ps4_register_framebuffer(kms_fd, &imported, &result->framebuffer);
+
+    /* ADDFB2 takes its own reference. Release the temporary GEM handle
+     * before the next import can return the same handle number. */
+    struct drm_gem_close close_request = {.handle = prime.handle};
+    if (ioctl(kms_fd, DRM_IOCTL_GEM_CLOSE, &close_request) < 0)
+        result->cleanup_error = -errno;
+    return status;
 }

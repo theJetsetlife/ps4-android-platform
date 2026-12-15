@@ -9,4 +9,12 @@ See [build instructions](BUILDING.md). Integration with the display HAL and hard
 The scanout library registers single-plane linear XRGB8888 or ARGB8888
 buffers on a DRM device supporting explicit framebuffer modifiers. The allocator
 owns the GEM handle. The caller must retire the framebuffer before removal.
-DMA-BUF import, plane selection and presentation remain separate work.
+Plane selection and presentation remain separate work.
+
+For DMA-BUF import, serialize calls to `ps4_import_framebuffer` on a dedicated
+KMS file description. A duplicate of an allocator fd shares its handle table
+and is unsuitable. Pass zero for the layout handle. The function borrows both
+descriptors and releases the temporary GEM handle after registration. Check
+the return value for registration and `cleanup_error` for handle disposal.
+A cleanup failure requires retiring any created framebuffer and reopening the
+connection before further imports.

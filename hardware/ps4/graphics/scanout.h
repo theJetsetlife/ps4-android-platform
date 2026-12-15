@@ -15,6 +15,18 @@ struct ps4_scanout_buffer {
 /* Return zero or negative errno. Only success transfers a framebuffer ID. */
 int ps4_register_framebuffer(int fd, const struct ps4_scanout_buffer *buffer,
                              uint32_t *framebuffer);
+/* Serialize imports on a dedicated KMS file description without other GEM
+ * users. Both fds are borrowed. Layout.handle must be zero. Registration
+ * status and temporary handle cleanup status are independent. On cleanup
+ * error retire any returned framebuffer and reopen the display connection. */
+struct ps4_import_result {
+    uint32_t framebuffer;
+    int cleanup_error;
+};
+int ps4_import_framebuffer(int kms_fd, int dma_buf_fd,
+                           const struct ps4_scanout_buffer *layout,
+                           struct ps4_import_result *result);
+
 /* Call after the last display using this framebuffer has retired it. */
 int ps4_remove_framebuffer(int fd, uint32_t framebuffer);
 
