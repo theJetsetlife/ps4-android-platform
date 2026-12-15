@@ -262,10 +262,10 @@ builds. The product packages the two shared graphics libraries. The
 Composer3 adapter is a static library for the future service executable.
 
 The board uses upstream x86_64 as its native baseline. PS4 graphics modules
-use btver2. Isolated verification images are permitted under [the boot workflow](docs/BOOT-INTEGRATION.md).
-Keep product image targets disabled until the product requirements of Gate 2 in
-`requests.md` §7 are met, including verified Ruby integration, kernel handoff
-and the PS4 loader, partition and AVB contract.
+use btver2. For [image verification](docs/BOOT-INTEGRATION.md), use the same
+`ps4_android-cp2a-eng` product and its actual Android image targets. Check
+that each target produces a fresh artifact. Disabled targets and standalone
+repacks cannot satisfy Gate 2.
 
 AOSP product resolution and the three Soong module builds passed on Android
 17 cp2a. The two shared libraries were installed into the vendor output.

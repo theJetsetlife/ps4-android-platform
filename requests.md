@@ -103,15 +103,15 @@ Kernel development and native Kbuild are independent of Ruby Desktop, Android pr
 
 ### Gate 2 — Android product and boot-image integration
 
-**Verification only.** Isolated image generation is authorized before full product integration. Define the check, pin the tools, identify and hash the exact inputs, and record missing components and assumptions. Keep outputs separate from product and deployment artifacts. Label them verification-only, unpack and compare the contents, and check repeatability. Preserve security controls. This permission does not authorize deployment or establish product or loader compatibility.
+**Build the actual product images for verification.** Use the canonical `ps4_android-cp2a-eng` product graph and its Android image targets. Run these builds during integration to expose missing inputs and dependencies. Record the exact revisions, tools, inputs, target names, logs, failures and unresolved assumptions. Never substitute standalone repacks, dummy inputs or a separate verification product. Preserve security controls and required Ruby services.
 
-**Product images.** Before generating a PS4 product boot image, satisfy all of the following requirements.
+**Product acceptance.** Check the resulting artifacts against all of the following requirements before counting the product as verified.
 
 1. Verify Ruby compatibility inputs and source provenance. Confirm the evaluated Android 17 product and vendor integration preserves Ruby Desktop, its services and required platform behavior.
 2. Confirm the exact kernel artifact handoff to the product, including hashes, modules and ramdisks. Establish the actual PS4 boot chain, downstream loader inputs, image format, partitions, boot arguments, AVB metadata and signing requirements.
 3. Define integrity and reproducibility checks for each artifact. Follow [the integration workflow](docs/BOOT-INTEGRATION.md) and verify generated outputs against the recorded inputs and contract.
 
-Keep product image targets disabled until the product requirements above are met. Deployment also requires separate explicit authorization under §8.
+Unpack and compare payloads, inspect headers and AVB metadata, and verify reproducibility. Apply §6 retention rules. Generation and verification do not authorize deployment, which requires separate explicit authorization under §8.
 
 ### CPU compatibility
 
@@ -123,7 +123,7 @@ Keep product image targets disabled until the product requirements above are met
 ## 8. Validation and hardware authorization stages
 
 - **Stage A — Independent component development:** source integration, static analysis, Kbuild, focused AOSP module builds, Mesa builds, host tests and artifact inspection are authorized. No physical deployment is required.
-- **Stage B — Integrated OS construction:** develop the Android product, kernel handoff, ramdisks, device configuration, init, VINTF, SELinux and image packaging. Follow the verification-only or product requirements in §7 Gate 2 according to the intended artifact. Product review and component work can proceed independently.
+- **Stage B — Integrated OS construction:** develop the Android product, kernel handoff, ramdisks, device configuration, init, VINTF, SELinux and image packaging. Build and verify the actual product images under §7 Gate 2. Product review and component work can proceed independently.
 - **Stage C — Controlled hardware bring-up:** physical boot and deployment require separate explicit authorization. This standing directive does not authorize flashing, repartitioning, erasing storage or running a physical PS4 test. After separate authorization, keep initial boot diagnostics narrowly scoped to the startup-menu milestone.
 - **Stage D — Full desktop validation:** after reaching the startup menu, desktop, graphics, input, services, applications, stability and performance testing each require the applicable authorization.
 - Use host tests and QEMU selectively for behavior they can represent. QEMU is secondary and cannot prove PS4 HDMI, GPU synchronization, memory behavior, peripherals or performance. Do not present QEMU or mocks as physical PS4 validation.

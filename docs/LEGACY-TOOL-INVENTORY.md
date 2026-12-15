@@ -72,7 +72,7 @@ The legacy [AOSP patch manifest](https://github.com/theJetsetlife/googlebook-and
 3. **Kernel tooling:** the legacy Kconfig fragment checker is adapted at `tools/kernel/check_fragments.py` and passes synthetic host tests. Next, after source selection, adapt the larger config and provenance checks into tools/kernel/. The leading candidate is legacy ACK 6.18.21; source acquisition and patch review in a clean checkout remain required. Do not use the dirty 7.3 checkout.
 4. **Graphics and runtime diagnostics:** reuse the canonical DRM/Mesa/Composer3 implementation. Adapt only missing diagnostics, and keep hardware/QEMU status labels explicit.
 5. **Ruby product integration:** use the newer donor image set, review its packages and service contracts against Android 17 and PS4 hardware, and verify the evaluated canonical product graph. Keep donor assets and keys local.
-6. **Build gates:** follow [requests.md §7](../requests.md#7-kernel-boot-and-cpu-compatibility). Qualify Kbuild independently under Gate 1. Gate 2 distinguishes isolated verification images from product images.
+6. **Build gates:** follow [requests.md §7](../requests.md#7-kernel-boot-and-cpu-compatibility). Qualify Kbuild independently under Gate 1. Gate 2 verifies images from the canonical Android product build.
 
 ## Validation record
 
@@ -82,5 +82,5 @@ The legacy [AOSP patch manifest](https://github.com/theJetsetlife/googlebook-and
 - Canonical Ruby verifier: implemented at `tools/verify_ruby_inputs.py`; all four focused unit tests pass. A full local verification passed for the recovery archive, 11 partitions and GBVENDOR; all 12 source-manifest comparisons match. The verifier is read-only and source images remain outside Git.
 - Kernel fragment verifier: `tools/kernel/check_fragments.py` passes four synthetic host tests. No selected PS4 kernel checkout exists in the canonical repository, so its real `.config` path remains unverified.
 - Inventory coverage: GitHub's directory listing at the pinned legacy commit contained 128 files at `scripts/` and 39 top-level `googlebook/` files; an exact filename comparison found all of those names in this inventory. Nested emulator/test and patch directories are listed by path and summarized above.
-- Canonical Kbuild awaits kernel qualification. Product boot-image generation separately awaits product integration and the PS4 packaging contract.
+- Canonical Kbuild awaits kernel qualification. Product boot-image acceptance requires product integration and the PS4 packaging contract.
 - AOSP RAG MCP: the initial review saw DNS failure; this follow-up successfully queried the MCP and confirmed Android 17 r1 availability. Search surfaced Android 17 kernel-config XML for 6.6 (including x86_64 requirements), but no matching 6.18 reference; that older config is not substituted for the locked ACK 6.18.21 requirements. Local Cuttlefish source remains modified and is treated only as a reference.

@@ -7,7 +7,7 @@ This separates independent kernel compilation from Android boot-image packaging.
 | Area | Verified state | Integration consequence |
 | --- | --- | --- |
 | Canonical product | ps4_android-cp2a-eng uses Android desktop product inheritance and PS4 graphics modules. BoardConfig.mk sets TARGET_NO_KERNEL and TARGET_NO_BOOTLOADER to true; product configuration disables boot, init_boot, vendor_boot and recovery images. | Component integration is present, but there is no kernel input or boot-image product wiring. |
-| Ruby Desktop | The canonical product does not import vendor/gb01/ruby/ruby.mk. The documented 17068098 recovery archive and extracted partitions already exist on the local build drive. The legacy product treats Ruby as a compatibility input for desktop functionality, GMS and Chrome. | Ruby inputs are available for verification, but Ruby is not active in the canonical product yet. This is an integration task and a stop condition for product boot-image generation, not permission to remove Ruby. |
+| Ruby Desktop | The canonical product does not import vendor/gb01/ruby/ruby.mk. The documented 17068098 recovery archive and extracted partitions already exist on the local build drive. The legacy product treats Ruby as a compatibility input for desktop functionality, GMS and Chrome. | Ruby inputs are available for verification, but Ruby is not active in the canonical product yet. This is an integration task and a blocker for product acceptance. |
 | Older Ruby bundle | The legacy candidate016 image lock is separate from recovery build 17068098; its recorded image hashes must not be applied to the newer files. | Use sources.json and the local 17068098 source-input manifest for the newer recovery. Never mix assets or hashes between releases. |
 | Legacy kernel evidence | The legacy cleanroom HEAD is cf5b843aa2cf809fde5f481b46f80a1c175fde3d. Its latest README selects Android common 6.18.21 and says the 7.3.0 rebase was not adopted. Its source lock pins ACK base 3938c8d97142d5cf31543aa96f864a2cf832dda0 (android17-6.18-2026-06_r52). | 6.18.21 is the leading candidate to review for this product, not yet an integrated kernel. Verify its source, patch/config/firmware inputs and compatibility in a clean checkout before selection. |
 | Kernel config reference | Legacy `googlebook/kernel-config/README.md` says its Android base fix was compared against the `b/android-6.12` config because the pinned 6.18 files were empty placeholders; it adds `CONFIG_INET_DIAG` by hand. AOSP MCP search for Android 17 r1 returned 6.6 x86_64 conditional requirements, and no 6.18 file. | These are useful clues about `netd`/`system_server` needs, not a validated Android 17 / ACK 6.18.21 reference set. Pin and inspect the actual kernel-config source before deciding required symbols or applying the legacy fragment. |
@@ -29,13 +29,11 @@ Ruby Desktop, the Android product graph and the PS4 loader contract can remain u
 
 ### Gate 2 — Android product and boot images
 
-#### Isolated verification images
+#### Product builds for verification
 
-Under §7, test image construction independently of product readiness. Record the exact tool revision, input provenance and hashes, chosen layout, expected fields, omitted inputs and unresolved assumptions. Use a separate verification-only output directory. Unpack and compare each payload, check header and size, repeat the build and compare hashes. Record any absent AVB metadata explicitly. Do not change product security settings or deploy these images.
+Use the actual `ps4_android-cp2a-eng` image targets during integration. Inspect the evaluated graph and record the requested targets, input hashes, tooling and build status. A disabled target, a no-op or an old output does not verify an image. Fix missing dependencies in the owning layer. Standalone packaging tests cannot substitute for these builds.
 
-#### Product prerequisites
-
-Keep product image targets disabled until the following requirements are met.
+The checks below determine product acceptance. Report partial outputs and missing requirements explicitly. Keep signing and security settings intact.
 
 #### Product and Ruby inputs
 
@@ -60,7 +58,7 @@ Record the Android 17 manifest, product, vendor, framework interface, Cuttlefish
 
 Before generation, specify expected components, headers, sizes, partition limits, AVB descriptors, signatures and loader checks for each image. Pin tool versions, commands and input hashes. Define how to compare a repeat build and account for any nondeterministic fields.
 
-After the product prerequisites pass, use the verified native Android targets. Let Soong/Kati/Ninja own outputs. Record exit status, logs and hashes, unpack each image with the pinned tools, inspect AVB metadata and compare the contents and repeat-build results with the contract. A successful `m bootimage` alone cannot establish loader acceptance.
+Use the verified native Android targets. Let Soong/Kati/Ninja own outputs. Record exit status, logs and hashes, unpack each image with the pinned tools, inspect AVB metadata and compare the contents and repeat-build results with the contract. A successful `m bootimage` alone cannot establish loader acceptance.
 
 Static artifact inspection comes before runtime checks. QEMU is optional, secondary verification and cannot establish PS4 hardware support. Physical boot/deployment requires separate explicit authorization; this document does not grant it. Once authorized, narrowly scope initial diagnostics to whether the system reaches the Android startup menu. Full desktop testing follows as a separate stage. A kernel build, Android boot image, kernel init log, SurfaceFlinger startup and visible physical desktop are separate milestones.
 
@@ -72,9 +70,11 @@ Static artifact inspection comes before runtime checks. QEMU is optional, second
 - Kernel selection: review pending; legacy evidence favors ACK 6.18.21, while 7.3.0 is a distinct unadopted experiment. Existing legacy kernel builds remain historical evidence until their complete source/config/toolchain inputs are qualified for reproducibility.
 - PS4 boot packaging: blocked; the active product has no boot-image wiring or verified loader-to-image contract.
 - Gate 1 remains unmet pending source and patch qualification, toolchain and firmware review, resolved configuration and kernel artifact validation.
-- Product generation under Gate 2 awaits verified Ruby and vendor integration, kernel handoff, the loader and partition contract, AVB metadata and reproducibility checks. The isolated check below does not qualify a product image.
+- Product acceptance under Gate 2 awaits verified Ruby and vendor integration, kernel handoff, the loader and partition contract, AVB metadata and reproducibility checks. The isolated check below does not qualify a product image.
 
 ## Verification-only evidence (2026-12-15)
+
+Historical format check only. This predates the decision to use actual product builds for verification and cannot satisfy Gate 2.
 
 **Kernel input review.** The local G02 `build-source-clean` HEAD `297a045204af977da9ed0ac4a1241542fa3be9bc` has the pinned ACK parent above but 25 modified and 13 untracked entries. Preserve them. The Android manifest pins `kernel/configs` at `553fd8d034110b4a63834e676533f5cc4c5e0089`, where `c/android-6.18/android-base.config` is empty. The recovered fragment checker returned 1 for BOOT28 `googlebook/ack-build28.config` against `ps4-ack{,-hardware,-peripherals,-android}.cfg`. It enables `CONFIG_PS4_CCP` while the Android fragment requests it unset. The parity script treats `hardware-ccp` and `android` as alternatives. Reconcile the intended profile before compiling. Build 28 also records Clang r563880c, distinct from the source lock above.
 

@@ -50,4 +50,4 @@ Keep `docs/HANDOFF.md` as a concise, evidence-based continuation note: update it
 Follow the authoritative gates in [requests.md §7](requests.md#7-kernel-boot-and-cpu-compatibility) and the [integration workflow](docs/BOOT-INTEGRATION.md).
 
 - Gate 1 covers independent native Kbuild. Validate the resolved configuration with the existing fragment checker before compiling. Ruby Desktop and the PS4 boot contract do not gate kernel work.
-- Gate 2 allows isolated verification images with documented inputs and checks. Product images require verified Ruby integration, kernel handoff and the PS4 packaging contract. Physical deployment requires separate explicit authorization.
+- Gate 2 uses actual Android product builds for verification during integration. Verify Ruby integration, kernel handoff and the PS4 packaging contract before accepting the product. Physical deployment requires separate explicit authorization.

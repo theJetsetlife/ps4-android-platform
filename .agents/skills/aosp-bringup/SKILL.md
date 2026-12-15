@@ -64,7 +64,7 @@ For an authorized Vulkan/GLES performance comparison, hold the PS4, image, mode,
 Apply [requests.md §7](../../../requests.md#7-kernel-boot-and-cpu-compatibility) and [the integration workflow](../../../docs/BOOT-INTEGRATION.md). Preserve local changes and record the revisions used for each gate.
 
 - **Gate 1.** Qualify ACK 6.18.21 separately from the 7.3.0 experiment. Run Kbuild `olddefconfig` and the recovered fragment checker before compilation. Check kernel and module outputs independently of Ruby and image packaging.
-- **Gate 2.** For isolated verification, record inputs and limitations, unpack and compare payloads, and check repeatability. For product images, verify Ruby inputs and service compatibility, Android 17 product/vendor wiring, kernel handoff and the actual PS4 loader, partition and AVB contract. Define artifact checks for both scopes before generation. Use Cuttlefish only as an AOSP reference. Keep proprietary images and signing material local.
+- **Gate 2.** Build the canonical product images for verification. Record inputs and limitations, unpack and compare payloads, and check repeatability. For acceptance, verify Ruby inputs and service compatibility, Android 17 product/vendor wiring, kernel handoff and the actual PS4 loader, partition and AVB contract. Define artifact checks for both scopes before generation. Use Cuttlefish only as an AOSP reference. Keep proprietary images and signing material local.
 
 QEMU is an optional secondary check. Physical boot/deployment requires separate explicit authorization; once authorized, keep initial diagnostics scoped to the startup-menu milestone.
 
