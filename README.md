@@ -1,10 +1,53 @@
 # PS4 Android Platform
 
-An independent Android 17 desktop port for original, Slim and Pro PS4 systems.
-The Android product is `ps4_android` and the device is `ps4`.
-The first component merges display synchronization fences on x86-64 Jaguar.
+A native x86-64 Android 17 (API 37) desktop port targeting original, Slim
+and Pro PlayStation 4 systems. This repository contains the PS4 device
+configuration, hardware services and build tools. The full AOSP source tree
+and proprietary Googlebook Ruby inputs are separate.
+
+**Status — integration in progress.** No bootable PS4 product image or
+physical console operation has been verified. See the [engineering
+handoff](docs/HANDOFF.md) for the latest evidence and open work.
+
+## Platform status
+
+| Area | Current evidence | Still to verify |
+| --- | --- | --- |
+| Graphics | The product selects Mesa RADV for Vulkan and retains RadeonSI for OpenGL ES. Both use the Android display stack with Composer3, minigbm and DRM/KMS. | Driver builds, GPU capabilities, buffer and fence interoperability, and HDMI output. Vulkan is not forced for HWUI or SurfaceFlinger. |
+| [Ruby Desktop](docs/RUBY-DESKTOP.md) | Input hashes and signatures were checked for build `17068098`. The Android build graph selects four signed apps for setup, login and the launcher. | Installed bytes, permissions, desktop services, native bridge compatibility and runtime behavior. |
+| [Kernel](docs/BOOT-INTEGRATION.md) | Android common 6.18.21 is the primary candidate. Linux 7.3.0 remains a separate experiment. | Resolve local patch provenance, configuration and compiler discrepancies before Kbuild. |
+| Product images | The board requests a content-sized EROFS system image. | Verify the generated filesystem and AVB metadata, kernel handoff, PS4 boot chain and loader requirements. |
+
+## Build the Android product
+
+Follow [BUILDING.md](BUILDING.md) to prepare the Android 17 checkout,
+Mesa toolchain, verified Ruby inputs and dedicated output directory.
+With the Android environment sourced and `PS4_PLATFORM` pointing to this
+repository, run from the AOSP root:
+
+```sh
+lunch ps4_android-cp2a-eng
+"$PS4_PLATFORM/tools/build_product.sh"
+```
+
+The [integrated build](BUILDING.md#integrated-product-build) builds Android
+dependencies and Ruby modules together, stages the Mesa drivers, then runs
+`droid`. It checks the installed APK hashes and requires a nonempty
+`system.img`. Check free space before and after builds. Record verification
+results and discard transient images as described in [requests.md](requests.md).
+
+Kernel qualification and compilation can proceed independently of Ruby
+and boot packaging. Product image builds are permitted for verification
+during integration. A successful build alone cannot establish PS4 boot
+compatibility. Physical deployment and testing require separate authorization.
+
+Contributors should read [AGENTS.md](AGENTS.md), the [project requirements
+and acceptance gates](requests.md) and the [architecture](docs/ARCHITECTURE.md).
+
+## Display integration reference
+
+The x86-64 Jaguar fence library merges display synchronization fences.
 It borrows input descriptors and transfers ownership of the result to the caller.
-See [build instructions](BUILDING.md). Integration with the display HAL and hardware testing remain open.
 
 The scanout library registers single-plane linear XRGB8888, ARGB8888, XBGR8888 or ABGR8888
 buffers on a DRM device supporting explicit framebuffer modifiers. The allocator
@@ -52,7 +95,7 @@ For Android 17 r1 Minigbm, pass a mapper-imported handle to
 The adapter borrows the first plane fd and excludes the optional metadata
 region from scanout bounds. Keep the imported buffer alive until retirement.
 The adapter depends on this allocator's private handle layout. The mapper
-and composer still need to supply and manage these handles. Format support
+and composer must keep these handles valid throughout scanout. Format support
 depends on the display controller.
 
 For raw composer client targets, use one zero-initialized `ps4_client_target`
@@ -62,8 +105,9 @@ Keep the mapper, display and KMS connection alive until
 `ps4_release_client_target` succeeds. Release returns `-EBUSY` while the
 framebuffer is queued or active. After a failed import, check `cleanup_error`
 and release any populated slot. A GEM close failure requires connection
-recovery. The composer service still needs to load the mapper and drive these
-calls from its client-target cache.
+recovery. The [mapper loader](hardware/ps4/graphics/mapper_library.cpp) and
+[display adapter](hardware/ps4/graphics/composer_display.cpp) implement
+mapper loading and client-target preparation.
 
 For Composer3 Buffer commands, initialize a `ps4_target_cache` with the
 negotiated number of empty slots. Bind it to one display and KMS connection.
