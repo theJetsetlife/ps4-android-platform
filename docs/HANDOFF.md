@@ -21,6 +21,8 @@ Read [`requests.md`](../requests.md), [`AGENTS.md`](../AGENTS.md), the relevant 
 
 The [Ruby compatibility review](RUBY-DESKTOP.md) identifies the four desktop entry APKs, Quickstep callbacks, distinct EC and serviceability parcel layouts and the native bridge profiles. The conditional desktop imports passed host selection and signature checks. Check the staged product graph, permission dependencies and installed bytes before claiming integration.
 
+The component-only build was intentionally stopped after the staged legacy Mesa rule conflict was isolated. Reuse its output tree with the [integrated product workflow](../BUILDING.md#integrated-product-build). The wrapper sequence passed a host fixture with mocked Soong/Meson and a dependency failure. The canonical Android 17 Soong variables selected `ps4.ruby_build=17068098`, all four signed app modules and RADV. Check final install rules for Launcher3QuickStep and Provision overrides. No image or runtime validation is implied.
+
 ## Immediate next work
 
 1. **Qualify independent kernel development.** Recheck the pinned legacy ACK 6.18.21 source lock and complete PS4 patch provenance; inspect its configuration, toolchain and firmware requirements against the actual selected source. Preserve the separate 7.3 experiment. Follow [Gate 1](BOOT-INTEGRATION.md). Resolve the pinned fragments with Kbuild `olddefconfig` and run `tools/kernel/check_fragments.py` before compiling. Record source/config hashes, commands, exit status, kernel and module checks, artifact hashes and limitations.

@@ -40,7 +40,7 @@ native_targets=(
     "$out_arg/soong/.intermediates/external/libdrm/amdgpu/libdrm_amdgpu/android_vendor_x86_64_shared/libdrm_amdgpu.so"
     "$out_arg/soong/.intermediates/prebuilts/clang/host/linux-x86/libc++/android_vendor_x86_64_shared/libc++.so"
 )
-(cd "$top" && build/soong/soong_ui.bash --make-mode "${native_targets[@]}")
+(cd "$top" && build/soong/soong_ui.bash --make-mode "${native_targets[@]}" "$@")
 
 mkdir -p "$work" "$work/deps/lib/pkgconfig"
 # Platform static libraries may contain LLVM bitcode. Link them with the

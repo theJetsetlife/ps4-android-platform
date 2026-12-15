@@ -49,6 +49,29 @@ user install lists and privileged permission grants. See the
 [Ruby contracts](docs/RUBY-DESKTOP.md) for remaining dependencies.
 Package checks do not validate product images or a desktop session.
 
+## Integrated product build
+
+Stage the canonical board and hardware directories in the same AOSP view.
+Keep the legacy `vendor/boot28/mesa` prebuilts outside that view and mount
+verified Ruby inputs as described above. Reuse the same dedicated `OUT_DIR`.
+After setting the Mesa prerequisites and sourcing the Android environment,
+run from the AOSP root with `PS4_PLATFORM` pointing at the canonical checkout.
+
+```sh
+lunch ps4_android-cp2a-eng
+"$PS4_PLATFORM/tools/build_product.sh"
+```
+
+The first Soong invocation combines the four Ruby applications, Composer3,
+allocator, mapper, Vulkan loader and graphics modules with the Android
+dependencies needed by Mesa. Meson then builds RADV and RadeonSI against
+that output. Only after staging the driver libraries does the same product
+run `droid`. The wrapper checks installed APK hashes and requires a nonempty
+system image. Confirm image freshness, actual partition contents, AVB and
+reproducibility separately. Apply the storage and retention rules in
+`requests.md` §6. This workflow does not supply a qualified kernel or enable
+disabled boot-image targets. Continue native Kbuild under Gate 1.
+
 ## Android CLI and AOSP build boundary
 
 The installed Android CLI is version `1.1.17205650`. Its help exposes APK/JAR/AAB analysis, SDK management, device UI and profiling, and generic Gradle/Bazel/custom builds. This repository has Soong `Android.bp` modules and no project `.androidconfig`, so use the pinned AOSP checkout's `source build/envsetup.sh`, `lunch`, and targeted `m <module>` commands for platform modules. Use the CLI for app artifact inspection and device diagnostics when those workflows are in scope; do not add a second Android app/build workflow to replace its existing features.
