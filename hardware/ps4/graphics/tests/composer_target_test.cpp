@@ -1,5 +1,7 @@
 #include "../composer_target.h"
 #include "../composer_display.h"
+#include "../hotplug.h"
+#include <cstring>
 #include <aidl/android/hardware/graphics/composer3/IComposerClient.h>
 #include <cutils/native_handle.h>
 #include <cstdlib>
@@ -101,9 +103,15 @@ extern "C" int __wrap_ioctl(int fd, unsigned long op, ...) {
     return 0;
 }
 
+static int plugState = 1, hotplugResult;
+int ps4_read_hotplug(int fd, const char *card) {
+    check(fd == 90 && !strcmp(card, "simulated"));
+    return hotplugResult;
+}
+
 int ps4_probe_connection(int fd, uint32_t connector) {
     check(fd == activeFd && connector == 3);
-    return 1;
+    return plugState;
 }
 
 int ps4_open_hdmi(const char *, uint32_t width, uint32_t height, ps4_hdmi *output,
@@ -223,6 +231,15 @@ int main() {
     ps4::ComposerDisplay display;
     check(!display.open("simulated", 1920, 1080, mapper, slots, 2, 5, 1));
     const int opened = display.cache.kms_fd;
+    bool connected = true;
+    check(!display.dispatchHotplug(90, connected) && connected);
+    hotplugResult = 1;
+    plugState = 0;
+    check(display.dispatchHotplug(90, connected) == 1 && !connected);
+    check(!display.dispatchHotplug(90, connected));
+    hotplugResult = -ENOBUFS;
+    plugState = 1;
+    check(display.dispatchHotplug(90, connected) == 1 && connected);
     check(display.probeConnection() == 1);
     check(display.config.configId == 5 && display.cache.display == &display.output.display);
     DisplayCommand command;

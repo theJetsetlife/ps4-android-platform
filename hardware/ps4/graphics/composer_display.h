@@ -2,6 +2,7 @@
 #include "composer_target.h"
 #include <drm_mode.h>
 #include <span>
+#include <string>
 #include <aidl/android/hardware/graphics/composer3/ClientTarget.h>
 #include <aidl/android/hardware/graphics/composer3/DisplayCommand.h>
 #include <aidl/android/hardware/graphics/composer3/PowerMode.h>
@@ -55,6 +56,9 @@ public:
     int present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError);
     int dispatch(int &cleanupError);
     int probeConnection() const;
+    // Consume one hotplug datagram from a service-owned listener. Return 1
+    // when connected changes, 0 for no transition, or negative errno.
+    int dispatchHotplug(int hotplugFd, bool &connected);
     // Read the last completed asynchronous flip timestamp for this cookie.
     int flipTimestamp(uint64_t cookie, int64_t &timestampNs) const;
     // Service the subscription on the display thread after dispatch or enable.
@@ -72,6 +76,8 @@ private:
     ndk::ScopedFileDescriptor fd_;
     uint64_t vsyncCookie_ = 0;
     bool powered_ = true;
+    bool connected_ = false;
+    std::string card_;
     int32_t slotCapacity_ = 0;
 };
 

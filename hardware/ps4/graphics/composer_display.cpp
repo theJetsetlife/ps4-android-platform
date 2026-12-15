@@ -1,4 +1,5 @@
 #include "composer_display.h"
+#include "hotplug.h"
 #include <aidl/android/hardware/graphics/composer3/IComposerClient.h>
 #include <cerrno>
 
@@ -9,7 +10,7 @@ int ComposerDisplay::open(const char *node, uint32_t width, uint32_t height,
                           int32_t configId, int32_t configGroup) {
     if (fd_.get() >= 0 || cache.slots)
         return -EBUSY;
-    if (!slots || count <= 0)
+    if (!node || !*node || !slots || count <= 0)
         return -EINVAL;
     for (int32_t i = 0; i < count; ++i)
         if (slots[i].buffer || slots[i].framebuffer)
@@ -25,6 +26,9 @@ int ComposerDisplay::open(const char *node, uint32_t width, uint32_t height,
     if (status)
         return status;
 
+    std::string path(node);
+    card_ = path.substr(path.find_last_of('/') + 1);
+    connected_ = true;
     powered_ = true;
     fd_ = std::move(candidate);
     output = discovered;
@@ -94,6 +98,8 @@ int ComposerDisplay::abandon() {
     const uint64_t sequence = cache.command_sequence;
     cache = {};
     slotCapacity_ = 0;
+    connected_ = false;
+    card_.clear();
     cache.command_sequence = sequence;
     invalidateValidation();
     output = {};
@@ -106,7 +112,7 @@ int ComposerDisplay::prepare(
         const aidl::android::hardware::graphics::composer3::ClientTarget &target,
         PreparedTarget &prepared) {
     using aidl::android::hardware::graphics::common::Dataspace;
-    if (fd_.get() < 0)
+    if (fd_.get() < 0 || !connected_)
         return -ENODEV;
     if ((target.dataspace != Dataspace::UNKNOWN && target.dataspace != Dataspace::SRGB) ||
         target.hdrSdrRatio != 1.0f)
@@ -116,7 +122,7 @@ int ComposerDisplay::prepare(
 }
 
 int ComposerDisplay::setClientTargetSlotCount(int32_t count) {
-    if (fd_.get() < 0)
+    if (fd_.get() < 0 || !connected_)
         return -ENODEV;
     if (cache.event_error)
         return cache.event_error;
@@ -145,7 +151,7 @@ int ComposerDisplay::stageClientTarget(
         int64_t displayId,
         const aidl::android::hardware::graphics::composer3::DisplayCommand &command,
         PreparedTarget &prepared) {
-    if (fd_.get() < 0 || command.display != displayId)
+    if (fd_.get() < 0 || !connected_ || command.display != displayId)
         return -ENODEV;
     if (!command.clientTarget)
         return 0;
@@ -166,7 +172,7 @@ int ComposerDisplay::stageClientTargetCommand(
         return status;
 
     int32_t code = IComposerClient::EX_NO_RESOURCES;
-    if (command.display != displayId || fd_.get() < 0)
+    if (command.display != displayId || fd_.get() < 0 || !connected_)
         code = IComposerClient::EX_BAD_DISPLAY;
     else if (status == -EINVAL || status == -ENOENT)
         code = IComposerClient::EX_BAD_PARAMETER;
@@ -183,7 +189,7 @@ int ComposerDisplay::appendClientTargetProperty(
     using namespace aidl::android::hardware::graphics::composer3;
     using aidl::android::hardware::graphics::common::Dataspace;
     using aidl::android::hardware::graphics::common::PixelFormat;
-    if (fd_.get() < 0)
+    if (fd_.get() < 0 || !connected_)
         return -ENODEV;
     if (cache.event_error)
         return cache.event_error;
@@ -240,7 +246,7 @@ void ComposerDisplay::invalidateValidation() {
 }
 
 int ComposerDisplay::acceptDisplayChanges() {
-    if (fd_.get() < 0)
+    if (fd_.get() < 0 || !connected_)
         return -ENODEV;
     if (validation_ == Validation::Required)
         return -EPIPE;
@@ -250,7 +256,7 @@ int ComposerDisplay::acceptDisplayChanges() {
 
 int ComposerDisplay::present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError) {
     cleanupError = 0;
-    if (fd_.get() < 0)
+    if (fd_.get() < 0 || !connected_)
         return -ENODEV;
     if (cache.event_error)
         return cache.event_error;
@@ -271,6 +277,26 @@ int ComposerDisplay::probeConnection() const {
     return ps4_probe_connection(fd_.get(), output.connector);
 }
 
+int ComposerDisplay::dispatchHotplug(int hotplugFd, bool &connected) {
+    if (fd_.get() < 0)
+        return -ENODEV;
+    int status = ps4_read_hotplug(hotplugFd, card_.c_str());
+    if (status != 1 && status != -ENOBUFS)
+        return status;
+    status = probeConnection();
+    if (status < 0)
+        return status;
+    invalidateValidation();
+    bool next = status != 0;
+    if (next == connected_)
+        return 0;
+    connected_ = next;
+    if (!connected_)
+        ps4_cancel_vsync(&output.display);
+    connected = connected_;
+    return 1;
+}
+
 int ComposerDisplay::flipTimestamp(uint64_t cookie, int64_t &timestampNs) const {
     if (fd_.get() < 0)
         return -ENODEV;
@@ -287,7 +313,7 @@ int ComposerDisplay::serviceVsync(bool enabled, int64_t &timestampNs) {
     timestampNs = 0;
     if (fd_.get() < 0)
         return -ENODEV;
-    if (!enabled || !powered_) {
+    if (!enabled || !powered_ || !connected_) {
         ps4_cancel_vsync(&output.display);
         return 0;
     }
