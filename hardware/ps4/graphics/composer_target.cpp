@@ -11,6 +11,8 @@ int prepareTarget(ps4_target_cache &cache,
     if (command.slot < 0 || command.slot >= cache.count)
         return -EINVAL;
     PreparedTarget next;
+    next.owner = &cache;
+    next.slot = command.slot;
     const int fence = command.fence.get();
     if (fence >= 0) {
         int copy = fcntl(fence, F_DUPFD_CLOEXEC, 0);
@@ -38,5 +40,39 @@ int prepareTarget(ps4_target_cache &cache,
     if (!status)
         out = std::move(next);
     return status;
+}
+
+int presentTarget(PreparedTarget &target, ps4_target_cache &cache, ps4_hdmi &output,
+                  const drm_mode_modeinfo &mode, bool modeChanged, uint64_t cookie,
+                  int &cleanupError) {
+    cleanupError = 0;
+    if (cache.display != &output.display || target.owner != &cache || !cache.slots ||
+        target.slot < 0 || target.slot >= cache.count || !target.framebuffer)
+        return -EINVAL;
+    if (cache.connection_error)
+        return cache.connection_error;
+    if (cache.slots[target.slot].framebuffer != target.framebuffer)
+        return -ESTALE;
+
+    uint32_t retired = 0;
+    int result = ps4_present_hdmi(&output, cache.kms_fd, &mode, modeChanged,
+                                  target.framebuffer, target.acquire.get(), cookie, &retired);
+    if (result >= 0) {
+        target = {};
+        if (result == 1)
+            cleanupError = ps4_collect_targets(&cache);
+    }
+    return result;
+}
+
+int dispatchTarget(ps4_target_cache &cache, ps4_hdmi &output, int &cleanupError) {
+    cleanupError = 0;
+    if (cache.display != &output.display)
+        return -EINVAL;
+    uint32_t retired = 0;
+    int result = ps4_dispatch_flips(&output.display, cache.kms_fd, &retired);
+    if (result == 1)
+        cleanupError = ps4_collect_targets(&cache);
+    return result;
 }
 }

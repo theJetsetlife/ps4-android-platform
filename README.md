@@ -77,6 +77,10 @@ release the cache and must be retried before discarding it.
 
 The Composer3 V5 adapter accepts the generated `ClientTarget.buffer` in
 `ps4::prepareTarget`. It retains a private acquire fence and borrows parcel
-descriptors only during import. Pass the prepared framebuffer and acquire fd
-to presentation before changing the slot. The service remains responsible
+descriptors only during import. Call `ps4::presentTarget` before
+changing the slot. Retry an unsignaled acquire fence after readiness on the
+display thread. Successful submission consumes the prepared target. For
+queued flips, use `ps4::dispatchTarget` on the dedicated DRM connection.
+Both operations report deferred cleanup errors separately so callers can
+retry collection without resubmitting a frame. The service remains responsible
 for display validation, color handling, damage, scheduling and present fences.

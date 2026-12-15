@@ -127,18 +127,27 @@ cmake --build out
 ```
 
 The archive still requires Android platform linkage. The Linux test uses
-upstream NativeHandle.cpp and simulated libcutils storage and slot resolution.
+upstream NativeHandle.cpp, the scanout sources and real host descriptors.
+Mapper callbacks, libcutils storage and device ioctls are simulated.
 NDEBUG avoids a glibc and Binder assertion macro conflict. Test checks call
 abort directly. Upstream NativeHandle.cpp has a signed comparison warning.
 
 ```sh
 d=hardware/ps4/graphics
+for unit in present scanout; do
+  clang -fsanitize=address,undefined -I"$LIBDRM_SOURCE/include/drm" \
+    -c "$d/$unit.c" -o "out/${unit}_host.o"
+done
 clang++ -std=c++20 -DNDEBUG -Wall -Wextra -fsanitize=address,undefined \
   -isystem "$FRAMEWORKS_NATIVE/libs/binder/ndk/include_ndk" \
   -isystem "$FRAMEWORKS_NATIVE/libs/binder/ndk/include_cpp" \
   -Iout/gen/include -I"$HARDWARE_INTERFACES/common/support/include" \
+  -I"$HARDWARE_INTERFACES/graphics/mapper/stable-c/include" \
+  -I"$LIBDRM_SOURCE/include/drm" -I"$MINIGBM_SOURCE" \
+  -idirafter "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include" \
   -I"$SYSTEM_CORE/libcutils/include" "$d/composer_target.cpp" \
   "$d/tests/composer_target_test.cpp" "$HARDWARE_INTERFACES/common/support/NativeHandle.cpp" \
-  -o out/composer_target_test
+  "$d/client_target.cpp" "$d/minigbm.cpp" out/{present,scanout}_host.o \
+  -Wl,--wrap=ioctl -o out/composer_target_test
 out/composer_target_test
 ```

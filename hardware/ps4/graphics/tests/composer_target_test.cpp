@@ -1,6 +1,12 @@
 #include "../composer_target.h"
 #include <cutils/native_handle.h>
 #include <cstdlib>
+#include <android/hardware/graphics/mapper/IMapper.h>
+#include <cros_gralloc/cros_gralloc_handle.h>
+#include <drm.h>
+#include <drm_fourcc.h>
+#include <linux/sync_file.h>
+#include <stdarg.h>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -26,21 +32,76 @@ int native_handle_delete(native_handle_t *h) {
     return 0;
 }
 
-int ps4_resolve_target(ps4_target_cache *, int32_t index, const native_handle *raw,
-                       uint32_t *fb) {
+static AIMapper_Error acquire(const native_handle_t *raw, buffer_handle_t *out) {
     ++calls;
-    if (raw) {
-        check(raw->numFds == 1 && raw->numInts == 1);
-        check(raw->data[0] == plane && raw->data[1] == 42);
+    check(raw->numFds == 1 && raw->numInts == 1);
+    check(raw->data[0] == plane && raw->data[1] == 42);
+    auto *h = new cros_gralloc_handle{};
+    h->version = sizeof(native_handle_t);
+    h->numFds = h->num_planes = 1;
+    h->numInts = (sizeof(*h) - sizeof(native_handle_t)) / sizeof(int) - 1;
+    h->fds[0] = dup(plane);
+    h->magic = 0xABCDDCBA;
+    h->format = DRM_FORMAT_ABGR8888;
+    h->width = 1920;
+    h->height = 1080;
+    h->strides[0] = 7680;
+    h->total_size = h->sizes[0] = 7680 * 1080;
+    *out = h;
+    return AIMAPPER_ERROR_NONE;
+}
+
+static int freed, ready, sets, flips, kms[2];
+static uint32_t nextFb = 77;
+
+static AIMapper_Error release(buffer_handle_t buffer) {
+    auto *h = static_cast<const cros_gralloc_handle *>(buffer);
+    check(!close(h->fds[0]));
+    delete h;
+    ++freed;
+    return AIMAPPER_ERROR_NONE;
+}
+
+extern "C" int __wrap_ioctl(int fd, unsigned long op, ...) {
+    va_list args;
+    va_start(args, op);
+    if (op == SYNC_IOC_FILE_INFO) {
+        check(fd != kms[0] && fcntl(fd, F_GETFD) == FD_CLOEXEC);
+        va_arg(args, sync_file_info *)->status = ready;
+    } else {
+        check(fd == kms[0]);
+        if (op == DRM_IOCTL_PRIME_FD_TO_HANDLE)
+            va_arg(args, drm_prime_handle *)->handle = 4;
+        else if (op == DRM_IOCTL_MODE_ADDFB2)
+            va_arg(args, drm_mode_fb_cmd2 *)->fb_id = nextFb++;
+        else if (op == DRM_IOCTL_MODE_SETCRTC)
+            ++sets;
+        else if (op == DRM_IOCTL_MODE_PAGE_FLIP) {
+            auto *flip = va_arg(args, drm_mode_crtc_page_flip *);
+            check(flip->fb_id == 78 && flip->user_data == 2);
+            ++flips;
+        } else
+            check(op == DRM_IOCTL_GEM_CLOSE || op == DRM_IOCTL_MODE_RMFB);
     }
-    if (index != 0)
-        return -ENOENT;
-    *fb = 77;
+    va_end(args);
     return 0;
 }
 
 int main() {
     ps4_target_cache cache = {};
+    check(!pipe(kms));
+    ps4_hdmi hdmi = {};
+    hdmi.connector = 3;
+    hdmi.display.crtc = 7;
+    AIMapper mapper = {};
+    mapper.version = AIMAPPER_VERSION_5;
+    mapper.v5.importBuffer = acquire;
+    mapper.v5.freeBuffer = release;
+    ps4_client_target slots[2] = {};
+    cache.mapper = &mapper;
+    cache.slots = slots;
+    cache.display = &hdmi.display;
+    cache.kms_fd = kms[0];
     cache.count = 2;
     ps4::PreparedTarget out;
     int pipefd[2];
@@ -60,14 +121,49 @@ int main() {
         check(out.framebuffer == 77 && out.acquire.get() != pipefd[1]);
         check(fcntl(plane, F_GETFD) >= 0 && fcntl(pipefd[1], F_GETFD) >= 0);
         int previous = out.acquire.get();
+        b.handle.reset();
         b.slot = 1;
         check(ps4::prepareTarget(cache, b, out) == -ENOENT && !live);
-        check(out.acquire.get() == previous && calls == 2);
+        check(out.acquire.get() == previous && calls == 1);
     }
     int saved = out.acquire.get();
     check(fcntl(saved, F_GETFD) == FD_CLOEXEC);
-    aidl::android::hardware::graphics::composer3::Buffer cached;
-    cached.slot = 0;
-    check(ps4::prepareTarget(cache, cached, out) == 0 && calls == 3);
+    drm_mode_modeinfo mode = {};
+    mode.hdisplay = 1920;
+    mode.vdisplay = 1080;
+    mode.htotal = 2200;
+    mode.vtotal = 1125;
+    mode.clock = 148500;
+    int cleanup = 0;
+    auto submit = [&](uint64_t cookie) {
+        return ps4::presentTarget(out, cache, hdmi, mode, false, cookie, cleanup);
+    };
+    check(submit(1) == -EAGAIN && !sets && out.acquire.get() == saved);
+    ready = 1;
+    check(submit(1) == 1 && !cleanup && sets == 1 && !out.framebuffer);
     check(out.acquire.get() == -1 && fcntl(saved, F_GETFD) == -1 && errno == EBADF);
+    aidl::android::hardware::graphics::composer3::Buffer b;
+    b.slot = 0;
+    check(ps4::prepareTarget(cache, b, out) == 0 && calls == 1);
+    ps4::PreparedTarget stale = std::move(out);
+    check(submit(2) == -EINVAL && !flips);
+    b.handle.emplace();
+    plane = dup(kms[0]);
+    b.handle->fds.emplace_back(plane);
+    b.handle->ints.push_back(42);
+    check(!ps4::prepareTarget(cache, b, out) && calls == 2);
+    check(ps4::presentTarget(stale, cache, hdmi, mode, false, 2, cleanup) == -ESTALE);
+    check(!submit(2) && flips == 1 && !freed);
+    check(ps4::dispatchTarget(cache, hdmi, cleanup) == -EAGAIN && !freed);
+    drm_event_vblank event = {};
+    event.base.type = DRM_EVENT_FLIP_COMPLETE;
+    event.base.length = sizeof(event);
+    event.user_data = 2;
+    check(write(kms[1], &event, sizeof(event)) == sizeof(event));
+    check(ps4::dispatchTarget(cache, hdmi, cleanup) == 1 && !cleanup && freed == 1);
+    uint32_t retired = 0;
+    check(!ps4_disable_hdmi(&hdmi, kms[0], &retired) && retired == 78);
+    check(!ps4_clear_targets(&cache) && freed == 2 && !live);
+    close(kms[0]);
+    close(kms[1]);
 }

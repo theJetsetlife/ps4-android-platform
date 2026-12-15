@@ -1,9 +1,24 @@
 #pragma once
 #include "client_target.h"
+#include <utility>
 #include <aidl/android/hardware/graphics/composer3/Buffer.h>
 
 namespace ps4 {
 struct PreparedTarget {
+    PreparedTarget() = default;
+    PreparedTarget(PreparedTarget &&other) noexcept { *this = std::move(other); }
+    PreparedTarget &operator=(PreparedTarget &&other) noexcept {
+        if (this != &other) {
+            owner = std::exchange(other.owner, nullptr);
+            slot = std::exchange(other.slot, -1);
+            framebuffer = std::exchange(other.framebuffer, 0);
+            acquire = std::move(other.acquire);
+        }
+        return *this;
+    }
+
+    const ps4_target_cache *owner = nullptr;
+    int32_t slot = -1;
     uint32_t framebuffer = 0;
     ndk::ScopedFileDescriptor acquire;
 };
@@ -12,4 +27,14 @@ struct PreparedTarget {
 int prepareTarget(ps4_target_cache &cache,
                   const aidl::android::hardware::graphics::composer3::Buffer &command,
                   PreparedTarget &out);
+
+// Single display thread. Return 0 for queued, 1 for synchronous, or negative
+// errno. A failed submission retains the fence for retry or explicit discard.
+// Collection errors after a successful modeset are reported separately.
+int presentTarget(PreparedTarget &target, ps4_target_cache &cache, ps4_hdmi &output,
+                  const drm_mode_modeinfo &mode, bool modeChanged, uint64_t cookie,
+                  int &cleanupError);
+
+// Consume one ready DRM batch. Return 1 on completion, 0 for unrelated events.
+int dispatchTarget(ps4_target_cache &cache, ps4_hdmi &output, int &cleanupError);
 }
