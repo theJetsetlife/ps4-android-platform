@@ -216,3 +216,16 @@ int ps4_disable_hdmi(struct ps4_hdmi *output, int fd, uint32_t *retired) {
     *output = (struct ps4_hdmi){0};
     return 0;
 }
+
+int ps4_sample_vsync(int fd, uint32_t crtc, uint64_t *sequence, int64_t *timestamp_ns) {
+    if (fd < 0 || !crtc || !sequence || !timestamp_ns)
+        return -EINVAL;
+    struct drm_crtc_get_sequence sample = {.crtc_id = crtc};
+    if (ioctl(fd, DRM_IOCTL_CRTC_GET_SEQUENCE, &sample) < 0)
+        return -errno;
+    if (!sample.active || sample.sequence_ns <= 0)
+        return -EAGAIN;
+    *sequence = sample.sequence;
+    *timestamp_ns = sample.sequence_ns;
+    return 0;
+}

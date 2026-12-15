@@ -22,6 +22,10 @@ struct drm_mode_modeinfo;
 /* Rounded nanosecond period of a supported DRM timing for Composer3. */
 int ps4_vsync_period(const struct drm_mode_modeinfo *mode, int32_t *period_ns);
 
+/* Read the latest kernel vblank sample. Return -EAGAIN before a valid
+ * sample is available. Both outputs are written only on success. */
+int ps4_sample_vsync(int kms_fd, uint32_t crtc, uint64_t *sequence, int64_t *timestamp_ns);
+
 /* Choose a progressive timing for an exact-size client target from a
  * connected HDMI-A output. Prefer the sink's preferred timing, then rate. */
 int ps4_select_mode(const struct drm_mode_modeinfo *modes, uint32_t count,

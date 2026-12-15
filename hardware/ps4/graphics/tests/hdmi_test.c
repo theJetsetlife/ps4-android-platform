@@ -6,6 +6,8 @@
 #include <stdarg.h>
 
 static int sets, flips, flip_error, set_error;
+static int sample_active, sample_error;
+static int64_t sample_timestamp;
 
 int __wrap_ioctl(int fd, unsigned long op, ...) {
     if (op == SYNC_IOC_FILE_INFO) {
@@ -16,7 +18,14 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
     assert(fd == 3);
     va_list ap;
     va_start(ap, op);
-    if (op == DRM_IOCTL_MODE_SETCRTC) {
+    if (op == DRM_IOCTL_CRTC_GET_SEQUENCE) {
+        struct drm_crtc_get_sequence *r = va_arg(ap, struct drm_crtc_get_sequence *);
+        assert(r->crtc_id == 7);
+        r->active = sample_active;
+        r->sequence = UINT64_C(1) << 40;
+        r->sequence_ns = sample_timestamp;
+        errno = sample_error;
+    } else if (op == DRM_IOCTL_MODE_SETCRTC) {
         struct drm_mode_crtc *r = va_arg(ap, struct drm_mode_crtc *);
         assert(r->count_connectors == 1 && r->crtc_id == 7);
         assert(*(uint32_t *)(uintptr_t)r->set_connectors_ptr == 8);
@@ -33,6 +42,19 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
 }
 
 int main(void) {
+    uint64_t sequence = 9;
+    int64_t timestamp = 9;
+    assert(ps4_sample_vsync(3, 7, &sequence, &timestamp) == -EAGAIN);
+    sample_active = 1;
+    assert(ps4_sample_vsync(3, 7, &sequence, &timestamp) == -EAGAIN);
+    sample_error = EOPNOTSUPP;
+    assert(ps4_sample_vsync(3, 7, &sequence, &timestamp) == -EOPNOTSUPP);
+    assert(sequence == 9 && timestamp == 9);
+    sample_error = 0;
+    sample_timestamp = INT64_C(123456789000);
+    assert(!ps4_sample_vsync(3, 7, &sequence, &timestamp));
+    assert(sequence == (UINT64_C(1) << 40) && timestamp == sample_timestamp);
+
     struct drm_mode_modeinfo m[3] = {
         {.hdisplay = 1920, .vdisplay = 1080, .clock = 148500,
          .htotal = 2200, .vtotal = 1125},
