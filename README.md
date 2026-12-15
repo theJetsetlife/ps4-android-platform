@@ -54,3 +54,13 @@ region from scanout bounds. Keep the imported buffer alive until retirement.
 The adapter depends on this allocator's private handle layout. The mapper
 and composer still need to supply and manage these handles. Format support
 depends on the display controller.
+
+For raw composer client targets, use one zero-initialized `ps4_client_target`
+per slot. Pass the loaded Minigbm AIMapper and the output's display state to
+`ps4_import_client_target`. Present the returned framebuffer only on success.
+Keep the mapper, display and KMS connection alive until
+`ps4_release_client_target` succeeds. Release returns `-EBUSY` while the
+framebuffer is queued or active. After a failed import, check `cleanup_error`
+and release any populated slot. A GEM close failure requires connection
+recovery. The composer service still needs to load the mapper and drive these
+calls from its client-target cache.

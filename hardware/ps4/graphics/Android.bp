@@ -34,6 +34,7 @@ cc_library_shared {
     name: "libps4_scanout",
     defaults: ["ps4_graphics_defaults"],
     srcs: [
+        "client_target.cpp",
         "discovery.c",
         "minigbm.cpp",
         "present.c",
@@ -42,6 +43,7 @@ cc_library_shared {
     header_libs: [
         "libcutils_headers",
         "libdrm_headers",
+        "libimapper_stablec",
         "minigbm_headers",
     ],
 }

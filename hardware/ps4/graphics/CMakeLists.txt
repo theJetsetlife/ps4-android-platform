@@ -16,7 +16,9 @@ set(MINIGBM_SOURCE "" CACHE PATH "Android external/minigbm checkout")
 if(NOT EXISTS "${MINIGBM_SOURCE}/cros_gralloc/cros_gralloc_handle.h")
     message(FATAL_ERROR "Set MINIGBM_SOURCE to the Android 17 r1 external/minigbm checkout")
 endif()
-add_library(ps4_scanout SHARED minigbm.cpp scanout.c present.c discovery.c)
+set(HARDWARE_INTERFACES "" CACHE PATH "Android hardware/interfaces checkout")
+add_library(ps4_scanout SHARED client_target.cpp minigbm.cpp scanout.c present.c discovery.c)
 target_include_directories(ps4_scanout PRIVATE "${LIBDRM_SOURCE}/include/drm"
-    "${SYSTEM_CORE}/libcutils/include" "${MINIGBM_SOURCE}")
+    "${SYSTEM_CORE}/libcutils/include" "${MINIGBM_SOURCE}"
+    "${HARDWARE_INTERFACES}/graphics/mapper/stable-c/include")
 target_compile_options(ps4_scanout PRIVATE -march=btver2 -mno-avx2 -mno-bmi2 -mno-fma -Wall -Wextra -Werror)

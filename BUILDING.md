@@ -6,6 +6,8 @@ checkout at Android 17 r1 commit `545d2487e38192a2ce25040897ced877cf6b4f53`.
 Set LIBDRM_SOURCE to Android 17 r1 external/libdrm at commit `12b44e2c3b5186a7e84a5f21830b077cb8587861` for the DRM UAPI headers.
 Use system/core libsync and libcutils/include. Set MINIGBM_SOURCE to Android 17 r1
 external/minigbm at `ce79bbee67b3e2ea7abb110e1415e9ceceaa6471` for cros_gralloc/cros_gralloc_handle.h.
+Set HARDWARE_INTERFACES to Android 17 r1 hardware/interfaces at
+`0162af698935100a590b7359581ac8b1b80693e5` for graphics/mapper/stable-c/include.
 Retain upstream license notices with distributions.
 
 ```sh
@@ -13,7 +15,7 @@ cmake -S hardware/ps4/graphics -B out -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-37 \
   -DCMAKE_BUILD_TYPE=Release -DSYSTEM_CORE="$SYSTEM_CORE" -DLIBDRM_SOURCE="$LIBDRM_SOURCE" \
-  -DMINIGBM_SOURCE="$MINIGBM_SOURCE"
+  -DMINIGBM_SOURCE="$MINIGBM_SOURCE" -DHARDWARE_INTERFACES="$HARDWARE_INTERFACES"
 cmake --build out
 readelf -h -d out/libps4_fences.so
 nm -D --defined-only out/libps4_fences.so
@@ -85,4 +87,16 @@ clang++ $flags -I"$LIBDRM_SOURCE/include/drm" -I"$SYSTEM_CORE/libcutils/include"
   -I"$MINIGBM_SOURCE" "$d/minigbm.cpp" "$d/tests/minigbm_test.cpp" out/scanout_host.o \
   -Wl,--wrap=ioctl -o out/minigbm_test
 out/minigbm_test
+```
+
+Exercise mapper ownership with the real AIMapper header, simulated mapper
+callbacks and simulated framebuffer registration and removal.
+
+```sh
+d=hardware/ps4/graphics
+clang++ -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -I"$SYSTEM_CORE/libcutils/include" -I"$HARDWARE_INTERFACES/graphics/mapper/stable-c/include" \
+  -idirafter "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include" \
+  "$d/client_target.cpp" "$d/tests/client_target_test.cpp" -o out/client_target_test
+out/client_target_test
 ```
