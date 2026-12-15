@@ -237,7 +237,8 @@ ndk::ScopedAStatus ComposerClient::getPreferredBootDisplayConfig(int64_t, int32_
 
 ndk::ScopedAStatus ComposerClient::setAutoLowLatencyMode(int64_t display, bool) {
     std::lock_guard lock(mutex_);
-    return hasDisplay(display) ? ok() : error(c::IComposerClient::EX_BAD_DISPLAY);
+    if (!hasDisplay(display)) return error(c::IComposerClient::EX_BAD_DISPLAY);
+    return error(c::IComposerClient::EX_UNSUPPORTED);
 }
 
 ndk::ScopedAStatus ComposerClient::setClientTargetSlotCount(int64_t in_display, int32_t in_clientTargetSlotCount) {
@@ -266,6 +267,16 @@ ndk::ScopedAStatus ComposerClient::setDisplayedContentSamplingEnabled(int64_t, b
 ndk::ScopedAStatus ComposerClient::setPowerMode(int64_t in_display, c::PowerMode in_mode) {
     std::lock_guard lock(mutex_);
     if (!hasDisplay(in_display)) return error(c::IComposerClient::EX_BAD_DISPLAY);
+    switch (in_mode) {
+    case c::PowerMode::OFF:
+    case c::PowerMode::ON:
+    case c::PowerMode::DOZE:
+    case c::PowerMode::DOZE_SUSPEND:
+    case c::PowerMode::ON_SUSPEND:
+        break;
+    default:
+        return error(c::IComposerClient::EX_BAD_PARAMETER);
+    }
     int status = display_.setPowerMode(in_mode);
     return status ? error(c::IComposerClient::EX_UNSUPPORTED) : ok();
 }
