@@ -312,8 +312,9 @@ out/present_fence_test
 The platform checkout uses Soong for native module builds. The installed
 CLI's project description command expects a Gradle wrapper, which this
 platform repository does not use. Build the native targets with the
-Soong commands above. Device deployment and physical hardware testing remain
-suspended until the Android startup menu; focused QEMU verification is
+Soong commands above. Physical deployment and testing need separate explicit
+authorization; the startup-menu milestone scopes an authorized first boot but
+does not itself grant deployment permission. Focused QEMU verification is
 authorized as a secondary check.
 
 ## Mesa graphics
@@ -323,7 +324,42 @@ Android libraries before building the product image. The Mesa build uses the
 platform's `external/mesa3d`, AOSP's libdrm and Android platform libraries,
 including `libui` for gralloc mapper 5 and platform `libc++` for ABI
 compatibility. Soong builds the native dependencies and the NDK cross-compiles
-Mesa.
+Mesa. The Mesa checkout revision must be recorded and pinned with the Android
+source manifest before calling a build reproducible. Verify the driver-reported
+Vulkan API, Android-required extensions, external memory/fence paths and dEQP
+level before adding Vulkan feature XML or enabling HWUI/SurfaceFlinger Vulkan.
+RADV's inspected source supports GFX6/GFX7 at Vulkan 1.3 outside `ANDROID_STRICT`
+and caps strict builds at 1.1. The source's Meson `android-strict` option
+defaults to true for a fresh configure. The PS4 script does not pin its
+effective value, and reconfiguration may retain previous Meson state; inspect
+`meson configure` before claiming the driver API version. GFX6 compute queues
+are disabled in that snapshot because of a possible hang. Android 17's
+Vulkan loader provides the required `VK_EXT_present_mode_fifo_latest_ready`
+extension behind `gpu.present_mode_fifo_latest_ready_ext2`; verify that flag
+and the loader/driver contract before enabling it. These facts do not establish
+PS4 runtime compatibility or Android 17 Vulkan conformance.
+
+### Vulkan versus GLES performance capture
+
+After the relevant runtime test is authorized, compare Vulkan and GLES on the
+same PS4, image revision, display mode, resolution and repeatable application
+scene. Capture the same duration several times and record median and tail frame
+times, missed frames, CPU thread time, available GPU counters, Vulkan CPU
+timing, process/system memory, and buffer/fence behavior. Do not infer zero-copy
+from API selection or memory totals alone. Use the installed Android CLI's
+Perfetto system trace for these signals:
+
+```sh
+android profiler systemtrace prepare --device "$ANDROID_DEVICE" \
+  --session "$TRACE_SESSION" --package "$APP_ID" --preset graphics \
+  --enable cpu.sched,cpu.slices,gpu.frame-lifecycle,gpu.counters,gpu.memory,vulkan.cpu-timing,memory.process,memory.system
+android profiler systemtrace start --device "$ANDROID_DEVICE" \
+  --session "$TRACE_SESSION" --duration 30 --output "$TRACE_OUTPUT"
+```
+
+The CLI exposes these trace categories, but actual PS4 measurements remain
+uncollected until an authorized hardware run. Host/QEMU traces cannot prove PS4
+GPU performance.
 
 After selecting `ps4_android`, set `ANDROID_NDK_HOME` to an NDK with the
 Android 37 x86_64 toolchain and run

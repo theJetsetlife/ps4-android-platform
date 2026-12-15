@@ -17,7 +17,7 @@ Use this workflow for Android framework, HAL, graphics, kernel, security and dev
 
 ## 2. Debug a boot loop
 
-Run only after runtime testing is authorized. Hardware testing is currently suspended until the Android startup menu is reached. Analyze already-collected logs without starting a new hardware run.
+Run only after the specific runtime test is authorized. Physical deployment/testing requires separate explicit authorization; this standing workflow does not authorize flashing, repartitioning, erasing storage or running a PS4 test. After authorization, initial bring-up should stop at the startup menu unless broader desktop testing is separately authorized. Analyze already-collected logs without starting a new hardware run.
 
 1. Identify whether the failure is bootloader, kernel, first-stage init, vendor service, SurfaceFlinger or desktop-shell startup. Record the product build ID and kernel revision.
 2. Capture the serial console from reset through failure. Use the configured serial device and baud rate, for example `picocom -b 115200 "$PS4_SERIAL"`, or the project's existing serial capture tool.
@@ -51,21 +51,23 @@ Run only after runtime testing is authorized. Hardware testing is currently susp
 ## 5. Validate graphics in layers
 
 - **Kernel** — prove DRM registration, the intended GPU family, memory setup, connector and mode state, atomic/legacy modesetting and flip/fence behavior from source and logs.
-- **Native graphics** — build Mesa, then separately verify driver loading, allocator compatibility, supported formats/modifiers, import/export and fence semantics.
+- **Native graphics** — prioritize RADV/Vulkan for hardware acceleration and retain RadeonSI/GLES compatibility. Build Mesa, then verify actual target identity, driver API/version/extension reports, Android sharing/presentation requirements, allocator compatibility, formats/modifiers, import/export and fence semantics. Android 17 permits `skiavk` HWUI and a capability-tested Vulkan SurfaceFlinger RenderEngine path; do not force either before validating the driver. Check Android loader aconfig settings as well as RADV when reviewing WSI extensions; Android 17's FIFO-latest-ready extension is loader-provided behind `gpu.present_mode_fifo_latest_ready_ext2`. Do not add Vulkan feature XML until its reported version, required extensions and dEQP level are verified. Preserve Composer3, DRM/KMS and the Android allocator.
 - **Android graphics** — verify allocator and mapper, Composer service registration, SurfaceFlinger startup, BufferQueue and frame presentation.
 - **Desktop** — verify desktop shell, windowing, input, application rendering and sustained use.
 
-Mark each test as host, virtual, or physical PS4. A compile, unit mock, QEMU boot or GPU initialization does not prove HDMI output or a later layer. QEMU is a secondary verification tool. Hardware testing is suspended until the Android startup menu is reached.
+Mark each test as host, virtual, or physical PS4. A compile, unit mock, QEMU boot or GPU initialization does not prove HDMI output or a later layer. QEMU is a secondary verification tool. Physical tests require explicit authorization.
+
+For an authorized Vulkan/GLES performance comparison, hold the PS4, image, mode, resolution and workload constant. Use `android profiler systemtrace` with CPU scheduling/slices, GPU frame lifecycle/counters/memory, Vulkan CPU timing and process/system memory. Record repeated frame-time distributions, missed frames, CPU time and measured buffer/fence behavior. Do not infer zero-copy or physical performance from renderer selection, host tests or QEMU.
 
 ## 6. Integrate the kernel and boot images
 
 1. Confirm the canonical repository, branch, product and exact Android 17 manifest revision. Keep local AOSP edits and prior output provenance visible.
-2. Review the pinned legacy project before implementing boot integration. Compare the Android common 6.18.21 ACK track with the separate 7.3.0 experiment. Record each base revision, patch set, configuration, firmware manifest and toolchain. Preserve dirty worktrees; do not build from an unreviewed or dirty source tree.
-3. Treat Googlebook Ruby Desktop as required compatibility input. Prefer the documented recovery build 17068098 when its archive and partition hashes verify. Review donor packages, GMS/Chrome, desktop services, CPU baseline, native bridge, init, VINTF and SELinux contracts. Keep proprietary images and signing material local; publish only non-secret source and provenance. Do not silently omit Ruby packages or services, and do not combine hashes or assets from different Ruby builds.
-4. Trace the selected kernel artifact into the actual PS4 Android product and boot chain. Check Android 17 boot-image behavior against the local AOSP source; use Cuttlefish only as a reference. Do not copy its kernel path, header version, partition layout or AVB settings without PS4 evidence.
-5. Define the kernel, boot-image and downstream loader artifacts and their hash/configuration checks before generation. Stop if Ruby import is unresolved, the kernel source is not pinned and clean, or the PS4 boot packaging contract is unknown.
-6. After all gates pass, use the native Kbuild and Android build targets to compile the selected kernel and boot artifacts in their owning output directories. Inspect kernel version/config, firmware hashes, embedded boot components, AVB metadata and image partition sizes. Do not deploy during artifact validation.
-7. Keep runtime validation separate. QEMU is an optional secondary check; hardware testing remains suspended until the Android startup menu.
+2. Review the pinned legacy project before implementing boot integration. Compare Android common 6.18.21 ACK with the separate 7.3.0 experiment. Record each base, patch set, configuration, firmware manifest and toolchain. Preserve dirty worktrees; for Kbuild use a clean checkout or a reviewed reproducible source snapshot.
+3. Kbuild is independent of Ruby and Android image packaging. Before compiling, pin the kernel source and PS4 patch provenance, inspect/preserve local changes, define the PS4 config and compiler target, and specify focused config/build checks. Use native Kbuild and the existing config verifier. A successful build does not prove a PS4 boot.
+4. Treat Googlebook Ruby Desktop as a required input for a complete desktop product. Prefer recovery build 17068098 when its archive and partition hashes verify. Review packages, services, ABI, native bridge, init, VINTF and SELinux; keep proprietary images and signing material local. Ruby integration does not gate independent kernel, Mesa or HAL development.
+5. For Android image packaging, trace the selected kernel and ramdisk inputs through the actual PS4 boot chain. Verify the Android 17 image behavior locally; use Cuttlefish only as a reference. Establish loader format, partition map, AVB, signatures, sizes and hashes from PS4 evidence. Isolated packaging experiments are permitted with verified inputs; a complete desktop image still requires Ruby integration.
+6. Build each artifact only after its own inputs and checks are defined. Use Kbuild for the kernel and Android build targets for images, in their owning output directories. Inspect kernel version/config, firmware hashes, image components and AVB metadata. Do not deploy during artifact validation.
+7. QEMU is an optional secondary check. Physical boot/deployment requires separate explicit authorization; once authorized, keep initial diagnostics scoped to the startup-menu milestone.
 
 ## 7. Build and close the loop
 

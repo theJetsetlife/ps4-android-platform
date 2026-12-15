@@ -25,9 +25,10 @@ If a new explicit user instruction changes the baseline, follow the latest instr
 
 - Preserve the Android desktop direction and established Ruby Desktop behavior. Do not substitute Android TV components.
 - Treat `device/sony/ps4/BoardConfig.mk`, product definitions, Composer3, minigbm, DRM/KMS, RadeonSI and RADV as connected layers. A compiled driver does not prove kernel support, HDMI output, SurfaceFlinger composition or hardware operation.
+- Prioritize native RADV/Vulkan acceleration for low CPU overhead, direct command submission, minimal copies, explicit synchronization and stable frame pacing. Keep RadeonSI/GLES complete for framework and application compatibility. Preserve Composer3, DRM/KMS and the Android allocator; do not create parallel Vulkan-only buffer or display abstractions. Verify Android 17 source contracts and PS4 GFX6/GFX7 support before enabling a Vulkan path. Do not force HWUI/SurfaceFlinger Vulkan or declare Vulkan feature XML until the driver API, required Android 17 extensions and conformance results are verified; never advertise unsupported versions/extensions.
 - Verify whether kernel and boot integration actually exist in the active source tree before making claims. Product configuration alone does not prove that kernel, boot, init-boot, vendor-boot or recovery images are built or used.
 - Before implementing a capability, inspect the legacy Googlebook repository for prior code, tools, tests and evidence; review provenance, dependencies and Android 17 compatibility before adapting anything. Keep all development and pushes in this canonical repository.
-- Physical PS4 hardware testing is suspended until the integrated system reaches the Android startup menu. QEMU is authorized only as secondary verification and cannot prove PS4 hardware compatibility.
+- Physical deployment and testing require separate explicit authorization. Do not flash, repartition, erase storage or run a physical PS4 test without it. QEMU is authorized for focused secondary verification and cannot prove PS4 hardware compatibility.
 
 ## Change and validation workflow
 
@@ -42,6 +43,8 @@ Use the precise status vocabulary in `requests.md` (specified, implemented, buil
 
 Do not disable AVB, SELinux, verity, `neverallow` checks or other security controls to make a service start. Do not treat a test at one validation layer as proof of a later layer.
 
-## Kernel and boot image generation gate
+## Kernel builds and boot packaging
 
-Before compiling a PS4 kernel or invoking Android boot-image targets, follow `docs/BOOT-INTEGRATION.md`. Do not generate either artifact until Ruby compatibility input, kernel provenance, Android 17 product handoff, PS4 packaging contract and artifact checks are recorded as passed. Preserve Ruby Desktop as a required platform input.
+Kernel compilation is independent of Ruby Desktop and Android boot-image packaging. Before Kbuild, pin the kernel revision and PS4 patch provenance, inspect and preserve local changes, use a clean checkout or reviewed reproducible source snapshot, define the PS4 configuration and compiler target, and specify focused validation. Use native Kbuild and the existing config checker.
+
+Android boot-image packaging has a separate contract covering Android 17 product handoff, ramdisks, PS4 loader and partition expectations, AVB design, and artifact checks. Ruby Desktop remains required for a complete desktop product, but it is not a prerequisite for independent kernel or graphics development. Follow `docs/BOOT-INTEGRATION.md`; never report a kernel build as a PS4 boot.
