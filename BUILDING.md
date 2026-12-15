@@ -195,8 +195,13 @@ system=$PS4_PRODUCT_OUT/system/lib64
 readelf -d out/platform/libps4_composer_linkcheck.so
 ```
 
-The check links the adapter against platform artifacts. Runtime loading,
-service registration and image integration require separate verification.
+The check links the adapter against platform artifacts. It also passed with
+the entire Soong-built `libps4_composer_target.a` and the Soong-built
+`libps4_scanout.so` in place of the separately compiled adapter objects and
+scanout library. That check used the matching platform Clang and the vendor
+`libaidlcommonsupport.a` in place of `NativeHandle.o`. The ELF uses platform
+libc++ and has no RPATH or RUNPATH. Runtime loading, service registration
+and image integration require separate verification.
 
 ## PS4 Android product
 
