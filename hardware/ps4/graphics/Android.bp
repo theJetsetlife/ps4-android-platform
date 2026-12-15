@@ -1,0 +1,41 @@
+cc_defaults {
+    name: "ps4_graphics_defaults",
+    vendor: true,
+    compile_multilib: "64",
+    enabled: false,
+    arch: {
+        x86_64: {
+            enabled: true,
+            cflags: [
+                "-march=btver2",
+                "-mno-avx2",
+                "-mno-bmi2",
+                "-mno-fma",
+            ],
+        },
+    },
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+    export_include_dirs: ["."],
+}
+
+cc_library_shared {
+    name: "libps4_fences",
+    defaults: ["ps4_graphics_defaults"],
+    srcs: ["fence.c"],
+    shared_libs: ["libsync"],
+    version_script: "exports.map",
+}
+
+cc_library_shared {
+    name: "libps4_scanout",
+    defaults: ["ps4_graphics_defaults"],
+    srcs: [
+        "present.c",
+        "scanout.c",
+    ],
+    header_libs: ["libdrm_headers"],
+}

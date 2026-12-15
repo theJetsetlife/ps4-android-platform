@@ -44,3 +44,12 @@ cc -Wall -Wextra -Werror -fsanitize=address,undefined -I"$LIBDRM_SOURCE/include/
   "$d/present.c" "$d/tests/present_test.c" -Wl,--wrap=ioctl -o out/present_test
 out/present_test
 ```
+
+## Android platform modules
+
+In an Android 17 r1 source workspace, place this project's hardware/ps4
+directory at the same relative path. With an x86_64 Android product selected,
+the Soong module targets are `m libps4_fences libps4_scanout`. The platform
+build uses the vendor interface of libsync and the libdrm_headers module.
+The standalone CMake build compiles sync.c directly. Only the standalone
+build has been compiled so far. No complete PS4 product is defined yet.
