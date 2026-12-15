@@ -13,6 +13,7 @@ struct ps4_display {
     uint64_t vsync_cookie, vsync_sequence;
     int64_t vsync_timestamp_ns;
     int vsync_pending;
+    int vsync_discard;
 };
 
 /* Use a strictly increasing, connection-wide event cookie. The acquire fence
@@ -32,6 +33,10 @@ int ps4_sample_vsync(int kms_fd, uint32_t crtc, uint64_t *sequence, int64_t *tim
 /* Arm one event for the next refresh. Use a unique nonzero cookie across
  * the connection. The flip reader records completion in the display. */
 int ps4_arm_vsync(struct ps4_display *display, int kms_fd, uint64_t cookie);
+
+/* Discard a ready sample and suppress the outstanding event when it arrives.
+ * The pending request still occupies its slot until read or output teardown. */
+void ps4_cancel_vsync(struct ps4_display *display);
 
 /* Choose a progressive timing for an exact-size client target from a
  * connected HDMI-A output. Prefer the sink's preferred timing, then rate. */

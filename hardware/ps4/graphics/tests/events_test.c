@@ -13,7 +13,7 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
     va_start(args, op);
     if (op == DRM_IOCTL_CRTC_QUEUE_SEQUENCE) {
         struct drm_crtc_queue_sequence *q = va_arg(args, struct drm_crtc_queue_sequence *);
-        assert(q->crtc_id == 42 && q->sequence == 1 && q->user_data == 20);
+        assert(q->crtc_id == 42 && q->sequence == 1 && (q->user_data == 20 || q->user_data == 22));
         assert(q->flags == (DRM_CRTC_SEQUENCE_RELATIVE | DRM_CRTC_SEQUENCE_NEXT_ON_MISS));
         va_end(args);
         return 0;
@@ -60,6 +60,15 @@ int main(void) {
     assert(ps4_dispatch_flips(d, fds[0], &old) == 1);
     assert(old == 100 && !d->pending && d->current == 101);
     assert(!d->vsync_pending && d->vsync_timestamp_ns == vsync.time_ns && d->vsync_sequence == 88);
+    ps4_cancel_vsync(d);
+    assert(!d->vsync_timestamp_ns);
+    assert(!ps4_arm_vsync(d, 7, 22));
+    vsync.user_data = 22;
+    ps4_cancel_vsync(d);
+    assert(ps4_arm_vsync(d, 7, 21) == -EBUSY);
+    assert(write(fds[1], &vsync, sizeof(vsync)) == sizeof(vsync));
+    assert(!ps4_dispatch_flips(d, fds[0], &old));
+    assert(!d->vsync_pending && !d->vsync_timestamp_ns);
     close(fds[1]);
     assert(ps4_dispatch_flips(d, fds[0], &old) == -EIO);
     close(fds[0]);

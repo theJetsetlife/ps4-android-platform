@@ -195,11 +195,14 @@ int ps4_dispatch_flips(struct ps4_display *d, int fd, uint32_t *retired) {
                 return -EPROTO;
             memcpy(&event, data + offset, sizeof(event));
             if (next.vsync_pending && event.user_data == next.vsync_cookie) {
-                if (event.time_ns <= 0)
-                    return -EPROTO;
-                next.vsync_sequence = event.sequence;
-                next.vsync_timestamp_ns = event.time_ns;
+                if (!next.vsync_discard) {
+                    if (event.time_ns <= 0)
+                        return -EPROTO;
+                    next.vsync_sequence = event.sequence;
+                    next.vsync_timestamp_ns = event.time_ns;
+                }
                 next.vsync_pending = 0;
+                next.vsync_discard = 0;
             }
         }
         int result = ps4_complete_flip(&next, data + offset, header.length, &old);
@@ -258,4 +261,9 @@ int ps4_arm_vsync(struct ps4_display *display, int fd, uint64_t cookie) {
     display->vsync_cookie = cookie;
     display->vsync_pending = 1;
     return 0;
+}
+
+void ps4_cancel_vsync(struct ps4_display *display) {
+    display->vsync_timestamp_ns = 0;
+    display->vsync_discard = display->vsync_pending;
 }
