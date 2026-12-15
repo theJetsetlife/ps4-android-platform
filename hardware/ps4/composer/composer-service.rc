@@ -1,0 +1,5 @@
+service vendor.ps4-composer /vendor/bin/hw/android.hardware.graphics.composer3-service.ps4
+    class hal animation
+    user system
+    group graphics drmrpc
+    capabilities SYS_NICE

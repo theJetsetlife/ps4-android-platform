@@ -1,0 +1,1 @@
+/(vendor|system/vendor)/bin/hw/android\.hardware\.graphics\.composer3-service\.ps4 u:object_r:ps4_composer_exec:s0

@@ -198,3 +198,43 @@ int ps4_probe_connection(int fd, uint32_t connector) {
         return 1;
     return sink.connection == DISCONNECTED ? 0 : -EAGAIN;
 }
+
+int ps4_read_edid(int fd, uint32_t connector, uint8_t *data, size_t capacity, size_t *size) {
+    if (fd < 0 || !connector || !data || !size)
+        return -EINVAL;
+    struct drm_mode_obj_get_properties props = {
+        .obj_id = connector, .obj_type = DRM_MODE_OBJECT_CONNECTOR,
+    };
+    if (ioctl(fd, DRM_IOCTL_MODE_OBJ_GETPROPERTIES, &props) < 0)
+        return -errno;
+    uint32_t count = props.count_props;
+    if (!count) return -ENODATA;
+    if (count > 256) return -EOVERFLOW;
+    uint32_t ids[256];
+    uint64_t values[256];
+    props.props_ptr = (uintptr_t)ids;
+    props.prop_values_ptr = (uintptr_t)values;
+    if (ioctl(fd, DRM_IOCTL_MODE_OBJ_GETPROPERTIES, &props) < 0)
+        return -errno;
+    if (props.count_props != count) return -EAGAIN;
+    for (uint32_t i = 0; i < count; ++i) {
+        struct drm_mode_get_property property = {.prop_id = ids[i]};
+        if (ioctl(fd, DRM_IOCTL_MODE_GETPROPERTY, &property) < 0)
+            return -errno;
+        if (strncmp(property.name, "EDID", sizeof(property.name)) ||
+            !(property.flags & DRM_MODE_PROP_BLOB))
+            continue;
+        if (!values[i] || values[i] > UINT32_MAX) return -ENODATA;
+        struct drm_mode_get_blob blob = {.blob_id = (uint32_t)values[i]};
+        if (ioctl(fd, DRM_IOCTL_MODE_GETPROPBLOB, &blob) < 0) return -errno;
+        if (!blob.length || blob.length % 128) return -ENODATA;
+        if (blob.length > capacity) return -ENOSPC;
+        uint32_t length = blob.length;
+        blob.data = (uintptr_t)data;
+        if (ioctl(fd, DRM_IOCTL_MODE_GETPROPBLOB, &blob) < 0) return -errno;
+        if (blob.length != length) return -EAGAIN;
+        *size = length;
+        return 0;
+    }
+    return -ENODATA;
+}

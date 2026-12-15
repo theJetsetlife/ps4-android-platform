@@ -1,3 +1,4 @@
+$(call inherit-product, $(SRC_TARGET_DIR)/product/desktop_common.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/handheld_system.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/handheld_system_ext.mk)
@@ -9,6 +10,9 @@ PRODUCT_BRAND := Android
 PRODUCT_MODEL := PS4 Android Platform
 
 PRODUCT_PACKAGES += \
+    android.hardware.graphics.composer3-service.ps4 \
+    android.hardware.graphics.allocator-service.minigbm \
+    mapper.minigbm \
     libps4_fences \
     libps4_scanout
 

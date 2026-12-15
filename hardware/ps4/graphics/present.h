@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -71,6 +72,9 @@ int ps4_open_kms(const char *node);
 
 int ps4_open_hdmi(const char *node, uint32_t width, uint32_t height,
                   struct ps4_hdmi *output, struct drm_mode_modeinfo *mode);
+
+/* Read the connector EDID property into caller-owned storage. */
+int ps4_read_edid(int fd, uint32_t connector, uint8_t *data, size_t capacity, size_t *size);
 
 /* Refresh sink status after a DRM hotplug notification. This may block.
  * Return 1 if connected, 0 if disconnected, or negative errno. */

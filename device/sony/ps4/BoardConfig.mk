@@ -9,3 +9,5 @@ TARGET_CPU_ABI := x86_64
 
 TARGET_NO_BOOTLOADER := true
 TARGET_NO_KERNEL := true
+
+BOARD_VENDOR_SEPOLICY_DIRS += device/sony/ps4/sepolicy
