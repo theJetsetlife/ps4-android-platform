@@ -47,10 +47,9 @@ Record the Android 17 manifest, product, vendor, framework interface, Cuttlefish
 
 #### Handoff and packaging contract
 
-The intended boot approach is a kernel image and initramfs. The user described
-the kernel image as a “busy image”, which may mean x86 `bzImage`. Confirm the
-exact loader input before treating that interpretation as established. The
-kernel configuration must support loading the initramfs and include the
+The intended boot approach uses an x86 `bzImage` and initramfs. Verify the
+loader's precise input requirements and handoff. The kernel configuration
+must support loading the initramfs and include the
 boot-critical storage, filesystem, device and Android init requirements.
 Determine which drivers and firmware must be built in or supplied in the
 initramfs from the selected kernel, hardware and loader evidence. Resolve and
