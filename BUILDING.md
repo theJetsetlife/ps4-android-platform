@@ -208,7 +208,9 @@ Composer3 adapter is a static library for the future service executable.
 
 The board uses upstream x86_64 as its native baseline. PS4 graphics modules
 use btver2. Boot image generation stays disabled until the device's boot
-integration is defined. AOSP product resolution passed. Soong module compilation is being verified separately.
+integration is defined. AOSP product resolution and the three Soong module builds passed on Android
+17 cp2a. The two shared libraries were installed into the vendor output.
+Service registration and runtime display validation are separate.
 
 ## Hotplug and mapper loader tests
 
