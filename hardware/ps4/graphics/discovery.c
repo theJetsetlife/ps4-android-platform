@@ -14,7 +14,7 @@ static int route(int fd, const struct drm_mode_get_connector *sink,
     for (uint32_t i = 0; i < sink->count_encoders; ++i) {
         struct drm_mode_get_encoder e = {.encoder_id = encoders[i]};
         if (ioctl(fd, DRM_IOCTL_MODE_GETENCODER, &e) < 0)
-            return -errno;
+            return errno == ENOENT ? -EAGAIN : -errno;
         possible |= e.possible_crtcs;
         if (e.encoder_id == sink->encoder_id && e.crtc_id) {
             for (uint32_t j = 0; j < count; ++j) {
@@ -31,7 +31,7 @@ static int route(int fd, const struct drm_mode_get_connector *sink,
             continue;
         struct drm_mode_crtc c = {.crtc_id = crtcs[i]};
         if (ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &c) < 0)
-            return -errno;
+            return errno == ENOENT ? -EAGAIN : -errno;
         if (!c.mode_valid && !c.fb_id) {
             *selected = crtcs[i];
             return 0;
@@ -46,7 +46,7 @@ static int probe(int fd, uint32_t id, const uint32_t *crtcs, uint32_t count,
     enum { CONNECTED = 1 }; /* DRM connector_status_connected */
     struct drm_mode_get_connector s = {.connector_id = id};
     if (ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &s) < 0)
-        return -errno;
+        return errno == ENOENT ? -EAGAIN : -errno;
     if (s.connector_type != DRM_MODE_CONNECTOR_HDMIA || s.connection != CONNECTED)
         return -ENODEV;
     uint32_t nm = s.count_modes, ne = s.count_encoders;
@@ -61,7 +61,7 @@ static int probe(int fd, uint32_t id, const uint32_t *crtcs, uint32_t count,
     s.encoders_ptr = (uintptr_t)encoders;
     s.count_props = 0;
     if (ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &s) < 0) {
-        result = -errno;
+        result = errno == ENOENT ? -EAGAIN : -errno;
         goto done;
     }
     if (s.connection != CONNECTED || nm != s.count_modes || ne != s.count_encoders) {
@@ -106,9 +106,30 @@ int ps4_discover_hdmi(int fd, uint32_t width, uint32_t height,
         result = -errno;
     else if (nc != r.count_crtcs || ns != r.count_connectors)
         result = -EAGAIN;
-    else
-        for (uint32_t i = 0; i < ns && result == -ENODEV; ++i)
-            result = probe(fd, ids[i], crtcs, nc, width, height, output, mode);
+    else {
+        for (uint32_t i = 0; i < ns; ++i) {
+            int status = probe(fd, ids[i], crtcs, nc, width, height, output, mode);
+            if (!status) {
+                result = 0;
+                break;
+            }
+            switch (status) {
+            case -ENODEV:
+                continue;
+            case -ENOENT:
+            case -ENODATA:
+            case -EBUSY:
+                if (result == -ENODEV)
+                    result = status;
+                continue;
+            default:
+                // Preserve actual ioctl errors and restart on topology changes.
+                result = status;
+                break;
+            }
+            break;
+        }
+    }
     free(ids);
     return result;
 }

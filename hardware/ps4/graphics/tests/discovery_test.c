@@ -8,6 +8,7 @@
 #include <string.h>
 
 static const char *driver = "amdgpu";
+static int two_hdmi;
 
 static enum { FREE, BOUND, BUSY, UNPLUG, GROW, NONE, DENIED, RESIZE } scenario;
 
@@ -49,17 +50,17 @@ int __wrap_ioctl(int fd, unsigned long request, ...) {
     } else if (request == DRM_IOCTL_MODE_GETCONNECTOR) {
         struct drm_mode_get_connector *s = va_arg(args, struct drm_mode_get_connector *);
         s->connection = scenario == NONE ? 2 : 1;
-        s->connector_type = s->connector_id == 12 ? DRM_MODE_CONNECTOR_HDMIA :
+        s->connector_type = (s->connector_id == 12 || two_hdmi) ? DRM_MODE_CONNECTOR_HDMIA :
                                                    DRM_MODE_CONNECTOR_DisplayPort;
         if (!s->count_modes) {
             s->count_props = 4;
             s->count_modes = s->count_encoders = 1;
         } else {
-            assert(!s->count_props && s->connector_id == 12);
+            assert(!s->count_props && (s->connector_id == 12 || two_hdmi));
             s->encoder_id = 17;
             *(uint32_t *)(uintptr_t)s->encoders_ptr = 17;
             *(struct drm_mode_modeinfo *)(uintptr_t)s->modes_ptr =
-                (struct drm_mode_modeinfo){.hdisplay = 1920, .vdisplay = 1080,
+                (struct drm_mode_modeinfo){.hdisplay = s->connector_id == 12 ? 1920 : 1280, .vdisplay = 1080,
                     .htotal = 2200, .vtotal = 1125, .clock = 148500};
             if (scenario == UNPLUG)
                 s->connection = 2;
@@ -106,6 +107,7 @@ int main(void) {
         }
     }
     opening = 1;
+    two_hdmi = 1;
     scenario = FREE;
     master_error = EACCES;
     assert(ps4_open_hdmi("/dev/null", 1920, 1080, &rejected, &untouched) == -EACCES);
