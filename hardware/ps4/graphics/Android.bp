@@ -47,3 +47,22 @@ cc_library_shared {
         "minigbm_headers",
     ],
 }
+
+cc_library_static {
+    name: "libps4_composer_target",
+    defaults: ["ps4_graphics_defaults"],
+    srcs: ["composer_target.cpp"],
+    static_libs: ["libaidlcommonsupport"],
+    shared_libs: [
+        "android.hardware.common-V2-ndk",
+        "android.hardware.graphics.composer3-V5-ndk",
+        "libbinder_ndk",
+        "libcutils",
+        "libps4_scanout",
+    ],
+    export_shared_lib_headers: [
+        "android.hardware.common-V2-ndk",
+        "android.hardware.graphics.composer3-V5-ndk",
+        "libbinder_ndk",
+    ],
+}

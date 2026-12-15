@@ -74,3 +74,9 @@ pending flip. Call `ps4_collect_targets` after flip completion or a synchronous
 modeset to retire displaced buffers. After disabling the output, call
 `ps4_clear_targets` before freeing slot storage. A failed clear can partially
 release the cache and must be retried before discarding it.
+
+The Composer3 V5 adapter accepts the generated `ClientTarget.buffer` in
+`ps4::prepareTarget`. It retains a private acquire fence and borrows parcel
+descriptors only during import. Pass the prepared framebuffer and acquire fd
+to presentation before changing the slot. The service remains responsible
+for display validation, color handling, damage, scheduling and present fences.

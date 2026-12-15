@@ -103,3 +103,42 @@ clang++ -Wall -Wextra -Werror -fsanitize=address,undefined \
   out/present_host.o -Wl,--wrap=ioctl -o out/client_target_test
 out/client_target_test
 ```
+
+## Composer3 client-target adapter
+
+Soong target `m libps4_composer_target` uses Composer3 V5. For standalone
+compilation use the platform SDK 37 aidl compiler on PATH and set
+FRAMEWORKS_NATIVE to Android 17 r1 frameworks/native at
+`ae266dcb706d083868578cfedce381ef44488a07`. Include common/support and
+the frozen AIDL definitions in HARDWARE_INTERFACES.
+
+```sh
+c=$HARDWARE_INTERFACES/graphics/composer/aidl/aidl_api/android.hardware.graphics.composer3/5
+g=$HARDWARE_INTERFACES/graphics/common/aidl/aidl_api/android.hardware.graphics.common/7
+a=$HARDWARE_INTERFACES/common/aidl/aidl_api/android.hardware.common/2
+aidl --lang=ndk --structured --stability=vintf --min_sdk_version=37 \
+  -I"$c" -I"$g" -I"$a" -h out/gen/include -o out/gen \
+  "$c"/android/hardware/graphics/composer3/{ClientTarget,Buffer}.aidl \
+  "$g"/android/hardware/graphics/common/{Dataspace,Rect}.aidl \
+  "$a"/android/hardware/common/NativeHandle.aidl
+cmake -S hardware/ps4/graphics -B out -DCOMPOSER_AIDL_INCLUDE="$PWD/out/gen/include" \
+  -DFRAMEWORKS_NATIVE="$FRAMEWORKS_NATIVE"
+cmake --build out
+```
+
+The archive still requires Android platform linkage. The Linux test uses
+upstream NativeHandle.cpp and simulated libcutils storage and slot resolution.
+NDEBUG avoids a glibc and Binder assertion macro conflict. Test checks call
+abort directly. Upstream NativeHandle.cpp has a signed comparison warning.
+
+```sh
+d=hardware/ps4/graphics
+clang++ -std=c++20 -DNDEBUG -Wall -Wextra -fsanitize=address,undefined \
+  -isystem "$FRAMEWORKS_NATIVE/libs/binder/ndk/include_ndk" \
+  -isystem "$FRAMEWORKS_NATIVE/libs/binder/ndk/include_cpp" \
+  -Iout/gen/include -I"$HARDWARE_INTERFACES/common/support/include" \
+  -I"$SYSTEM_CORE/libcutils/include" "$d/composer_target.cpp" \
+  "$d/tests/composer_target_test.cpp" "$HARDWARE_INTERFACES/common/support/NativeHandle.cpp" \
+  -o out/composer_target_test
+out/composer_target_test
+```
