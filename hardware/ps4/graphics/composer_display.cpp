@@ -229,6 +229,18 @@ int ComposerDisplay::dispatch(int &cleanupError) {
     return dispatchTarget(cache, output, cleanupError);
 }
 
+int ComposerDisplay::flipTimestamp(uint64_t cookie, int64_t &timestampNs) const {
+    if (fd_.get() < 0)
+        return -ENODEV;
+    if (cache.event_error)
+        return cache.event_error;
+    if (!cookie || cookie != output.display.completed_flip_cookie ||
+        !output.display.completed_flip_timestamp_ns)
+        return -ENODATA;
+    timestampNs = output.display.completed_flip_timestamp_ns;
+    return 0;
+}
+
 int ComposerDisplay::serviceVsync(bool enabled, int64_t &timestampNs) {
     timestampNs = 0;
     if (fd_.get() < 0)

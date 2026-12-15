@@ -63,6 +63,11 @@ int ps4_complete_flip(struct ps4_display *d, const void *event, uint32_t bytes,
     if (!d->pending || flip.user_data != d->last_cookie ||
         (flip.crtc_id && flip.crtc_id != d->crtc))
         return 0;
+    if (flip.tv_usec >= 1000000)
+        return -EPROTO;
+    d->completed_flip_cookie = flip.user_data;
+    d->completed_flip_timestamp_ns = (int64_t)flip.tv_sec * 1000000000 +
+                                     (int64_t)flip.tv_usec * 1000;
     *retired = d->current == d->pending ? 0 : d->current;
     d->current = d->pending;
     d->pending = 0;

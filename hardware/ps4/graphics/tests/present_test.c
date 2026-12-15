@@ -58,8 +58,14 @@ int main(void) {
     assert(!ps4_complete_flip(&d, &e, sizeof(e), &retired));
     assert(!retired && d.current == 11 && d.pending == 12);
     e.user_data = 99;
+    e.tv_usec = 1000000;
+    assert(ps4_complete_flip(&d, &e, sizeof(e), &retired) == -EPROTO);
+    assert(!d.completed_flip_cookie && !retired && d.pending == 12);
+    e.tv_sec = 5;
+    e.tv_usec = 125;
     assert(ps4_complete_flip(&d, &e, sizeof(e), &retired) == 1);
     assert(retired == 11 && d.current == 12 && !d.pending);
+    assert(d.completed_flip_cookie == 99 && d.completed_flip_timestamp_ns == INT64_C(5000125000));
     assert(!ps4_complete_flip(&d, &e, sizeof(e), &retired));
     assert(ps4_queue_flip(&d, 3, 11, -1, 99) == -EINVAL);
 }

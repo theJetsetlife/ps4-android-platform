@@ -10,6 +10,8 @@ extern "C" {
 struct ps4_display {
     uint32_t crtc, current, pending;
     uint64_t last_cookie;
+    uint64_t completed_flip_cookie;
+    int64_t completed_flip_timestamp_ns;
     uint64_t vsync_cookie, vsync_sequence;
     int64_t vsync_timestamp_ns;
     int vsync_pending;
