@@ -101,6 +101,11 @@ extern "C" int __wrap_ioctl(int fd, unsigned long op, ...) {
     return 0;
 }
 
+int ps4_probe_connection(int fd, uint32_t connector) {
+    check(fd == activeFd && connector == 3);
+    return 1;
+}
+
 int ps4_open_hdmi(const char *, uint32_t width, uint32_t height, ps4_hdmi *output,
                   drm_mode_modeinfo *mode) {
     output->connector = 3;
@@ -218,6 +223,7 @@ int main() {
     ps4::ComposerDisplay display;
     check(!display.open("simulated", 1920, 1080, mapper, slots, 2, 5, 1));
     const int opened = display.cache.kms_fd;
+    check(display.probeConnection() == 1);
     check(display.config.configId == 5 && display.cache.display == &display.output.display);
     DisplayCommand command;
     command.display = 4;

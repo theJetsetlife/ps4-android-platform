@@ -88,6 +88,11 @@ int __wrap_ioctl(int fd, unsigned long request, ...) {
 }
 
 int main(void) {
+    scenario = FREE;
+    assert(ps4_probe_connection(7, 12) == 1);
+    scenario = NONE;
+    assert(ps4_probe_connection(7, 12) == 0);
+    assert(ps4_probe_connection(7, 11) == -ENODEV);
     struct ps4_hdmi rejected = {.connector = 99};
     struct drm_mode_modeinfo untouched = {.clock = 123};
     driver = "virtio_gpu";

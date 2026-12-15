@@ -265,6 +265,12 @@ int ComposerDisplay::dispatch(int &cleanupError) {
     return dispatchTarget(cache, output, cleanupError);
 }
 
+int ComposerDisplay::probeConnection() const {
+    if (fd_.get() < 0)
+        return -ENODEV;
+    return ps4_probe_connection(fd_.get(), output.connector);
+}
+
 int ComposerDisplay::flipTimestamp(uint64_t cookie, int64_t &timestampNs) const {
     if (fd_.get() < 0)
         return -ENODEV;

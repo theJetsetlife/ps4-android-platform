@@ -54,6 +54,7 @@ public:
     int acceptDisplayChanges();
     int present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError);
     int dispatch(int &cleanupError);
+    int probeConnection() const;
     // Read the last completed asynchronous flip timestamp for this cookie.
     int flipTimestamp(uint64_t cookie, int64_t &timestampNs) const;
     // Service the subscription on the display thread after dispatch or enable.

@@ -172,3 +172,17 @@ int ps4_open_hdmi(const char *node, uint32_t width, uint32_t height,
     }
     return fd;
 }
+
+int ps4_probe_connection(int fd, uint32_t connector) {
+    enum { CONNECTED = 1, DISCONNECTED = 2 };
+    if (fd < 0 || !connector)
+        return -EINVAL;
+    struct drm_mode_get_connector sink = {.connector_id = connector};
+    if (ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &sink) < 0)
+        return errno == ENOENT ? 0 : -errno;
+    if (sink.connector_type != DRM_MODE_CONNECTOR_HDMIA)
+        return -ENODEV;
+    if (sink.connection == CONNECTED)
+        return 1;
+    return sink.connection == DISCONNECTED ? 0 : -EAGAIN;
+}

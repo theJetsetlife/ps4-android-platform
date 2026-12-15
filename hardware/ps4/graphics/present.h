@@ -70,6 +70,10 @@ int ps4_discover_amdgpu_hdmi(int fd, uint32_t width, uint32_t height,
 int ps4_open_hdmi(const char *node, uint32_t width, uint32_t height,
                   struct ps4_hdmi *output, struct drm_mode_modeinfo *mode);
 
+/* Refresh sink status after a DRM hotplug notification. This may block.
+ * Return 1 if connected, 0 if disconnected, or negative errno. */
+int ps4_probe_connection(int kms_fd, uint32_t connector);
+
 int ps4_present_hdmi(struct ps4_hdmi *output, int kms_fd,
                      const struct drm_mode_modeinfo *mode, int mode_changed,
                      uint32_t framebuffer, int acquire_fence, uint64_t cookie,
