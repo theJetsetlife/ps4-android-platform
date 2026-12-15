@@ -201,11 +201,11 @@ service registration and image integration require separate verification.
 ## PS4 Android product
 
 Place both `device/sony/ps4` and `hardware/ps4` under an Android 17 r1 source
-root. The development selection is `lunch ps4_android-trunk_staging-eng`.
+root. The development selection is `lunch ps4_android-cp2a-eng`.
 Use `m libps4_fences libps4_scanout libps4_composer_target` for component
 builds. The product packages the two shared graphics libraries. The
 Composer3 adapter is a static library for the future service executable.
 
 The board uses upstream x86_64 as its native baseline. PS4 graphics modules
 use btver2. Boot image generation stays disabled until the device's boot
-integration is defined. Full Soong product evaluation is pending.
+integration is defined. AOSP product resolution passed. Soong module compilation is being verified separately.
