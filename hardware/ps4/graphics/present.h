@@ -34,6 +34,11 @@ struct ps4_hdmi {
     int synchronous;
 };
 
+/* Probe at startup or after teardown. Retry -EAGAIN on topology change.
+ * Both outputs are replaced only on success. */
+int ps4_discover_hdmi(int fd, uint32_t width, uint32_t height,
+                      struct ps4_hdmi *output, struct drm_mode_modeinfo *mode);
+
 int ps4_present_hdmi(struct ps4_hdmi *output, int kms_fd,
                      const struct drm_mode_modeinfo *mode, int mode_changed,
                      uint32_t framebuffer, int acquire_fence, uint64_t cookie,

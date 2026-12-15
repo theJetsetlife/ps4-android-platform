@@ -9,7 +9,7 @@ See [build instructions](BUILDING.md). Integration with the display HAL and hard
 The scanout library registers single-plane linear XRGB8888 or ARGB8888
 buffers on a DRM device supporting explicit framebuffer modifiers. The allocator
 owns the GEM handle. The caller must retire the framebuffer before removal.
-The legacy KMS path uses the primary plane of an already configured CRTC.
+The legacy KMS path uses the primary plane.
 
 For DMA-BUF import, serialize calls to `ps4_import_framebuffer` on a dedicated
 KMS file description. A duplicate of an allocator fd shares its handle table
@@ -26,12 +26,14 @@ Keep both framebuffers alive until a matching flip event identifies the old
 one for retirement. A missing event leaves the flip pending. The caller must
 handle device teardown and hotplug. No present fence is synthesized.
 
-For HDMI startup, use the connected HDMI-A connector's advertised timings
-with `ps4_select_mode`. The caller supplies the connector and its compatible
-CRTC, plus a framebuffer of the selected size. The selector prefers a
+At startup call `ps4_discover_hdmi` on the KMS master with the target size.
+It probes HDMI-A, reuses the bound CRTC or selects an idle compatible one,
+and returns a progressive timing. Retry discovery on `-EAGAIN` after a
+topology change. Drain pending flips and tear down the old display before
+rediscovery. Keep the connection-wide event cookie increasing across probes.
+Supply a framebuffer of the selected size. The selector prefers a
 progressive sink-preferred mode, then the highest refresh rate at that size.
 Call `ps4_present_hdmi` with the same timing until a mode change. A return of
 1 means SETCRTC completed synchronously. A return of 0 requires a matching
 flip event. If a same-mode event flip returns EINVAL, the library tries
-SETCRTC and remembers that path only after success. Connector discovery
-and a real device test are still needed.
+SETCRTC and remembers that path only after success. Hardware validation remains pending.

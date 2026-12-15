@@ -57,3 +57,13 @@ build has been compiled so far. No complete PS4 product is defined yet.
 For HDMI timing selection and synchronous fallback, repeat the presentation
 test command with `tests/hdmi_test.c` in place of `tests/present_test.c`.
 Both tests link the same present.c implementation and intercept all ioctls.
+
+The discovery test simulates DRM enumeration, routing, access errors,
+disconnects and changing resource and timing counts.
+
+```sh
+d=hardware/ps4/graphics
+cc -Wall -Wextra -Werror -fsanitize=address,undefined -I"$LIBDRM_SOURCE/include/drm" \
+  "$d/present.c" "$d/discovery.c" "$d/tests/discovery_test.c" -Wl,--wrap=ioctl -o out/discovery_test
+out/discovery_test
+```

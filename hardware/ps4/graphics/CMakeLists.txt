@@ -12,6 +12,6 @@ target_link_options(ps4_fences PRIVATE "-Wl,--version-script=${CMAKE_CURRENT_SOU
 set_property(TARGET ps4_fences APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/exports.map")
 
 set(LIBDRM_SOURCE "" CACHE PATH "Android external/libdrm checkout")
-add_library(ps4_scanout SHARED scanout.c present.c)
+add_library(ps4_scanout SHARED scanout.c present.c discovery.c)
 target_include_directories(ps4_scanout PRIVATE "${LIBDRM_SOURCE}/include/drm")
 target_compile_options(ps4_scanout PRIVATE -march=btver2 -mno-avx2 -mno-bmi2 -mno-fma -Wall -Wextra -Werror)

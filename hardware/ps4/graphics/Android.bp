@@ -34,6 +34,7 @@ cc_library_shared {
     name: "libps4_scanout",
     defaults: ["ps4_graphics_defaults"],
     srcs: [
+        "discovery.c",
         "present.c",
         "scanout.c",
     ],
