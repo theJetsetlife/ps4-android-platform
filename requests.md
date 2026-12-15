@@ -140,6 +140,7 @@ Never collapse these statuses into “working,” “supported,” “complete�
 - Keep architecture notes, hardware compatibility, build/deployment instructions, test procedures, known limitations and regression evidence aligned with the current source.
 - Record exact repository/branch/commit, AOSP and kernel revisions, build commands, artifacts, test environment and observed results when relevant.
 - Maintain a clear distinction between current implementation, intended architecture, known gaps and historical/legacy evidence.
+- Maintain [`docs/HANDOFF.md`](docs/HANDOFF.md) as the concise, current continuation note for the next engineering session. Keep the Vulkan-first renderer priority and its validation gaps explicit; record only verified source/build/test evidence and the next executable action.
 - When a milestone or decision changes, propose the smallest documentation update needed to keep this baseline accurate. Do not rewrite the user's requirements based on an agent's assumptions.
 
 ## 11. Task handoff format

@@ -4,7 +4,7 @@ This repository is the PS4-specific layer for an Android 17 (API 37) x86-64 desk
 
 ## Mandatory project baseline
 
-Before planning, researching, modifying, building, testing or committing, read `requests.md` in full. It is the authoritative user-maintained statement of product direction, standing requirements, repository rules and validation policy. Also read the relevant specialist skill and current architecture/build documentation. Do not rely on memory from another chat or agent.
+Before planning, researching, modifying, building, testing or committing, read `requests.md` in full. It is the authoritative user-maintained statement of product direction, standing requirements, repository rules and validation policy. Also read the relevant specialist skill, current architecture/build documentation, and [`docs/HANDOFF.md`](docs/HANDOFF.md) for the latest verified state and next concrete action. Do not rely on memory from another chat or agent.
 
 If a new explicit user instruction changes the baseline, follow the latest instruction and update `requests.md` when appropriate. If requirements conflict and the user's intent is unclear, stop and ask rather than silently weakening or reinterpreting them. A read-only audit must remain read-only.
 
@@ -42,6 +42,8 @@ If a new explicit user instruction changes the baseline, follow the latest instr
 Use the precise status vocabulary in `requests.md` (specified, implemented, built, host-tested, virtually validated, boot-tested, physically validated and measured). Never present mocked, host or QEMU results as physical PS4 validation.
 
 Do not disable AVB, SELinux, verity, `neverallow` checks or other security controls to make a service start. Do not treat a test at one validation layer as proof of a later layer.
+
+Keep `docs/HANDOFF.md` as a concise, evidence-based continuation note: update it when the verified baseline or next executable milestone changes. Distinguish present implementation from intended behavior and record source revisions, exact validation, blockers and authorization boundaries. Do not use it as a substitute for `requests.md` or subsystem documentation.
 
 ## Kernel builds and boot packaging
 
