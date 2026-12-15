@@ -3,6 +3,7 @@
 #include <utility>
 #include <aidl/android/hardware/graphics/composer3/Buffer.h>
 #include <aidl/android/hardware/graphics/composer3/DisplayConfiguration.h>
+#include <aidl/android/hardware/graphics/composer3/IComposerCallback.h>
 
 namespace ps4 {
 // Describe the fixed SDR mode. IDs are assigned by the display service.
@@ -44,6 +45,11 @@ int presentTarget(PreparedTarget &target, ps4_target_cache &cache, ps4_hdmi &out
 
 // Consume one ready DRM batch. Return 1 on completion, 0 for unrelated events.
 int dispatchTarget(ps4_target_cache &cache, ps4_hdmi &output, int &cleanupError);
+
+// Call outside service locks. Return 1 when sent, 0 when no sample is ready.
+int deliverVsync(ps4_display &display,
+                 aidl::android::hardware::graphics::composer3::IComposerCallback &callback,
+                 int64_t displayId, int32_t periodNs);
 
 // Optional synchronous path on the sole DRM reader. Never hold a composer
 // lock while waiting. A timeout leaves both buffers owned by the display.

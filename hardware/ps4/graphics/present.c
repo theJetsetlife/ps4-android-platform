@@ -245,7 +245,7 @@ int ps4_sample_vsync(int fd, uint32_t crtc, uint64_t *sequence, int64_t *timesta
 int ps4_arm_vsync(struct ps4_display *display, int fd, uint64_t cookie) {
     if (!display || !display->crtc || fd < 0 || !cookie)
         return -EINVAL;
-    if (display->vsync_pending)
+    if (display->vsync_pending || display->vsync_timestamp_ns)
         return -EBUSY;
     struct drm_crtc_queue_sequence request = {
         .crtc_id = display->crtc,
