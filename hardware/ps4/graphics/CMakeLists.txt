@@ -26,14 +26,16 @@ target_compile_options(ps4_scanout PRIVATE -march=btver2 -mno-avx2 -mno-bmi2 -mn
 set(COMPOSER_AIDL_INCLUDE "" CACHE PATH "Generated Composer3 NDK headers")
 set(FRAMEWORKS_NATIVE "" CACHE PATH "Android frameworks/native checkout")
 if(COMPOSER_AIDL_INCLUDE)
-    add_library(ps4_composer_target STATIC composer_target.cpp composer_vsync.cpp)
+    add_library(ps4_composer_target STATIC composer_target.cpp composer_vsync.cpp mapper_library.cpp)
     target_compile_features(ps4_composer_target PRIVATE cxx_std_20)
     target_include_directories(ps4_composer_target PRIVATE
         "${LIBDRM_SOURCE}/include/drm"
         "${COMPOSER_AIDL_INCLUDE}" "${HARDWARE_INTERFACES}/common/support/include"
+        "${HARDWARE_INTERFACES}/graphics/mapper/stable-c/include"
         "${SYSTEM_CORE}/libcutils/include")
     target_include_directories(ps4_composer_target SYSTEM PRIVATE
-        "${FRAMEWORKS_NATIVE}/libs/binder/ndk/include_cpp")
+        "${FRAMEWORKS_NATIVE}/libs/binder/ndk/include_cpp"
+        "${FRAMEWORKS_NATIVE}/libs/binder/ndk/include_platform")
     target_compile_options(ps4_composer_target PRIVATE
         -march=btver2 -mno-avx2 -mno-bmi2 -mno-fma -Wall -Wextra -Werror)
 endif()

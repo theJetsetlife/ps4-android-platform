@@ -51,8 +51,15 @@ cc_library_shared {
 cc_library_static {
     name: "libps4_composer_target",
     defaults: ["ps4_graphics_defaults"],
-    srcs: ["composer_target.cpp", "composer_vsync.cpp"],
-    header_libs: ["libdrm_headers"],
+    srcs: [
+        "composer_target.cpp",
+        "composer_vsync.cpp",
+        "mapper_library.cpp",
+    ],
+    header_libs: [
+        "libdrm_headers",
+        "libimapper_stablec",
+    ],
     static_libs: ["libaidlcommonsupport"],
     shared_libs: [
         "android.hardware.common-V2-ndk",
@@ -60,6 +67,7 @@ cc_library_static {
         "android.hardware.graphics.composer3-V5-ndk",
         "libbinder_ndk",
         "libcutils",
+        "libdl",
         "libps4_scanout",
     ],
     export_shared_lib_headers: [
