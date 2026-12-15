@@ -53,6 +53,7 @@ static AIMapper_Error acquire(const native_handle_t *raw, buffer_handle_t *out) 
 }
 
 static int freed, ready, sets, flips, kms[2], activeFd;
+static uint64_t queuedVsync;
 static uint32_t nextFb = 77;
 
 static AIMapper_Error release(buffer_handle_t buffer) {
@@ -75,7 +76,11 @@ extern "C" int __wrap_ioctl(int fd, unsigned long op, ...) {
             va_arg(args, drm_prime_handle *)->handle = 4;
         else if (op == DRM_IOCTL_MODE_ADDFB2)
             va_arg(args, drm_mode_fb_cmd2 *)->fb_id = nextFb++;
-        else if (op == DRM_IOCTL_MODE_SETCRTC)
+        else if (op == DRM_IOCTL_CRTC_QUEUE_SEQUENCE) {
+            auto *request = va_arg(args, drm_crtc_queue_sequence *);
+            check(request->crtc_id == 7 && request->sequence == 1);
+            queuedVsync = request->user_data;
+        } else if (op == DRM_IOCTL_MODE_SETCRTC)
             ++sets;
         else if (op == DRM_IOCTL_MODE_PAGE_FLIP) {
             auto *flip = va_arg(args, drm_mode_crtc_page_flip *);
@@ -221,7 +226,25 @@ int main() {
     check(fcntl(opened, F_GETFD) < 0 && errno == EBADF);
     check(!display.open("simulated", 1920, 1080, mapper, slots, 2, 5, 1));
     check(!display.prepare(target, out) && out.sequence > generation);
+    int64_t timestamp;
+    check(display.serviceVsync(true, timestamp) == -EAGAIN && !queuedVsync);
     check(display.present(out, 1, cleanup) == 1 && !cleanup);
+    check(!display.serviceVsync(true, timestamp) && queuedVsync == 1 && !timestamp);
+    drm_event_crtc_sequence vsync = {};
+    vsync.base.type = DRM_EVENT_CRTC_SEQUENCE;
+    vsync.base.length = sizeof(vsync);
+    vsync.user_data = queuedVsync;
+    vsync.time_ns = 123456789;
+    check(write(kms[1], &vsync, sizeof(vsync)) == sizeof(vsync));
+    check(!display.dispatch(cleanup));
+    check(!display.serviceVsync(true, timestamp) && queuedVsync == 2 &&
+          timestamp == vsync.time_ns);
+    check(!display.serviceVsync(false, timestamp) && !timestamp);
+    check(!display.serviceVsync(true, timestamp) && queuedVsync == 2);
+    vsync.user_data = queuedVsync;
+    check(write(kms[1], &vsync, sizeof(vsync)) == sizeof(vsync));
+    check(!display.dispatch(cleanup));
+    check(!display.serviceVsync(true, timestamp) && queuedVsync == 3 && !timestamp);
     check(display.dispatch(cleanup) == -EAGAIN);
     check(!display.close() && freed == 4);
     close(kms[0]);

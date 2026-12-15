@@ -73,4 +73,22 @@ int ComposerDisplay::dispatch(int &cleanupError) {
     return dispatchTarget(cache, output, cleanupError);
 }
 
+int ComposerDisplay::serviceVsync(bool enabled, int64_t &timestampNs) {
+    timestampNs = 0;
+    if (fd_.get() < 0)
+        return -ENODEV;
+    if (!enabled) {
+        ps4_cancel_vsync(&output.display);
+        return 0;
+    }
+    timestampNs = takeVsyncTimestamp(output.display);
+    if (output.display.vsync_pending)
+        return 0;
+    if (!output.display.current)
+        return -EAGAIN;
+    if (vsyncCookie_ == UINT64_MAX)
+        return -EOVERFLOW;
+    return ps4_arm_vsync(&output.display, fd_.get(), ++vsyncCookie_);
+}
+
 }

@@ -21,6 +21,9 @@ public:
                 PreparedTarget &prepared);
     int present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError);
     int dispatch(int &cleanupError);
+    // Service the subscription on the display thread after dispatch or enable.
+    // A completed timestamp remains available even if rearming fails.
+    int serviceVsync(bool enabled, int64_t &timestampNs);
 
     ps4_hdmi output = {};
     drm_mode_modeinfo mode = {};
@@ -29,6 +32,7 @@ public:
 
 private:
     ndk::ScopedFileDescriptor fd_;
+    uint64_t vsyncCookie_ = 0;
 };
 
 }
