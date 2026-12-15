@@ -56,7 +56,7 @@ directory at the same relative path. With an x86_64 Android product selected,
 the Soong module targets are `m libps4_fences libps4_scanout`. The platform
 build uses the vendor interface of libsync and the libdrm_headers module.
 The standalone CMake build compiles sync.c directly. Only the standalone
-build has been compiled so far. No complete PS4 product is defined yet.
+build and an offline platform linkage check have been verified so far.
 
 For HDMI timing selection and synchronous fallback, repeat the presentation
 test command with `tests/hdmi_test.c` in place of `tests/present_test.c`.
@@ -197,3 +197,15 @@ readelf -d out/platform/libps4_composer_linkcheck.so
 
 The check links the adapter against platform artifacts. Runtime loading,
 service registration and image integration require separate verification.
+
+## PS4 Android product
+
+Place both `device/sony/ps4` and `hardware/ps4` under an Android 17 r1 source
+root. The development selection is `lunch ps4_android-trunk_staging-eng`.
+Use `m libps4_fences libps4_scanout libps4_composer_target` for component
+builds. The product packages the two shared graphics libraries. The
+Composer3 adapter is a static library for the future service executable.
+
+The board uses upstream x86_64 as its native baseline. PS4 graphics modules
+use btver2. Boot image generation stays disabled until the device's boot
+integration is defined. Full Soong product evaluation is pending.
