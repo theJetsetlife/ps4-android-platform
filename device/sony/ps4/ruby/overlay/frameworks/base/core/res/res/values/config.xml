@@ -1,0 +1,5 @@
+<resources>
+    <!-- SystemUI restricts its Quickstep bind to the recents component package. -->
+    <string name="config_recentsComponentName" translatable="false">com.google.android.apps.nexuslauncher/com.android.quickstep.RecentsActivity</string>
+    <string name="config_secondaryHomePackage" translatable="false">com.google.android.apps.nexuslauncher</string>
+</resources>

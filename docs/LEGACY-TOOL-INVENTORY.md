@@ -12,7 +12,7 @@ This inventory treats the legacy project as an engineering asset library. It is 
 
 ## Canonical capabilities already present
 
-The active repository already has a PS4 Android 17 product, Composer3 AIDL service, DRM/KMS scanout, hotplug and connector discovery, minigbm integration, Mesa build support for RadeonSI and RADV, and focused host tests. It has no top-level legacy scripts, PS4 kernel source, Ruby donor import or boot-image product wiring. Recovered tools should fill those gaps without duplicating the current graphics stack.
+The active repository already has a PS4 Android 17 product, Composer3 AIDL service, DRM/KMS scanout, hotplug and connector discovery, minigbm integration, Mesa build support for RadeonSI and RADV, and focused host tests. It has no top-level legacy scripts, PS4 kernel source, complete Ruby donor integration or boot-image product wiring. Recovered tools should fill those gaps without duplicating the current graphics stack.
 
 ## Legacy tool inventory and disposition
 

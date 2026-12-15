@@ -1,0 +1,47 @@
+# Ruby Desktop compatibility on PS4
+
+## Build 17068098 / CL3B.260622.301.R2
+
+The canonical input verifier matched the recovery archive, 11 partitions and GBVENDOR on 2026-12-15. Read-only `dump.erofs --cat` checks of the system, system_ext, product and vendor build properties found API 37 and this release on all four. Use the [locked input checks](../BUILDING.md#googlebook-ruby-source-verification) before staging. Do not mix candidate016 inputs with this release.
+
+This is a source and static binary review. No donor executable was run. Preserve the original bytes, signatures and partition placement. Use upstream Android interfaces where available. Use BOOT28 at `cf5b843aa2cf809fde5f481b46f80a1c175fde3d` as a read-only reference. Its device README identifies the optional `vendor/gb01/ruby/ruby.mk` hook as unimplemented.
+
+## Setup, login and launcher
+
+The [APK hashes and paths](../device/sony/ps4/ruby/17068098.sha256) identify the four inputs. Android SDK apksigner verified v3 for each. AAPT2 manifest inspection distinguished their roles.
+
+| Module | Package and entry point | Signer certificate SHA-256 |
+| --- | --- | --- |
+| SetupWizardPrebuilt_cl3b | `com.google.android.setupwizard/.SetupWizardActivity`, direct-boot HOME and setup wizard, priority 5 | `f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83` |
+| Login | `com.google.android.desktop.identity.login/.LoginLauncherActivity`, direct-boot HOME, priority 4 | `87b95a0a12e30d41e9105a1cf97d8602f3ee2d4bc45842cf2c76bb59888a67e1` |
+| SetupWizardDesktopPrebuilt_cl3b | `com.google.android.desktop.setupwizard`, onboarding task service and welcome activity | `cdee10848f5cb1ca7dab4b9a5b0711731e9d77af332716913b847502ba5b1432` |
+| NexusLauncherRelease | `com.google.android.apps.nexuslauncher`, HOME, RecentsActivity and TouchInteractionService | `a86bdb059f28f265162d64ce6c8d9772901d227e741581d1f04a5ed132a574d0` |
+
+HOME resolution depends on provisioning, user and enabled components. Verify each state separately. Desktop setup declares the optional `vendor.google.libraries.desktop.serviceability` library and queries `vendor.google.desktop.serviceability`. Review the setup flow's serviceability and VPD permission requirements. Do not copy the entire donor privileged permission list or fabricate the launcher's declared PIXEL_EXPERIENCE feature. Audit the same-partition grants, system-user install lists, Google services, Chrome, Trichrome, keyboard and account dependencies before runtime acceptance.
+
+The product overlay `FrameworkDesktopOverlay.apk` (SHA-256 `39730bb029dc65fdd4e89ba70ce7d79a8478964520d4b80eb4714fdf12258801`) selects the Nexus package for secondary HOME and `com.android.quickstep.RecentsActivity`. The PS4 source overlay sets only these two known Android resources. In `frameworks/base` at `94b4c163b7dfe5ce3607f7bb8456f9573f7de57d`, `packages/SystemUI/src/com/android/systemui/LauncherProxyService.java` derives the Quickstep binding package from `config_recentsComponentName`. The launcher exports the service for `android.intent.action.QUICKSTEP_SERVICE` guarded by `android.permission.STATUS_BAR_SERVICE`.
+
+The APK's DEX proxy transacts one-way with an int display ID on `ISystemUiProxy` codes 62 (overview shown) and 63 (hidden). These match offsets 61/62 in `packages/SystemUI/shared/src/com/android/systemui/shared/recents/ISystemUiProxy.aidl` plus FIRST_CALL_TRANSACTION. The reverse direction uses `ILauncherProxy.onInitialize(Bundle)` at offset 12. This checks selected methods only. Verify actual Binder connection and transitions independently.
+
+## Integration and validation boundary
+
+The [product configuration](../device/sony/ps4/ps4_android.mk) selects the four modules together after a successful SHA-256 check. With the profile selected, the main Setup Wizard supersedes Provision and NexusLauncherRelease supersedes Launcher3QuickStep. The other two APKs do not replace either role. The Soong app imports use `preprocessed: true` to preserve original bytes. See `build/soong` revision `6722dd8833db7482df1a2543ca3fcf67ddf0f7b1` for the source contract in `java/app_import.go`.
+
+Host checks used the pinned SDK tools, `build/soong/scripts/check_prebuilt_presigned_apk.py` with privileged, preprocessed and uncompressed dex checks, AAPT2 compile and dump of the two PS4 resource values, Blueprint bpfmt and a Make selection fixture. A rejected incomplete or modified set must not trigger any attempt to re-sign, alter permissions or disable a security check. The source tree has local Soong edits outside app_import.go. Actual installed files, resource precedence, user policy and runtime behavior require further checks.
+
+## Desktop services and board assumptions
+
+- Vendor VINTF declares `vendor.google.desktop.IEcExecutor/default` version 2. The x86-64 executor (SHA-256 `21ae522951ed19a811a7ea6f7feb53bf5a46ed7b78231f46519f84031aecbea0`) depends on `libec_executor.dylib.so`, `libec_executor_aidl_V2.dylib.so`, Rust Binder and Binder NDK. The V2 library (SHA-256 `2e87b889ee63cfe554dd89b5568cdc971b515b5c1509c25c29bbdf8601e5bc06`) exports 21 request builders plus version and hash. The executor contains the BOOT28 hash string `2dfc14cf19e97a887f17030ea7a15ed2944e9b48`. Runtime negotiation is unverified.
+- BOOT28 `docs/BOOT28/SERVICE-INTEGRATION.md` reports suspend diagnostics waits for EC availability and tolerates an error reply. The V2 Rust `ThermalInfo::write_to_parcel` at ELF address `0x3fa90` writes size, int, then string. The calls at `0x3fae0` and `0x3faf2` resolve through relocations `0x44a68` and `0x45058` to the i32 and String serializers, consistent with BOOT28. In contrast, DEX inspection of `system/framework/desktop-services.jar` (SHA-256 `a2ff0d22265ae85962c4bf03263d7e0388bb03ff4fdfb890c970dac7283a9df0`) shows `vendor.google.desktop.serviceability.ThermalInfo.writeToParcel` writes a size, **sensorType string, then temperaturesMilliCelsius int**. They are different types. Translate fields explicitly across interfaces. Do not reuse one parcel serializer or invent sensor, fan or firmware readings.
+- The keyboard proxy VINTF and init files declare `vendor.google.desktop.keyboard_proxy_service.IKeyboardProxyService/default` as a disabled, oneshot class-hal helper with system user and input/system groups. Its ELF (SHA-256 `77a43c6394313d73d36941df78b9a002f214e094ed49bfa04bee14865916f42a`) imports NDK lazy registration and death notification. Preserve on-demand semantics. No keyboard capture or device test was performed.
+
+## Native bridge
+
+Ruby system properties select `libhoudini.so`, ARM64 mapped to x86_64 and Berberis as a second bridge. System and vendor list x86_64 and arm64-v8a. The init rules select different runners and guest libraries for each bridge. They do not establish automatic failover. The two x86-64 libraries export `NativeBridgeItf` version 8.
+
+| Library | SHA-256 | Additional DT_NEEDED beyond libc, libc++, libm, libdl and libdl_android |
+| --- | --- | --- |
+| libhoudini.so | `a252c506ea7435d99839f8ae741908f8c19e2d67a445919146128eabe7fee9cb` | libstdc++ |
+| libndk_translation.so | `6d8168f039b2834535784d2212bb1655611253008ad2bff2eacb83f5b7bd429d` | liblog |
+
+ART `b753cf97923c3695338d21466fa14c57b480a59a`, `libnativebridge/native_bridge.cc`, resolves the interface and checks compatibility. `AndroidRuntime.cpp` passes the bridge setting to zygote separately from the ABI list. BOOT28's Berberis override and older standalone runner test do not validate this release. Preserve native x86-64 until the matching runner, ARM64 guest libc and Vulkan libraries, host proxies, init/binfmt rules, linker namespaces, Jaguar instruction support, JNI and graphics interop are verified. Do not advertise an additional ABI from a property alone.

@@ -9,6 +9,8 @@ if [[ ${TARGET_PRODUCT:-} != ps4_android ]]; then
 fi
 
 top=$ANDROID_BUILD_TOP
+provenance=$(dirname "$(realpath "$0")")/provenance.py
+python3 "$provenance" "$top"
 out_arg=${OUT_DIR:-out}
 if [[ $out_arg = /* ]]; then out=$out_arg; else out=$top/$out_arg; fi
 work=$out/ps4-mesa
@@ -178,11 +180,13 @@ PC
 
 setup "$work/mesa" "$top/external/mesa3d" \
     -Dbuildtype=release -Dplatforms=android -Dplatform-sdk-version=37 \
-    -Dandroid-stub=false -Dandroid-libperfetto=disabled -Dandroid-libbacktrace=disabled \
+    -Dandroid-strict=true -Dandroid-stub=false -Dandroid-libperfetto=disabled -Dandroid-libbacktrace=disabled \
     -Dgallium-drivers=radeonsi -Dvulkan-drivers=amd -Damd-use-llvm=false -Dllvm=disabled \
     -Dglx=disabled -Degl=enabled -Degl-lib-suffix=_mesa -Dgbm=disabled \
     -Dopengl=false -Dgles1=enabled -Dgles2=enabled -Dexpat=disabled \
     -Dxmlconfig=disabled -Dzstd=disabled -Dbuild-tests=false
+"$meson" introspect --buildoptions "$work/mesa" |
+    python3 "$provenance" "$top" "$work/configuration.json"
 "$meson" compile -C "$work/mesa" \
     vulkan_radeon gallium_dri EGL_mesa GLESv1_CM GLESv2
 

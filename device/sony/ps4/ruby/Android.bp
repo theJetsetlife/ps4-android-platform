@@ -1,0 +1,66 @@
+// Private Ruby 17068098 APKs retain their original signatures and partition placement.
+
+android_app_import {
+    name: "SetupWizardPrebuilt_cl3b",
+    apk: select(soong_config_variable("ps4", "ruby_build"), {
+        "17068098": "inputs/product/priv-app/SetupWizardPrebuilt_cl3b/SetupWizardPrebuilt_cl3b.apk",
+        default: unset,
+    }),
+    preprocessed: true,
+    privileged: true,
+    product_specific: true,
+    overrides: ["Provision"],
+    optional_uses_libs: [
+        "org.apache.http.legacy",
+        "androidx.window.extensions",
+        "androidx.window.sidecar",
+    ],
+}
+
+android_app_import {
+    name: "Login",
+    apk: select(soong_config_variable("ps4", "ruby_build"), {
+        "17068098": "inputs/system_ext/priv-app/Login/Login.apk",
+        default: unset,
+    }),
+    preprocessed: true,
+    privileged: true,
+    system_ext_specific: true,
+    optional_uses_libs: [
+        "androidx.window.extensions",
+        "androidx.window.sidecar",
+    ],
+}
+
+android_app_import {
+    name: "NexusLauncherRelease",
+    apk: select(soong_config_variable("ps4", "ruby_build"), {
+        "17068098": "inputs/system_ext/priv-app/NexusLauncherRelease/NexusLauncherRelease.apk",
+        default: unset,
+    }),
+    preprocessed: true,
+    privileged: true,
+    system_ext_specific: true,
+    overrides: ["Launcher3QuickStep"],
+    optional_uses_libs: [
+        "com.android.extensions.appfunctions",
+        "androidx.window.extensions",
+        "androidx.window.sidecar",
+    ],
+}
+
+android_app_import {
+    name: "SetupWizardDesktopPrebuilt_cl3b",
+    apk: select(soong_config_variable("ps4", "ruby_build"), {
+        "17068098": "inputs/system_ext/priv-app/SetupWizardDesktopPrebuilt_cl3b/SetupWizardDesktopPrebuilt_cl3b.apk",
+        default: unset,
+    }),
+    preprocessed: true,
+    privileged: true,
+    system_ext_specific: true,
+    optional_uses_libs: [
+        "vendor.google.libraries.desktop.serviceability",
+        "androidx.window.extensions",
+        "androidx.window.sidecar",
+    ],
+}

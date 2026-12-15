@@ -3,7 +3,7 @@
 **Updated:** 2026-12-15
 **Canonical checkout:** `/home/majorxghost/ps4-android-platform`
 **Branch:** `main`
-**Baseline commit:** `06a5fc849dfd229c204b02aea44b9bc54585d30d` (engineering handoff)
+**Baseline commit:** `a1d15113f62afb4e909d22741a490f4d07f91e3f` (canonical product verification)
 
 Read [`requests.md`](../requests.md), [`AGENTS.md`](../AGENTS.md), the relevant skill, and the subsystem notes before continuing. This handoff records verified state; it is not evidence that an unbuilt feature works.
 
@@ -12,17 +12,19 @@ Read [`requests.md`](../requests.md), [`AGENTS.md`](../AGENTS.md), the relevant 
 - The canonical product target is `ps4_android-cp2a-eng`, based on Android 17 / API 37. The PS4 repository is the platform integration layer; the full AOSP checkout and build outputs are separate.
 - The active graphics design retains Composer3, DRM/KMS and minigbm/Android allocation. RADV/Vulkan is the preferred hardware-accelerated rendering path; RadeonSI/OpenGL ES remains the compatibility path. No parallel Vulkan display or allocation architecture is wanted.
 - The product packages RADV, but product files reviewed so far do not select Vulkan for HWUI or SurfaceFlinger and do not declare Vulkan feature/version XML. Keep that state until the target GPU identity, Android-required API/extensions, buffer/fence interoperability and conformance are verified.
-- The AOSP manifest pins Mesa `external/mesa3d` at `875160ed32cc5bc32777fa04870a0a57ed38c987` (`android17-release`). At that source snapshot, GFX6/GFX7 RADV documents Vulkan 1.3 outside Android strict mode; strict mode caps at 1.1. The build script does not pin that effective option explicitly, so inspect Meson state for each build. Source capability is not proof of PS4 execution.
+- The AOSP manifest pins Mesa `external/mesa3d` at `875160ed32cc5bc32777fa04870a0a57ed38c987` (`android17-release`). At that source snapshot, GFX6/GFX7 RADV documents Vulkan 1.3 outside Android strict mode; strict mode caps at 1.1. The build script pins strict mode and checks effective Meson options and mapper 5 source selection. Inspect the actual configuration record for each build. Source capability is not proof of PS4 execution.
 - Android 17 loader gates for FIFO-latest-ready, present-id2 and present-wait2 were identified as `gpu.present_mode_fifo_latest_ready_ext2`, `gpu.present_id2_khr` and `gpu.vk_khr_present_wait2_gpu`. RADV source has corresponding WSI and Android AHardwareBuffer paths, but effective product flags, kernel support, target extension exposure and interoperability remain unverified.
 - No Vulkan/GLES performance profile, renderer runtime, dEQP run, Android product build, or physical PS4 test was performed in the work recorded by the two preceding documentation commits. Do not infer frame pacing, zero-copy behavior or hardware acceleration from source presence.
 - Kernel and Android boot packaging remain independent workstreams. The active product has no verified kernel input or boot-image wiring in the reviewed baseline. ACK 6.18.21 is the leading legacy candidate; Linux 7.3 is a separate experiment and must not be merged into that line by assumption. Ruby Desktop does not gate Kbuild or graphics work. Under [requests.md §7](../requests.md#7-kernel-boot-and-cpu-compatibility), Gate 2 uses actual product image builds for verification during integration. Acceptance requires verified Ruby product integration, kernel handoff, PS4 packaging and artifact checks.
 
 - [Verification-only evidence](BOOT-INTEGRATION.md#verification-only-evidence-2026-12-15) records a byte-identical Android v4 pack/unpack test using a historical K27 kernel. No new Kbuild, product boot image or hardware test. Resolve the Build 28 CCP profile and compiler mismatch, the empty 6.18 Android config and the local G02 changes before compilation.
 
+The [Ruby compatibility review](RUBY-DESKTOP.md) identifies the four desktop entry APKs, Quickstep callbacks, distinct EC and serviceability parcel layouts and the native bridge profiles. The conditional desktop imports passed host selection and signature checks. Check the staged product graph, permission dependencies and installed bytes before claiming integration.
+
 ## Immediate next work
 
 1. **Qualify independent kernel development.** Recheck the pinned legacy ACK 6.18.21 source lock and complete PS4 patch provenance; inspect its configuration, toolchain and firmware requirements against the actual selected source. Preserve the separate 7.3 experiment. Follow [Gate 1](BOOT-INTEGRATION.md). Resolve the pinned fragments with Kbuild `olddefconfig` and run `tools/kernel/check_fragments.py` before compiling. Record source/config hashes, commands, exit status, kernel and module checks, artifact hashes and limitations.
-2. **In parallel, make the RADV build reproducible.** Have the Mesa build record assert the AOSP manifest revision and Mesa SHA, explicitly report the effective `android-strict` Meson setting, and capture the actual target GPU/API/extensions when the relevant runtime is available. Keep Android feature reporting and forced HWUI/SurfaceFlinger Vulkan selection disabled until compatibility evidence is complete.
+2. **Build RADV and RadeonSI.** Keep the staged legacy `vendor/boot28/mesa` out of the canonical build view to avoid duplicate install paths. Run the checked Mesa script, verify its configuration record and inspect staged ELF dependencies. Capture target GPU/API/extensions only in an authorized runtime. Keep Android feature reporting and forced HWUI/SurfaceFlinger Vulkan selection disabled until compatibility evidence is complete.
 3. **Continue integration by proven interfaces.** Advance kernel-to-DRM/KMS, minigbm/allocator, Composer3 and Android framework connections independently, using the checked-out Android 17 contracts. Integrate the Android 17 vendor and Ruby inputs and verify the actual product image outputs. Record missing dependencies and disabled image targets explicitly.
 
 ## Authorization and validation boundaries

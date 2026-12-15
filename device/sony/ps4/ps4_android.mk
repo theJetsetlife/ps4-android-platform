@@ -32,3 +32,18 @@ PRODUCT_BUILD_BOOT_IMAGE := false
 PRODUCT_BUILD_INIT_BOOT_IMAGE := false
 PRODUCT_BUILD_VENDOR_BOOT_IMAGE := false
 PRODUCT_BUILD_RECOVERY_IMAGE := false
+
+# Mount only a verified private Ruby desktop input tree. A partial tree must
+# fail on the missing APKs instead of silently selecting a different launcher.
+ifneq ($(wildcard device/sony/ps4/ruby/inputs/*),)
+ifneq ($(shell cd device/sony/ps4/ruby/inputs && sha256sum -c ../17068098.sha256 >/dev/null && echo verified),verified)
+$(error Missing or altered Ruby 17068098 desktop APKs)
+endif
+$(call soong_config_set,ps4,ruby_build,17068098)
+PRODUCT_PACKAGES += \
+    NexusLauncherRelease \
+    SetupWizardPrebuilt_cl3b \
+    SetupWizardDesktopPrebuilt_cl3b \
+    Login
+PRODUCT_PACKAGE_OVERLAYS += device/sony/ps4/ruby/overlay
+endif

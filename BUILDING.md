@@ -21,6 +21,34 @@ candidate016 lock is for a different Ruby image set and must not be used
 with build 17068098. Run the focused verifier tests with
 `python3 -m unittest tools.tests.test_verify_ruby_inputs -v`.
 
+### Ruby launcher and onboarding
+
+Use only the verified 17068098 partitions. Stage the four APKs outside Git
+with their original partition paths. The hash list is relative to the private
+input directory. In the following commands `RUBY_PARTITIONS` is the verified
+partition directory and `RUBY_STAGE` is a new empty private directory.
+
+```sh
+set -eu
+while read -r digest relative; do
+    partition=${relative%%/*}
+    mkdir -p "$RUBY_STAGE/$(dirname "$relative")"
+    dump.erofs --cat --path="/${relative#*/}" "$RUBY_PARTITIONS/${partition}_a.img" > "$RUBY_STAGE/$relative"
+    printf '%s  %s\n' "$digest" "$RUBY_STAGE/$relative" | sha256sum -c -
+done < device/sony/ps4/ruby/17068098.sha256
+```
+
+Expose that staging directory read-only at
+`device/sony/ps4/ruby/inputs` in the AOSP build view before lunch. An empty
+input directory preserves the component-only product. Partial or altered
+inputs fail product evaluation. Run `m NexusLauncherRelease Login
+SetupWizardDesktopPrebuilt_cl3b SetupWizardPrebuilt_cl3b framework-res`
+and compare installed APKs against the same hash list at the actual
+partition roots. Check effective Recents and secondary HOME settings,
+user install lists and privileged permission grants. See the
+[Ruby contracts](docs/RUBY-DESKTOP.md) for remaining dependencies.
+Package checks do not validate product images or a desktop session.
+
 ## Android CLI and AOSP build boundary
 
 The installed Android CLI is version `1.1.17205650`. Its help exposes APK/JAR/AAB analysis, SDK management, device UI and profiling, and generic Gradle/Bazel/custom builds. This repository has Soong `Android.bp` modules and no project `.androidconfig`, so use the pinned AOSP checkout's `source build/envsetup.sh`, `lunch`, and targeted `m <module>` commands for platform modules. Use the CLI for app artifact inspection and device diagnostics when those workflows are in scope; do not add a second Android app/build workflow to replace its existing features.
@@ -332,17 +360,27 @@ Android libraries before building the product image. The Mesa build uses the
 platform's `external/mesa3d`, AOSP's libdrm and Android platform libraries,
 including `libui` for gralloc mapper 5 and platform `libc++` for ABI
 compatibility. Soong builds the native dependencies and the NDK cross-compiles
-Mesa. The Mesa checkout revision must be recorded and pinned with the Android
-source manifest before calling a build reproducible. Verify the driver-reported
+Mesa. The script checks clean Git trees for the manifest and Mesa against
+the pins in `hardware/ps4/graphics/mesa/provenance.py` and checks the effective
+`repo manifest` Mesa revision before Soong and after Meson setup. To check
+only those source inputs, run
+`python3 hardware/ps4/graphics/mesa/provenance.py "$ANDROID_BUILD_TOP"`.
+Keep Git and repo on PATH. Use a clean staging view without the legacy
+`vendor/boot28/mesa/Android.bp` prebuilts. They install to the same five
+paths as the canonical Mesa modules. Preserve the legacy tree separately.
+The script checks for the selected tree’s mapper 5 source in Meson’s
+compilation database because the `ui` dependency is optional upstream.
+This is a configuration check. It cannot verify mapper operation. Verify the driver-reported
 Vulkan API, Android-required extensions, external memory/fence paths and dEQP
 level before adding Vulkan feature XML or enabling HWUI/SurfaceFlinger Vulkan.
 RADV's inspected source supports GFX6/GFX7 at Vulkan 1.3 outside `ANDROID_STRICT`
 and caps strict builds at 1.1. The source's Meson `android-strict` option
-defaults to true for a fresh configure. The PS4 script does not pin its
-effective value, and reconfiguration may retain previous Meson state; inspect
-`meson configure` before claiming the driver API version. GFX6 compute queues
-are disabled in that snapshot because of a possible hang. Android 17's
-Vulkan loader provides required presentation extensions behind aconfig flags:
+is pinned to true on both setup and reconfiguration. Meson introspection
+must confirm it before compilation. The last verified configuration is
+written to `$OUT_DIR/ps4-mesa/configuration.json`. This records source and
+option checks only. Check the build exit status and staged artifacts separately.
+GFX6 compute queues are disabled in that snapshot because of a possible hang.
+Android 17's Vulkan loader provides required presentation extensions behind aconfig flags:
 `present_mode_fifo_latest_ready_ext2`, `present_id2_khr`, and
 `vk_khr_present_wait2_gpu`. Verify the effective product flags and the
 loader/driver contract before enabling them. RADV source includes Android
