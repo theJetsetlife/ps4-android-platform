@@ -10,7 +10,8 @@ int ComposerDisplay::open(const char *node, uint32_t width, uint32_t height,
                           int32_t configId, int32_t configGroup) {
     if (fd_.get() >= 0 || cache.slots)
         return -EBUSY;
-    if (!node || !*node || !slots || count <= 0)
+    if (!node || !*node || !slots || count <= 0 || (!width != !height) ||
+        configId < 0 || configGroup < 0)
         return -EINVAL;
     for (int32_t i = 0; i < count; ++i)
         if (slots[i].buffer || slots[i].framebuffer)
@@ -18,17 +19,26 @@ int ComposerDisplay::open(const char *node, uint32_t width, uint32_t height,
 
     ps4_hdmi discovered = {};
     drm_mode_modeinfo timing = {};
-    int fd = ps4_open_hdmi(node, width, height, &discovered, &timing);
+    int fd = ps4_open_kms(node);
     if (fd < 0)
         return fd;
     ndk::ScopedFileDescriptor candidate(fd);
-    int status = describeMode(timing, configId, configGroup, config);
-    if (status)
+    int status = ps4_discover_hdmi(fd, width, height, &discovered, &timing);
+    if (!status) {
+        status = describeMode(timing, configId, configGroup, config);
+        if (status)
+            return status;
+    } else if (status != -ENODEV) {
         return status;
+    }
 
+    initialWidth_ = width;
+    initialHeight_ = height;
+    initialConfigId_ = configId;
+    initialConfigGroup_ = configGroup;
     std::string path(node);
     card_ = path.substr(path.find_last_of('/') + 1);
-    connected_ = true;
+    connected_ = discovered.connector != 0;
     modeChanged_ = false;
     powered_ = true;
     fd_ = std::move(candidate);
@@ -47,7 +57,7 @@ int ComposerDisplay::open(const char *node, uint32_t width, uint32_t height,
 int ComposerDisplay::setPowerMode(
         aidl::android::hardware::graphics::composer3::PowerMode power) {
     using aidl::android::hardware::graphics::composer3::PowerMode;
-    if (fd_.get() < 0)
+    if (fd_.get() < 0 || !connected_)
         return -ENODEV;
     if (cache.event_error)
         return cache.event_error;
@@ -80,7 +90,7 @@ int ComposerDisplay::setPowerMode(
 int ComposerDisplay::close() {
     if (fd_.get() >= 0 && cache.event_error)
         return cache.event_error;
-    if (fd_.get() >= 0) {
+    if (fd_.get() >= 0 && output.connector) {
         uint32_t retired = 0;
         int status = ps4_disable_hdmi(&output, fd_.get(), &retired);
         if (status)
@@ -279,7 +289,7 @@ int ComposerDisplay::dispatch(int &cleanupError) {
 int ComposerDisplay::probeConnection() const {
     if (fd_.get() < 0)
         return -ENODEV;
-    return ps4_probe_connection(fd_.get(), output.connector);
+    return output.connector ? ps4_probe_connection(fd_.get(), output.connector) : 0;
 }
 
 int ComposerDisplay::dispatchHotplug(int hotplugFd, bool &connected) {
@@ -288,6 +298,22 @@ int ComposerDisplay::dispatchHotplug(int hotplugFd, bool &connected) {
     int status = ps4_read_hotplug(hotplugFd, card_.c_str());
     if (status != 1 && status != -ENOBUFS)
         return status;
+    if (!output.connector) {
+        ps4_hdmi discovered = {};
+        drm_mode_modeinfo timing = {};
+        status = ps4_discover_hdmi(fd_.get(), initialWidth_, initialHeight_, &discovered, &timing);
+        if (status == -ENODEV)
+            return 0;
+        if (status)
+            return status;
+        status = describeMode(timing, initialConfigId_, initialConfigGroup_, config);
+        if (status)
+            return status;
+        output = discovered;
+        mode = timing;
+        connected = connected_ = true;
+        return 1;
+    }
     status = probeConnection();
     if (status < 0)
         return status;

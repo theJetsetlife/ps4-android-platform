@@ -114,30 +114,25 @@ int ps4_probe_connection(int fd, uint32_t connector) {
     return plugState;
 }
 
-int ps4_open_hdmi(const char *, uint32_t width, uint32_t height, ps4_hdmi *output,
-                  drm_mode_modeinfo *mode) {
-    output->connector = 3;
-    output->display.crtc = 7;
-    mode->hdisplay = width;
-    mode->vdisplay = height;
-    mode->htotal = 2200;
-    mode->vtotal = 1125;
-    mode->clock = 148500;
+int ps4_open_kms(const char *) {
     return activeFd = dup(kms[0]);
 }
 
 static uint32_t refreshedConnector = 3;
+static uint32_t pixelClock = 148500;
 
 int ps4_discover_hdmi(int fd, uint32_t width, uint32_t height, ps4_hdmi *output,
                      drm_mode_modeinfo *mode) {
     check(fd == activeFd && width == 1920 && height == 1080);
+    if (!plugState)
+        return -ENODEV;
     output->connector = refreshedConnector;
     output->display.crtc = 7;
     mode->hdisplay = width;
     mode->vdisplay = height;
     mode->htotal = 2200;
     mode->vtotal = 1125;
-    mode->clock = 148352;
+    mode->clock = pixelClock;
     return 0;
 }
 
@@ -243,6 +238,18 @@ int main() {
     uint32_t retired = 0;
     check(!ps4_disable_hdmi(&hdmi, kms[0], &retired) && retired == 78);
     check(!ps4_clear_targets(&cache) && freed == 2 && !live);
+    ps4::ComposerDisplay headless;
+    plugState = 0;
+    check(!headless.open("simulated", 1920, 1080, mapper, slots, 2, 5, 1));
+    check(!headless.output.connector && !headless.probeConnection());
+    bool firstConnection = false;
+    hotplugResult = 1;
+    check(!headless.dispatchHotplug(90, firstConnection) && !firstConnection);
+    plugState = 1;
+    check(headless.dispatchHotplug(90, firstConnection) == 1 && firstConnection);
+    check(headless.output.connector == 3 && headless.config.configId == 5);
+    check(!headless.close());
+    hotplugResult = 0;
     ps4::ComposerDisplay display;
     check(!display.open("simulated", 1920, 1080, mapper, slots, 2, 5, 1));
     const int opened = display.cache.kms_fd;
@@ -343,6 +350,7 @@ int main() {
     cached.buffer.slot = target.buffer.slot;
     check(display.prepare(cached, out) == 0);
     check(display.present(out, 2, cleanup) == 1);
+    pixelClock = 148352;
     refreshedConnector = 9;
     check(display.refreshMode(1920, 1080, 6, 1) == -EXDEV && display.config.configId == 5);
     refreshedConnector = 3;

@@ -18,6 +18,7 @@ public:
     ComposerDisplay(const ComposerDisplay &) = delete;
     ComposerDisplay &operator=(const ComposerDisplay &) = delete;
 
+    // A valid KMS card can open with no connected HDMI sink.
     int open(const char *node, uint32_t width, uint32_t height, const AIMapper &mapper,
              ps4_client_target *slots, int32_t count, int32_t configId, int32_t configGroup);
     // Drain flips and stop the event reader before closing normally.
@@ -81,6 +82,8 @@ private:
     bool connected_ = false;
     bool modeChanged_ = false;
     std::string card_;
+    uint32_t initialWidth_ = 0, initialHeight_ = 0;
+    int32_t initialConfigId_ = 0, initialConfigGroup_ = 0;
     int32_t slotCapacity_ = 0;
 };
 
