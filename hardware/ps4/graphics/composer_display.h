@@ -1,6 +1,7 @@
 #pragma once
 #include "composer_target.h"
 #include <drm_mode.h>
+#include <span>
 #include <aidl/android/hardware/graphics/composer3/ClientTarget.h>
 #include <aidl/android/hardware/graphics/composer3/DisplayCommand.h>
 #include <aidl/android/hardware/graphics/composer3/CommandResultPayload.h>
@@ -39,6 +40,10 @@ public:
         std::vector<aidl::android::hardware::graphics::composer3::CommandResultPayload> &results);
     // Append the client-target property after successful SDR validation.
     int appendClientTargetProperty(int64_t displayId,
+        std::vector<aidl::android::hardware::graphics::composer3::CommandResultPayload> &results) const;
+    // Validate the composition types tracked by the service for this display.
+    int validateClientComposition(int64_t displayId,
+        std::span<const aidl::android::hardware::graphics::composer3::ChangedCompositionLayer> layers,
         std::vector<aidl::android::hardware::graphics::composer3::CommandResultPayload> &results) const;
     int present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError);
     int dispatch(int &cleanupError);

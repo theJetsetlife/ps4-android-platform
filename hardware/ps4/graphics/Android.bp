@@ -50,6 +50,7 @@ cc_library_shared {
 
 cc_library_static {
     name: "libps4_composer_target",
+    cpp_std: "c++20",
     defaults: ["ps4_graphics_defaults"],
     srcs: [
         "composer_display.cpp",

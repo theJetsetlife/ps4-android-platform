@@ -165,6 +165,37 @@ int ComposerDisplay::appendClientTargetProperty(
     return 0;
 }
 
+int ComposerDisplay::validateClientComposition(
+        int64_t displayId,
+        std::span<const aidl::android::hardware::graphics::composer3::ChangedCompositionLayer> layers,
+        std::vector<aidl::android::hardware::graphics::composer3::CommandResultPayload> &results) const {
+    using namespace aidl::android::hardware::graphics::composer3;
+    ChangedCompositionTypes changes;
+    changes.display = displayId;
+    for (const auto &layer : layers) {
+        switch (layer.composition) {
+        case Composition::CLIENT:
+            break;
+        case Composition::DEVICE:
+        case Composition::SOLID_COLOR:
+        case Composition::CURSOR:
+        case Composition::REFRESH_RATE_INDICATOR:
+            changes.layers.push_back({.layer = layer.layer, .composition = Composition::CLIENT});
+            break;
+        case Composition::SIDEBAND:
+        case Composition::DISPLAY_DECORATION:
+            return -EOPNOTSUPP;
+        default:
+            return -EINVAL;
+        }
+    }
+    int status = appendClientTargetProperty(displayId, results);
+    if (!status && !changes.layers.empty())
+        results.push_back(CommandResultPayload::make<CommandResultPayload::Tag::changedCompositionTypes>(
+                std::move(changes)));
+    return status;
+}
+
 int ComposerDisplay::present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError) {
     return presentTarget(prepared, cache, output, mode, false, cookie, cleanupError);
 }

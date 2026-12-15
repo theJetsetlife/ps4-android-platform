@@ -230,6 +230,20 @@ int main() {
     check(results.size() == 1);
     const auto &error = results[0].get<CommandResultPayload::Tag::error>();
     check(error.commandIndex == 3 && error.errorCode == IComposerClient::EX_BAD_DISPLAY);
+    std::vector<CommandResultPayload> validation;
+    ChangedCompositionLayer layers[] = {
+        {.layer = 10, .composition = Composition::CLIENT},
+        {.layer = 11, .composition = Composition::DEVICE},
+        {.layer = 12, .composition = Composition::CURSOR},
+    };
+    check(!display.validateClientComposition(4, layers, validation) && validation.size() == 2);
+    const auto &changes = validation.back().get<CommandResultPayload::Tag::changedCompositionTypes>();
+    check(changes.display == 4 && changes.layers.size() == 2 &&
+          changes.layers[0].layer == 11 && changes.layers[0].composition == Composition::CLIENT &&
+          changes.layers[1].layer == 12);
+    layers[2].composition = Composition::SIDEBAND;
+    check(display.validateClientComposition(4, layers, validation) == -EOPNOTSUPP &&
+          validation.size() == 2);
     check(!display.appendClientTargetProperty(4, results) && results.size() == 2);
     const auto &property = results.back().get<CommandResultPayload::Tag::clientTargetProperty>();
     check(property.display == 4 && property.brightness == 1.0f &&
