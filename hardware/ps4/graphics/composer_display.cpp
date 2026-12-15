@@ -77,6 +77,18 @@ int ComposerDisplay::prepare(
     return prepareTarget(cache, target.buffer, prepared);
 }
 
+int ComposerDisplay::stageClientTarget(
+        int64_t displayId,
+        const aidl::android::hardware::graphics::composer3::DisplayCommand &command,
+        PreparedTarget &prepared) {
+    if (fd_.get() < 0 || command.display != displayId)
+        return -ENODEV;
+    if (!command.clientTarget)
+        return 0;
+    int status = prepare(*command.clientTarget, prepared);
+    return status ? status : 1;
+}
+
 int ComposerDisplay::present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError) {
     return presentTarget(prepared, cache, output, mode, false, cookie, cleanupError);
 }

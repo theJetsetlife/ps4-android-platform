@@ -218,7 +218,11 @@ int main() {
     check(!display.open("simulated", 1920, 1080, mapper, slots, 2, 5, 1));
     const int opened = display.cache.kms_fd;
     check(display.config.configId == 5 && display.cache.display == &display.output.display);
-    ClientTarget target;
+    DisplayCommand command;
+    command.display = 4;
+    check(display.stageClientTarget(4, command, out) == 0);
+    check(display.stageClientTarget(7, command, out) == -ENODEV);
+    auto &target = command.clientTarget.emplace();
     target.buffer = std::move(b);
     target.dataspace = aidl::android::hardware::graphics::common::Dataspace::DISPLAY_P3;
     int before = calls;
@@ -227,12 +231,12 @@ int main() {
     target.hdrSdrRatio = 2.0f;
     check(display.prepare(target, out) == -EOPNOTSUPP && calls == before);
     target.hdrSdrRatio = 1.0f;
-    check(!display.prepare(target, out));
+    check(display.stageClientTarget(4, command, out) == 1);
     const uint64_t generation = out.sequence;
     check(!display.close() && freed == 3);
     check(fcntl(opened, F_GETFD) < 0 && errno == EBADF);
     check(!display.open("simulated", 1920, 1080, mapper, slots, 2, 5, 1));
-    check(!display.prepare(target, out) && out.sequence > generation);
+    check(display.stageClientTarget(4, command, out) == 1 && out.sequence > generation);
     int64_t timestamp;
     check(display.serviceVsync(true, timestamp) == -EAGAIN && !queuedVsync);
     check(display.present(out, 1, cleanup) == 1 && !cleanup);
@@ -259,7 +263,7 @@ int main() {
     disableError = 0;
     check(!display.close() && freed == 4);
     check(!display.open("simulated", 1920, 1080, mapper, slots, 2, 5, 1));
-    check(!display.prepare(target, out));
+    check(display.stageClientTarget(4, command, out) == 1);
     check(display.present(out, 1, cleanup) == 1);
     display.output.display.pending = display.output.display.current;
     check(display.close() == -EBUSY && freed == 4);

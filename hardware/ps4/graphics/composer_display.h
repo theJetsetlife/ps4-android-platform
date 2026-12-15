@@ -2,6 +2,7 @@
 #include "composer_target.h"
 #include <drm_mode.h>
 #include <aidl/android/hardware/graphics/composer3/ClientTarget.h>
+#include <aidl/android/hardware/graphics/composer3/DisplayCommand.h>
 
 namespace ps4 {
 
@@ -22,6 +23,11 @@ public:
     int abandon();
     int prepare(const aidl::android::hardware::graphics::composer3::ClientTarget &target,
                 PreparedTarget &prepared);
+    // Apply the client-target portion of a validated command. Other fields
+    // belong to the service. Return 1 if staged, 0 if absent, or negative errno.
+    int stageClientTarget(int64_t displayId,
+                          const aidl::android::hardware::graphics::composer3::DisplayCommand &command,
+                          PreparedTarget &prepared);
     int present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError);
     int dispatch(int &cleanupError);
     // Service the subscription on the display thread after dispatch or enable.

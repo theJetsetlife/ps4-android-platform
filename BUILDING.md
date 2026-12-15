@@ -120,7 +120,7 @@ dm=$HARDWARE_INTERFACES/drm/common/aidl/aidl_api/android.hardware.drm.common/1
 ac=$HARDWARE_INTERFACES/graphics/allocator/aidl/aidl_api/android.hardware.graphics.allocator/3
 aidl --lang=ndk --structured --stability=vintf --min_sdk_version=37 \
   -I"$c" -I"$g" -I"$a" -I"$dm" -I"$ac" -h out/gen/include -o out/gen \
-  "$c"/android/hardware/graphics/composer3/{ClientTarget,Buffer,DisplayConfiguration,VrrConfig,OutputType,IComposerCallback,VsyncPeriodChangeTimeline,RefreshRateChangedDebugData}.aidl \
+  "$c"/android/hardware/graphics/composer3/*.aidl \
   "$g"/android/hardware/graphics/common/*.aidl \
   "$a"/android/hardware/common/NativeHandle.aidl \
   "$dm"/android/hardware/drm/{HdcpLevel,HdcpLevels}.aidl \
