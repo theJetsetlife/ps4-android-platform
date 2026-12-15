@@ -6,7 +6,7 @@ The first component merges display synchronization fences on x86-64 Jaguar.
 It borrows input descriptors and transfers ownership of the result to the caller.
 See [build instructions](BUILDING.md). Integration with the display HAL and hardware testing remain open.
 
-The scanout library registers single-plane linear XRGB8888 or ARGB8888
+The scanout library registers single-plane linear XRGB8888, ARGB8888, XBGR8888 or ABGR8888
 buffers on a DRM device supporting explicit framebuffer modifiers. The allocator
 owns the GEM handle. The caller must retire the framebuffer before removal.
 The legacy KMS path uses the primary plane.
@@ -46,3 +46,11 @@ If a malformed batch consumes a completion, keep both buffers alive until
 the connection is torn down. For normal shutdown, drain the pending flip,
 call `ps4_disable_hdmi`, then remove the returned nonzero framebuffer.
 A failed disable leaves the display state and framebuffer ownership intact.
+
+For Android 17 r1 Minigbm, pass a mapper-imported handle to
+`ps4_import_minigbm` under the same serialization and cleanup rules.
+The adapter borrows the first plane fd and excludes the optional metadata
+region from scanout bounds. Keep the imported buffer alive until retirement.
+The adapter depends on this allocator's private handle layout. The mapper
+and composer still need to supply and manage these handles. Format support
+depends on the display controller.

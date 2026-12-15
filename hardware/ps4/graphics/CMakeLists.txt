@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ps4_fences LANGUAGES C)
+project(ps4_fences LANGUAGES C CXX)
 if(NOT ANDROID OR NOT ANDROID_ABI STREQUAL "x86_64")
     message(FATAL_ERROR "Select the Android x86_64 toolchain")
 endif()
@@ -12,6 +12,11 @@ target_link_options(ps4_fences PRIVATE "-Wl,--version-script=${CMAKE_CURRENT_SOU
 set_property(TARGET ps4_fences APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/exports.map")
 
 set(LIBDRM_SOURCE "" CACHE PATH "Android external/libdrm checkout")
-add_library(ps4_scanout SHARED scanout.c present.c discovery.c)
-target_include_directories(ps4_scanout PRIVATE "${LIBDRM_SOURCE}/include/drm")
+set(MINIGBM_SOURCE "" CACHE PATH "Android external/minigbm checkout")
+if(NOT EXISTS "${MINIGBM_SOURCE}/cros_gralloc/cros_gralloc_handle.h")
+    message(FATAL_ERROR "Set MINIGBM_SOURCE to the Android 17 r1 external/minigbm checkout")
+endif()
+add_library(ps4_scanout SHARED minigbm.cpp scanout.c present.c discovery.c)
+target_include_directories(ps4_scanout PRIVATE "${LIBDRM_SOURCE}/include/drm"
+    "${SYSTEM_CORE}/libcutils/include" "${MINIGBM_SOURCE}")
 target_compile_options(ps4_scanout PRIVATE -march=btver2 -mno-avx2 -mno-bmi2 -mno-fma -Wall -Wextra -Werror)

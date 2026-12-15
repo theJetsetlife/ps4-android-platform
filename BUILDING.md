@@ -4,14 +4,16 @@ Use Android NDK r30, CMake and Ninja. Set ANDROID_NDK_HOME to the NDK root and S
 [AOSP system/core](https://android.googlesource.com/platform/system/core/+/545d2487e38192a2ce25040897ced877cf6b4f53/libsync/)
 checkout at Android 17 r1 commit `545d2487e38192a2ce25040897ced877cf6b4f53`.
 Set LIBDRM_SOURCE to Android 17 r1 external/libdrm at commit `12b44e2c3b5186a7e84a5f21830b077cb8587861` for the DRM UAPI headers.
-Only the libsync directory is needed. Its Apache 2.0 source is compiled unchanged.
+Use system/core libsync and libcutils/include. Set MINIGBM_SOURCE to Android 17 r1
+external/minigbm at `ce79bbee67b3e2ea7abb110e1415e9ceceaa6471` for cros_gralloc/cros_gralloc_handle.h.
 Retain upstream license notices with distributions.
 
 ```sh
 cmake -S hardware/ps4/graphics -B out -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-37 \
-  -DCMAKE_BUILD_TYPE=Release -DSYSTEM_CORE="$SYSTEM_CORE" -DLIBDRM_SOURCE="$LIBDRM_SOURCE"
+  -DCMAKE_BUILD_TYPE=Release -DSYSTEM_CORE="$SYSTEM_CORE" -DLIBDRM_SOURCE="$LIBDRM_SOURCE" \
+  -DMINIGBM_SOURCE="$MINIGBM_SOURCE"
 cmake --build out
 readelf -h -d out/libps4_fences.so
 nm -D --defined-only out/libps4_fences.so
@@ -71,3 +73,16 @@ out/discovery_test
 Repeat the presentation test command with `tests/events_test.c` and
 `out/events_test` to exercise batch reads through a host pipe and simulated
 KMS shutdown. No GPU or guest is required.
+
+The Minigbm test uses the upstream Android handle layout with simulated
+PRIME, framebuffer registration and GEM close operations.
+
+```sh
+d=hardware/ps4/graphics
+flags="-Wall -Wextra -Werror -fsanitize=address,undefined"
+clang $flags -I"$LIBDRM_SOURCE/include/drm" -c "$d/scanout.c" -o out/scanout_host.o
+clang++ $flags -I"$LIBDRM_SOURCE/include/drm" -I"$SYSTEM_CORE/libcutils/include" \
+  -I"$MINIGBM_SOURCE" "$d/minigbm.cpp" "$d/tests/minigbm_test.cpp" out/scanout_host.o \
+  -Wl,--wrap=ioctl -o out/minigbm_test
+out/minigbm_test
+```

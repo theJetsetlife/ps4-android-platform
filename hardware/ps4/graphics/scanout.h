@@ -23,6 +23,12 @@ struct ps4_import_result {
     uint32_t framebuffer;
     int cleanup_error;
 };
+struct native_handle;
+/* Borrow a mapper-imported Android 17 r1 Minigbm handle. Keep the buffer
+ * alive through retirement. Same serialization and cleanup rules as below. */
+int ps4_import_minigbm(int kms_fd, const struct native_handle *buffer,
+                       struct ps4_import_result *result);
+
 int ps4_import_framebuffer(int kms_fd, int dma_buf_fd,
                            const struct ps4_scanout_buffer *layout,
                            struct ps4_import_result *result);

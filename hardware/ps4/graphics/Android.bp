@@ -35,8 +35,13 @@ cc_library_shared {
     defaults: ["ps4_graphics_defaults"],
     srcs: [
         "discovery.c",
+        "minigbm.cpp",
         "present.c",
         "scanout.c",
     ],
-    header_libs: ["libdrm_headers"],
+    header_libs: [
+        "libcutils_headers",
+        "libdrm_headers",
+        "minigbm_headers",
+    ],
 }

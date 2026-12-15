@@ -8,7 +8,8 @@ static int validate_layout(const struct ps4_scanout_buffer *b) {
     if (!b || !b->width || !b->height)
         return -EINVAL;
     if (b->modifier != DRM_FORMAT_MOD_LINEAR ||
-        (b->format != DRM_FORMAT_XRGB8888 && b->format != DRM_FORMAT_ARGB8888))
+        (b->format != DRM_FORMAT_XRGB8888 && b->format != DRM_FORMAT_ARGB8888 &&
+         b->format != DRM_FORMAT_XBGR8888 && b->format != DRM_FORMAT_ABGR8888))
         return -EOPNOTSUPP;
     uint64_t row = (uint64_t)b->width * 4;
     if (b->pitch < row || b->offset > b->allocation_bytes)
