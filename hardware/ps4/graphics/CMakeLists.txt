@@ -29,6 +29,7 @@ if(COMPOSER_AIDL_INCLUDE)
     add_library(ps4_composer_target STATIC composer_target.cpp)
     target_compile_features(ps4_composer_target PRIVATE cxx_std_20)
     target_include_directories(ps4_composer_target PRIVATE
+        "${LIBDRM_SOURCE}/include/drm"
         "${COMPOSER_AIDL_INCLUDE}" "${HARDWARE_INTERFACES}/common/support/include"
         "${SYSTEM_CORE}/libcutils/include")
     target_include_directories(ps4_composer_target SYSTEM PRIVATE

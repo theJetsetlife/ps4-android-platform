@@ -138,6 +138,9 @@ int main() {
     auto submit = [&](uint64_t cookie) {
         return ps4::presentTarget(out, cache, hdmi, mode, false, cookie, cleanup);
     };
+    mode.hdisplay = 1280;
+    check(submit(1) == -EINVAL && !sets && out.acquire.get() == saved);
+    mode.hdisplay = 1920;
     check(submit(1) == -EAGAIN && !sets && out.acquire.get() == saved);
     ready = 1;
     check(submit(1) == 1 && !cleanup && sets == 1 && !out.framebuffer);
@@ -158,9 +161,16 @@ int main() {
     drm_event_vblank event = {};
     event.base.type = DRM_EVENT_FLIP_COMPLETE;
     event.base.length = sizeof(event);
+    event.user_data = 1;
+    check(write(kms[1], &event, sizeof(event)) == sizeof(event));
+    check(ps4::waitForTarget(cache, hdmi, 1, 5, cleanup) == -ESTALE);
+    check(ps4::waitForTarget(cache, hdmi, 2, 5, cleanup) == -ETIMEDOUT);
+    check(!freed && hdmi.display.pending == 78 && hdmi.display.current == 77);
+    check(ps4::dispatchTarget(cache, hdmi, cleanup) == -EAGAIN);
     event.user_data = 2;
     check(write(kms[1], &event, sizeof(event)) == sizeof(event));
-    check(ps4::dispatchTarget(cache, hdmi, cleanup) == 1 && !cleanup && freed == 1);
+    check(ps4::waitForTarget(cache, hdmi, 2, 100, cleanup) == 1 && !cleanup && freed == 1);
+    check(ps4::waitForTarget(cache, hdmi, 2, 100, cleanup) == -ESTALE);
     uint32_t retired = 0;
     check(!ps4_disable_hdmi(&hdmi, kms[0], &retired) && retired == 78);
     check(!ps4_clear_targets(&cache) && freed == 2 && !live);

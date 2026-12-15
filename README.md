@@ -84,3 +84,10 @@ queued flips, use `ps4::dispatchTarget` on the dedicated DRM connection.
 Both operations report deferred cleanup errors separately so callers can
 retry collection without resubmitting a frame. The service remains responsible
 for display validation, color handling, damage, scheduling and present fences.
+
+The legacy client target must match the HDMI mode dimensions. Rebuild the
+scanout library and its consumers together when updating the import and
+slot structures. A sole DRM reader can use `ps4::waitForTarget` with a
+positive timeout and the submitted cookie outside composer locks. Timeout
+keeps the flip pending. Continue dispatching late events before releasing
+buffers. The legacy flip event provides no Android sync-file present fence.

@@ -52,6 +52,7 @@ cc_library_static {
     name: "libps4_composer_target",
     defaults: ["ps4_graphics_defaults"],
     srcs: ["composer_target.cpp"],
+    header_libs: ["libdrm_headers"],
     static_libs: ["libaidlcommonsupport"],
     shared_libs: [
         "android.hardware.common-V2-ndk",

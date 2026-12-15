@@ -37,4 +37,9 @@ int presentTarget(PreparedTarget &target, ps4_target_cache &cache, ps4_hdmi &out
 
 // Consume one ready DRM batch. Return 1 on completion, 0 for unrelated events.
 int dispatchTarget(ps4_target_cache &cache, ps4_hdmi &output, int &cleanupError);
+
+// Optional synchronous path on the sole DRM reader. Never hold a composer
+// lock while waiting. A timeout leaves both buffers owned by the display.
+int waitForTarget(ps4_target_cache &cache, ps4_hdmi &output, uint64_t cookie,
+                  int timeoutMs, int &cleanupError);
 }

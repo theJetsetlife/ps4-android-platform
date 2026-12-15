@@ -64,6 +64,10 @@ int ps4_import_framebuffer(int kms_fd, int dma_buf_fd,
     struct ps4_scanout_buffer imported = *layout;
     imported.handle = prime.handle;
     status = ps4_register_framebuffer(kms_fd, &imported, &result->framebuffer);
+    if (!status) {
+        result->width = imported.width;
+        result->height = imported.height;
+    }
 
     /* ADDFB2 takes its own reference. Release the temporary GEM handle
      * before the next import can return the same handle number. */

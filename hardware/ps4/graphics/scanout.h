@@ -22,6 +22,7 @@ int ps4_register_framebuffer(int fd, const struct ps4_scanout_buffer *buffer,
 struct ps4_import_result {
     uint32_t framebuffer;
     int cleanup_error;
+    uint32_t width, height;
 };
 struct native_handle;
 /* Borrow a mapper-imported Android 17 r1 Minigbm handle. Keep the buffer

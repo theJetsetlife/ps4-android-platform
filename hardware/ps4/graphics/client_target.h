@@ -17,6 +17,7 @@ struct ps4_client_target {
     int kms_fd;
     uint32_t framebuffer;
     int cleanup_error;
+    uint32_t width, height;
 };
 
 /* raw is borrowed during import. On any error, release a populated slot

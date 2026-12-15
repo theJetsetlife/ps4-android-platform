@@ -1,6 +1,9 @@
 #include "composer_target.h"
 #include <aidlcommonsupport/NativeHandle.h>
 #include <cerrno>
+#include <chrono>
+#include <drm_mode.h>
+#include <poll.h>
 #include <fcntl.h>
 #include <memory>
 
@@ -53,6 +56,9 @@ int presentTarget(PreparedTarget &target, ps4_target_cache &cache, ps4_hdmi &out
         return cache.connection_error;
     if (cache.slots[target.slot].framebuffer != target.framebuffer)
         return -ESTALE;
+    const auto &slot = cache.slots[target.slot];
+    if (slot.width != mode.hdisplay || slot.height != mode.vdisplay)
+        return -EINVAL;
 
     uint32_t retired = 0;
     int result = ps4_present_hdmi(&output, cache.kms_fd, &mode, modeChanged,
@@ -74,5 +80,35 @@ int dispatchTarget(ps4_target_cache &cache, ps4_hdmi &output, int &cleanupError)
     if (result == 1)
         cleanupError = ps4_collect_targets(&cache);
     return result;
+}
+
+int waitForTarget(ps4_target_cache &cache, ps4_hdmi &output, uint64_t cookie,
+                  int timeoutMs, int &cleanupError) {
+    using namespace std::chrono;
+    cleanupError = 0;
+    if (cache.display != &output.display || cache.kms_fd < 0 || timeoutMs <= 0)
+        return -EINVAL;
+    if (!output.display.pending || cookie != output.display.last_cookie)
+        return -ESTALE;
+
+    const auto deadline = steady_clock::now() + milliseconds(timeoutMs);
+    pollfd event = {cache.kms_fd, POLLIN, 0};
+    for (;;) {
+        const auto remaining = ceil<milliseconds>(deadline - steady_clock::now());
+        if (remaining.count() <= 0)
+            return -ETIMEDOUT;
+        int status = poll(&event, 1, static_cast<int>(remaining.count()));
+        if (status < 0) {
+            if (errno == EINTR)
+                continue;
+            return -errno;
+        }
+        if (!status)
+            return -ETIMEDOUT;
+        status = dispatchTarget(cache, output, cleanupError);
+        if (status == 0 || status == -EINTR || status == -EAGAIN)
+            continue;
+        return status;
+    }
 }
 }
