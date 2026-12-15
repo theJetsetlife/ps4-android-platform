@@ -311,6 +311,7 @@ int ComposerDisplay::dispatchHotplug(int hotplugFd, bool &connected) {
             return status;
         output = discovered;
         mode = timing;
+        modeChanged_ = true;
         connected = connected_ = true;
         return 1;
     }
@@ -321,6 +322,20 @@ int ComposerDisplay::dispatchHotplug(int hotplugFd, bool &connected) {
     bool next = status != 0;
     if (next == connected_)
         return 0;
+    if (next) {
+        ps4_hdmi discovered = {};
+        drm_mode_modeinfo timing = {};
+        status = ps4_discover_hdmi(fd_.get(), initialWidth_, initialHeight_, &discovered, &timing);
+        if (status)
+            return status;
+        if (discovered.connector != output.connector || discovered.display.crtc != output.display.crtc)
+            return -EXDEV;
+        status = describeMode(timing, initialConfigId_, initialConfigGroup_, config);
+        if (status)
+            return status;
+        mode = timing;
+        modeChanged_ = true;
+    }
     connected_ = next;
     if (!connected_)
         ps4_cancel_vsync(&output.display);

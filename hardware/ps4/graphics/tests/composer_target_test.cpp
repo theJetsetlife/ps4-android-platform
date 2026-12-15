@@ -261,9 +261,15 @@ int main() {
     check(!display.dispatchHotplug(90, connected));
     hotplugResult = -ENOBUFS;
     plugState = 1;
+    refreshedConnector = 9;
+    check(display.dispatchHotplug(90, connected) == -EXDEV && !connected);
+    refreshedConnector = 3;
+    pixelClock = 148352;
     check(display.dispatchHotplug(90, connected) == 1 && connected);
     check(display.probeConnection() == 1);
-    check(display.config.configId == 5 && display.cache.display == &display.output.display);
+    check(display.config.configId == 5 && display.config.vsyncPeriod != 16666667 &&
+          display.mode.clock == pixelClock && display.cache.display == &display.output.display);
+    pixelClock = 148500;
     DisplayCommand command;
     command.display = 4;
     check(display.stageClientTarget(4, command, out) == 0);
