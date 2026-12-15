@@ -34,3 +34,13 @@ cc -Wall -Wextra -Werror -I"$LIBDRM_SOURCE/include/drm" "$d/scanout.c" "$d/tests
 out/scanout_test
 nm -D --defined-only out/libps4_scanout.so
 ```
+
+The presentation test simulates acquire-fence status, page flips and DRM
+events. It requires no display device.
+
+```sh
+d=hardware/ps4/graphics
+cc -Wall -Wextra -Werror -fsanitize=address,undefined -I"$LIBDRM_SOURCE/include/drm" \
+  "$d/present.c" "$d/tests/present_test.c" -Wl,--wrap=ioctl -o out/present_test
+out/present_test
+```

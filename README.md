@@ -9,7 +9,7 @@ See [build instructions](BUILDING.md). Integration with the display HAL and hard
 The scanout library registers single-plane linear XRGB8888 or ARGB8888
 buffers on a DRM device supporting explicit framebuffer modifiers. The allocator
 owns the GEM handle. The caller must retire the framebuffer before removal.
-Plane selection and presentation remain separate work.
+The legacy KMS path uses the primary plane of an already configured CRTC.
 
 For DMA-BUF import, serialize calls to `ps4_import_framebuffer` on a dedicated
 KMS file description. A duplicate of an allocator fd shares its handle table
@@ -18,3 +18,10 @@ descriptors and releases the temporary GEM handle after registration. Check
 the return value for registration and `cleanup_error` for handle disposal.
 A cleanup failure requires retiring any created framebuffer and reopening the
 connection before further imports.
+
+Queue flips and dispatch individual DRM events on one display thread. Use a
+unique increasing cookie per connection. A pending acquire fence returns
+`-EAGAIN`. Wait for readiness outside the display lock before retrying.
+Keep both framebuffers alive until a matching flip event identifies the old
+one for retirement. A missing event leaves the flip pending. The caller must
+handle device teardown and hotplug. No present fence is synthesized.
