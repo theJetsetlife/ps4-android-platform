@@ -1,4 +1,5 @@
 #include "../composer_target.h"
+#include "../composer_display.h"
 #include <cutils/native_handle.h>
 #include <cstdlib>
 #include <android/hardware/graphics/mapper/IMapper.h>
@@ -51,7 +52,7 @@ static AIMapper_Error acquire(const native_handle_t *raw, buffer_handle_t *out) 
     return AIMAPPER_ERROR_NONE;
 }
 
-static int freed, ready, sets, flips, kms[2];
+static int freed, ready, sets, flips, kms[2], activeFd;
 static uint32_t nextFb = 77;
 
 static AIMapper_Error release(buffer_handle_t buffer) {
@@ -69,7 +70,7 @@ extern "C" int __wrap_ioctl(int fd, unsigned long op, ...) {
         check(fd != kms[0] && fcntl(fd, F_GETFD) == FD_CLOEXEC);
         va_arg(args, sync_file_info *)->status = ready;
     } else {
-        check(fd == kms[0]);
+        check(fd == activeFd);
         if (op == DRM_IOCTL_PRIME_FD_TO_HANDLE)
             va_arg(args, drm_prime_handle *)->handle = 4;
         else if (op == DRM_IOCTL_MODE_ADDFB2)
@@ -87,9 +88,22 @@ extern "C" int __wrap_ioctl(int fd, unsigned long op, ...) {
     return 0;
 }
 
+int ps4_open_hdmi(const char *, uint32_t width, uint32_t height, ps4_hdmi *output,
+                  drm_mode_modeinfo *mode) {
+    output->connector = 3;
+    output->display.crtc = 7;
+    mode->hdisplay = width;
+    mode->vdisplay = height;
+    mode->htotal = 2200;
+    mode->vtotal = 1125;
+    mode->clock = 148500;
+    return activeFd = dup(kms[0]);
+}
+
 int main() {
     ps4_target_cache cache = {};
     check(!pipe(kms));
+    activeFd = kms[0];
     ps4_hdmi hdmi = {};
     hdmi.connector = 3;
     hdmi.display.crtc = 7;
@@ -188,6 +202,17 @@ int main() {
     uint32_t retired = 0;
     check(!ps4_disable_hdmi(&hdmi, kms[0], &retired) && retired == 78);
     check(!ps4_clear_targets(&cache) && freed == 2 && !live);
+    ps4::ComposerDisplay display;
+    check(!display.open("simulated", 1920, 1080, mapper, slots, 2, 5, 1));
+    const int opened = display.cache.kms_fd;
+    check(display.config.configId == 5 && display.cache.display == &display.output.display);
+    check(!ps4::prepareTarget(display.cache, b, out));
+    const uint64_t generation = out.sequence;
+    check(!display.close() && freed == 3);
+    check(fcntl(opened, F_GETFD) < 0 && errno == EBADF);
+    check(!display.open("simulated", 1920, 1080, mapper, slots, 2, 5, 1));
+    check(!ps4::prepareTarget(display.cache, b, out) && out.sequence > generation);
+    check(!display.close() && freed == 4);
     close(kms[0]);
     close(kms[1]);
 }

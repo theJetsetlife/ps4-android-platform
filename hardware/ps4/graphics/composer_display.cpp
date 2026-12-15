@@ -1,0 +1,55 @@
+#include "composer_display.h"
+#include <cerrno>
+
+namespace ps4 {
+
+int ComposerDisplay::open(const char *node, uint32_t width, uint32_t height,
+                          const AIMapper &mapper, ps4_client_target *slots, int32_t count,
+                          int32_t configId, int32_t configGroup) {
+    if (fd_.get() >= 0 || cache.slots)
+        return -EBUSY;
+    if (!slots || count <= 0)
+        return -EINVAL;
+    for (int32_t i = 0; i < count; ++i)
+        if (slots[i].buffer || slots[i].framebuffer)
+            return -EBUSY;
+
+    ps4_hdmi discovered = {};
+    drm_mode_modeinfo timing = {};
+    int fd = ps4_open_hdmi(node, width, height, &discovered, &timing);
+    if (fd < 0)
+        return fd;
+    ndk::ScopedFileDescriptor candidate(fd);
+    int status = describeMode(timing, configId, configGroup, config);
+    if (status)
+        return status;
+
+    fd_ = std::move(candidate);
+    output = discovered;
+    mode = timing;
+    cache.mapper = &mapper;
+    cache.display = &output.display;
+    cache.kms_fd = fd_.get();
+    cache.count = count;
+    cache.slots = slots;
+    cache.connection_error = 0;
+    return 0;
+}
+
+int ComposerDisplay::close() {
+    if (!cache.slots)
+        return 0;
+    fd_.set(-1);
+    int status = ps4_clear_closed_targets(&cache);
+    if (status)
+        return status;
+    const uint64_t sequence = cache.command_sequence;
+    cache = {};
+    cache.command_sequence = sequence;
+    output = {};
+    mode = {};
+    config = {};
+    return 0;
+}
+
+}

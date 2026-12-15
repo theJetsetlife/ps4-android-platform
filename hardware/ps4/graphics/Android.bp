@@ -52,6 +52,7 @@ cc_library_static {
     name: "libps4_composer_target",
     defaults: ["ps4_graphics_defaults"],
     srcs: [
+        "composer_display.cpp",
         "composer_target.cpp",
         "composer_vsync.cpp",
         "mapper_allocator.cpp",
@@ -61,6 +62,7 @@ cc_library_static {
         "libdrm_headers",
         "libimapper_stablec",
     ],
+    export_header_lib_headers: ["libdrm_headers"],
     static_libs: ["libaidlcommonsupport"],
     shared_libs: [
         "android.hardware.common-V2-ndk",

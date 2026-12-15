@@ -151,7 +151,7 @@ clang++ -std=c++20 -DNDEBUG -Wall -Wextra -fsanitize=address,undefined \
   -idirafter "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include" \
   -I"$SYSTEM_CORE/libcutils/include" "$d/composer_target.cpp" \
   "$d/tests/composer_target_test.cpp" "$HARDWARE_INTERFACES/common/support/NativeHandle.cpp" \
-  "$d/client_target.cpp" "$d/minigbm.cpp" out/{present,scanout}_host.o \
+  "$d/client_target.cpp" "$d/minigbm.cpp" "$d/composer_display.cpp" out/{present,scanout}_host.o \
   -Wl,--wrap=ioctl -o out/composer_target_test
 out/composer_target_test
 ```
