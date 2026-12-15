@@ -37,6 +37,8 @@ int ComposerDisplay::open(const char *node, uint32_t width, uint32_t height,
 }
 
 int ComposerDisplay::close() {
+    if (fd_.get() >= 0 && cache.event_error)
+        return cache.event_error;
     if (fd_.get() >= 0) {
         uint32_t retired = 0;
         int status = ps4_disable_hdmi(&output, fd_.get(), &retired);
@@ -91,6 +93,8 @@ int ComposerDisplay::serviceVsync(bool enabled, int64_t &timestampNs) {
         ps4_cancel_vsync(&output.display);
         return 0;
     }
+    if (cache.event_error)
+        return cache.event_error;
     timestampNs = takeVsyncTimestamp(output.display);
     if (output.display.vsync_pending)
         return 0;

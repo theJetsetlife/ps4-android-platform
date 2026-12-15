@@ -263,6 +263,14 @@ int main() {
     check(display.present(out, 1, cleanup) == 1);
     display.output.display.pending = display.output.display.current;
     check(display.close() == -EBUSY && freed == 4);
+    drm_event malformed = {};
+    malformed.type = DRM_EVENT_FLIP_COMPLETE;
+    check(write(kms[1], &malformed, sizeof(malformed)) == sizeof(malformed));
+    check(display.dispatch(cleanup) == -EPROTO && freed == 4);
+    check(display.dispatch(cleanup) == -EPROTO);
+    check(display.prepare(target, out) == -EPROTO);
+    check(display.serviceVsync(true, timestamp) == -EPROTO && !timestamp);
+    check(display.close() == -EPROTO && freed == 4);
     check(!display.abandon() && freed == 5);
     close(kms[0]);
     close(kms[1]);

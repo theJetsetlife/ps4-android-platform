@@ -84,6 +84,8 @@ int ps4_resolve_target(ps4_target_cache *cache, int32_t index, const native_hand
                        uint32_t *framebuffer) {
     if (!cache || !cache->slots || index < 0 || index >= cache->count || !framebuffer)
         return -EINVAL;
+    if (cache->event_error)
+        return cache->event_error;
     if (cache->connection_error)
         return cache->connection_error;
     auto &slot = cache->slots[index];

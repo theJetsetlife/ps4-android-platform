@@ -75,6 +75,8 @@ int presentTarget(PreparedTarget &target, ps4_target_cache &cache, ps4_hdmi &out
     if (cache.display != &output.display || target.owner != &cache || !cache.slots ||
         target.slot < 0 || target.slot >= cache.count || !target.framebuffer)
         return -EINVAL;
+    if (cache.event_error)
+        return cache.event_error;
     if (cache.connection_error)
         return cache.connection_error;
     if (cache.slots[target.slot].framebuffer != target.framebuffer ||
@@ -99,8 +101,12 @@ int dispatchTarget(ps4_target_cache &cache, ps4_hdmi &output, int &cleanupError)
     cleanupError = 0;
     if (cache.display != &output.display || cache.kms_fd < 0)
         return -EINVAL;
+    if (cache.event_error)
+        return cache.event_error;
     uint32_t retired = 0;
     int result = ps4_dispatch_flips(&output.display, cache.kms_fd, &retired);
+    if (result == -EPROTO)
+        cache.event_error = result;
     if (result == 1)
         cleanupError = ps4_collect_targets(&cache);
     return result;
@@ -116,6 +122,8 @@ int waitForTarget(ps4_target_cache &cache, ps4_hdmi &output, uint64_t cookie,
     cleanupError = 0;
     if (cache.display != &output.display || cache.kms_fd < 0 || timeoutMs <= 0)
         return -EINVAL;
+    if (cache.event_error)
+        return cache.event_error;
     if (!output.display.pending || cookie != output.display.last_cookie)
         return -ESTALE;
 

@@ -42,6 +42,7 @@ struct ps4_target_cache {
     struct ps4_client_target displaced[2];
     struct ps4_client_target scratch;
     int connection_error;
+    int event_error;
     uint64_t command_sequence;
 };
 
