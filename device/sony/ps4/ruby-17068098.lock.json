@@ -1,0 +1,76 @@
+{
+  "format": "PS4-Ruby-source-lock-v1",
+  "source": {
+    "product": "Googlebook Ruby",
+    "build": "17068098 / CL3B.260622.301.R2",
+    "recovery_url": "https://dl.google.com/device/recovery/ruby-user/17068098/recovery.zip",
+    "legacy_source_commit": "cf5b843aa2cf809fde5f481b46f80a1c175fde3d",
+    "recovery_archive": {
+      "filename": "recovery.zip",
+      "size_bytes": 7890521809,
+      "sha256": "080aebdb4a0e823b9d3735c7334046cc49cc292fcb73609c34ab4cf377d250f3"
+    }
+  },
+  "gbvendor": {
+    "filename": "GBVENDOR.img",
+    "size_bytes": 380633088,
+    "sha256": "e401b0a860cef47ee8b95ed1b969798ece2f46452afcd17e9ff559c0ffe0abc3"
+  },
+  "partitions": [
+    {
+      "filename": "boot_a.img",
+      "size_bytes": 67108864,
+      "sha256": "1e65d964c447b4da91b8e480c56f6d12b756abbf6efaa1045115c904324bc156"
+    },
+    {
+      "filename": "init_boot_a.img",
+      "size_bytes": 8388608,
+      "sha256": "d98a9897d4fe4b619e515440830b4c8483158635be3450d328a7a59bc2d8bed0"
+    },
+    {
+      "filename": "product_a.img",
+      "size_bytes": 1975693312,
+      "sha256": "073075d3568a9befb9790ecbc3034c4291a780ccf0bec90ca25dff5bf8e57781"
+    },
+    {
+      "filename": "pvmfw_a.img",
+      "size_bytes": 4194304,
+      "sha256": "6b9e0e1907819cd312ac2a6d1ed2ee1300bd983ebf6bb38395b1112949b8a97b"
+    },
+    {
+      "filename": "system_a.img",
+      "size_bytes": 1134948352,
+      "sha256": "080c1c7f16fa03ef4865cba37bcc595c99b18c52f679872387220dba075f916a"
+    },
+    {
+      "filename": "system_dlkm_a.img",
+      "size_bytes": 9248768,
+      "sha256": "205be62b6f1a6865c4874c78811012d9d991006996ccda552580af424b41f0a8"
+    },
+    {
+      "filename": "system_ext_a.img",
+      "size_bytes": 252407808,
+      "sha256": "6a4cf32a7364dc7751aed07932349625a3cfde0d37caa59cce24af1cf746c23f"
+    },
+    {
+      "filename": "vbmeta_a.img",
+      "size_bytes": 4194304,
+      "sha256": "8a96c8227bb2e9fb55948d73a1b9aec92d1f2340abb329373b10ef7e53f9a16e"
+    },
+    {
+      "filename": "vendor_a.img",
+      "size_bytes": 480358400,
+      "sha256": "108d882be2d129d8332078c7183b0f4e42402f243ed1850d516afb51d2185270"
+    },
+    {
+      "filename": "vendor_boot_a.img",
+      "size_bytes": 33554432,
+      "sha256": "dae427a8f998ffb5ff966388dbc8706612532bbac3ea48647e23252830acbd96"
+    },
+    {
+      "filename": "vendor_dlkm_a.img",
+      "size_bytes": 18096128,
+      "sha256": "30a6a3457bb4f719235d604c82c2c800317d8aabfe59bf929c8b5cde35d39b6a"
+    }
+  ]
+}

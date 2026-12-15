@@ -83,6 +83,8 @@ Additional rules:
 
 - Treat kernel and boot integration as core platform work, not optional polish. Establish the actual kernel repository, revision, configuration, patches, build outputs, boot-image wiring, initramfs, partition layout, boot arguments and Android init path from evidence.
 - Do not claim kernel, bootloader, init-boot, vendor-boot or recovery support merely because product files mention them. Verify the image is actually built, packaged and consumed by the boot path.
+- Preserve Googlebook Ruby Desktop and its required platform inputs. Prefer the newer documented Ruby recovery build 17068098 over 16452207; inspect local assets before downloading and verify every image against that exact release manifest. Never mix candidate016 bundle hashes or assets with the 17068098 recovery image.
+- Boot integration work may proceed alongside other platform work, but do not compile a PS4 kernel or generate Android boot images until a source-checked integration workflow records Ruby compatibility, kernel provenance, Android 17 product handoff, PS4 packaging contract and artifact checks as passed. Follow `docs/BOOT-INTEGRATION.md` and its stop conditions.
 - Preserve functioning hardware-specific code and CPU translation layers unless correctness or reproducible measurements justify a change.
 - Do not add an emulator or translation layer where native x86-64 execution or an existing static translation path already solves the problem.
 - Do not infer ARM64 app execution from APK installation, package parsing or activity resolution. Verify native bridge loading, instruction coverage, JNI, runtime behavior, correctness and performance independently.
@@ -91,7 +93,7 @@ Additional rules:
 ## 8. Validation policy and hardware-test staging
 
 - Use host tests and QEMU selectively for source logic, framework/userspace behavior, service APIs and integration that can be meaningfully represented there. QEMU is secondary; it is not the product target and cannot prove PS4 HDMI, GPU synchronization, memory behavior, peripherals or performance.
-- **Do not begin broad physical desktop/runtime acceptance testing until the integrated system reaches the Android startup menu.** This is not a ban on narrowly scoped, explicitly authorized hardware diagnostics needed to establish boot, kernel, display handshake or reach that milestone. Keep such diagnostics isolated, risk-assessed and clearly labeled.
+- **Physical PS4 hardware testing is suspended until the integrated system reaches the Android startup menu.** Before that milestone, use host checks and QEMU only where useful; QEMU is secondary and cannot prove PS4 hardware compatibility.
 - Do not represent QEMU or mocked tests as physical PS4 validation. Do not claim a physical test occurred unless the exact hardware, build and observed result are recorded.
 - Validate in layers:
   - Kernel: device/PCI identification, AMDGPU probe, memory, DRM registration, connectors/modes, interrupts, page flips and fences.
@@ -142,3 +144,11 @@ For substantial work, report:
 - **Remaining gaps:** what is still unverified, blocked or deferred, and the next concrete action.
 
 Keep reports concise but evidence-based. Do not pad them with generic progress claims.
+
+## 12. Legacy tool recovery
+
+- Treat the legacy BOOT28 repository as an accumulated engineering asset library. Review relevant history, scripts, build utilities, diagnostics, patches, research and tests before rebuilding a capability.
+- Compare candidates with the current Android 17/AOSP, kernel, Mesa, AMDGPU, DRM/KMS, RadeonSI/RADV, Composer3, CPU and Ruby Desktop architecture. Classify each for direct reuse, adaptation, refactoring, reference-only use, historical retention or rejection, with evidence for the choice.
+- Prioritize tools that unblock kernel/boot/display/GPU bring-up, graphics diagnosis, Jaguar compatibility, and reproducible build/deployment/regression checks. Keep hardware diagnostics separate from generic Android tooling.
+- Integrate compatible tools only in the canonical repository; preserve useful interfaces and behavior while updating paths and dependencies. Avoid wholesale copies and duplicate tooling. Do not weaken Android security controls.
+- Record an inventory, reuse assessment, exact destination/dependencies, focused validation results and remaining limitations in project documentation. Do not claim a recovered tool works until validated in its intended environment.

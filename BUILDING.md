@@ -1,4 +1,50 @@
-# Graphics fences and scanout
+# PS4 Android build and validation
+
+## Googlebook Ruby source verification
+
+The canonical repository pins the preferred Ruby recovery build
+17068098 / CL3B.260622.301.R2 in
+`device/sony/ps4/ruby-17068098.lock.json`. Keep the recovery archive,
+extracted partitions, and `GBVENDOR.img` outside this Git worktree. Verify
+the local files before using them in a product import:
+
+```sh
+python3 tools/verify_ruby_inputs.py \
+  --archive /path/to/ruby-17068098/recovery.zip \
+  --partitions /path/to/ruby-17068098/partitions \
+  --gbvendor /path/to/GBVENDOR.img
+```
+
+This command streams SHA-256 and size checks only. It does not download,
+extract, modify, package, or upload the proprietary inputs. The legacy
+candidate016 lock is for a different Ruby image set and must not be used
+with build 17068098. Run the focused verifier tests with
+`python3 -m unittest tools.tests.test_verify_ruby_inputs -v`.
+
+## Android CLI and AOSP build boundary
+
+The installed Android CLI is version `1.1.17205650`. Its help exposes APK/JAR/AAB analysis, SDK management, device UI and profiling, and generic Gradle/Bazel/custom builds. This repository has Soong `Android.bp` modules and no project `.androidconfig`, so use the pinned AOSP checkout's `source build/envsetup.sh`, `lunch`, and targeted `m <module>` commands for platform modules. Use the CLI for app artifact inspection and device diagnostics when those workflows are in scope; do not add a second Android app/build workflow to replace its existing features.
+
+## Kernel Kconfig fragments
+
+After merging PS4 and Android kernel config fragments and running the
+selected tree's `olddefconfig`, compare the resolved `.config` with every
+input fragment:
+
+```sh
+python3 tools/kernel/check_fragments.py \
+  /path/to/kernel/.config \
+  /path/to/ps4.config \
+  /path/to/pinned/android-base.config
+```
+
+Exit status 1 means a requested setting was dropped or changed. Exit status
+2 means an input could not be read or no fragments were supplied. This
+read-only check does not build or modify the kernel tree. Its automated tests
+use synthetic configs; a PS4 kernel checkout still needs to be selected and
+validated.
+
+## Graphics fences and scanout
 
 Use Android NDK r30, CMake and Ninja. Set ANDROID_NDK_HOME to the NDK root and SYSTEM_CORE to a clean
 [AOSP system/core](https://android.googlesource.com/platform/system/core/+/545d2487e38192a2ce25040897ced877cf6b4f53/libsync/)
@@ -266,7 +312,9 @@ out/present_fence_test
 The platform checkout uses Soong for native module builds. The installed
 CLI's project description command expects a Gradle wrapper, which this
 platform repository does not use. Build the native targets with the
-Soong commands above. Device deployment and emulator execution remain suspended.
+Soong commands above. Device deployment and physical hardware testing remain
+suspended until the Android startup menu; focused QEMU verification is
+authorized as a secondary check.
 
 ## Mesa graphics
 

@@ -57,7 +57,17 @@ Run only after runtime testing is authorized. Hardware testing is currently susp
 
 Mark each test as host, virtual, or physical PS4. A compile, unit mock, QEMU boot or GPU initialization does not prove HDMI output or a later layer. QEMU is a secondary verification tool. Hardware testing is suspended until the Android startup menu is reached.
 
-## 6. Build and close the loop
+## 6. Integrate the kernel and boot images
+
+1. Confirm the canonical repository, branch, product and exact Android 17 manifest revision. Keep local AOSP edits and prior output provenance visible.
+2. Review the pinned legacy project before implementing boot integration. Compare the Android common 6.18.21 ACK track with the separate 7.3.0 experiment. Record each base revision, patch set, configuration, firmware manifest and toolchain. Preserve dirty worktrees; do not build from an unreviewed or dirty source tree.
+3. Treat Googlebook Ruby Desktop as required compatibility input. Prefer the documented recovery build 17068098 when its archive and partition hashes verify. Review donor packages, GMS/Chrome, desktop services, CPU baseline, native bridge, init, VINTF and SELinux contracts. Keep proprietary images and signing material local; publish only non-secret source and provenance. Do not silently omit Ruby packages or services, and do not combine hashes or assets from different Ruby builds.
+4. Trace the selected kernel artifact into the actual PS4 Android product and boot chain. Check Android 17 boot-image behavior against the local AOSP source; use Cuttlefish only as a reference. Do not copy its kernel path, header version, partition layout or AVB settings without PS4 evidence.
+5. Define the kernel, boot-image and downstream loader artifacts and their hash/configuration checks before generation. Stop if Ruby import is unresolved, the kernel source is not pinned and clean, or the PS4 boot packaging contract is unknown.
+6. After all gates pass, use the native Kbuild and Android build targets to compile the selected kernel and boot artifacts in their owning output directories. Inspect kernel version/config, firmware hashes, embedded boot components, AVB metadata and image partition sizes. Do not deploy during artifact validation.
+7. Keep runtime validation separate. QEMU is an optional secondary check; hardware testing remains suspended until the Android startup menu.
+
+## 7. Build and close the loop
 
 - Use `android info` and `android sdk list` to inspect the installed Android CLI and SDK. This project is Soong-based, so use `lunch ps4_android-cp2a-eng` and focused `m <module>` targets rather than inventing a Gradle build path.
 - Verify SELinux with `m selinux_policy` and VINTF with `m vintf` after changes that affect those systems.

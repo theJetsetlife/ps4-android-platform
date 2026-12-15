@@ -26,7 +26,8 @@ If a new explicit user instruction changes the baseline, follow the latest instr
 - Preserve the Android desktop direction and established Ruby Desktop behavior. Do not substitute Android TV components.
 - Treat `device/sony/ps4/BoardConfig.mk`, product definitions, Composer3, minigbm, DRM/KMS, RadeonSI and RADV as connected layers. A compiled driver does not prove kernel support, HDMI output, SurfaceFlinger composition or hardware operation.
 - Verify whether kernel and boot integration actually exist in the active source tree before making claims. Product configuration alone does not prove that kernel, boot, init-boot, vendor-boot or recovery images are built or used.
-- Hardware validation must follow the staged policy in `requests.md`: narrowly scoped, explicitly authorized hardware diagnostics needed to reach the startup menu may be performed; broad physical desktop/runtime acceptance testing waits until the integrated system reaches that menu. QEMU is secondary and cannot prove PS4 hardware compatibility.
+- Before implementing a capability, inspect the legacy Googlebook repository for prior code, tools, tests and evidence; review provenance, dependencies and Android 17 compatibility before adapting anything. Keep all development and pushes in this canonical repository.
+- Physical PS4 hardware testing is suspended until the integrated system reaches the Android startup menu. QEMU is authorized only as secondary verification and cannot prove PS4 hardware compatibility.
 
 ## Change and validation workflow
 
@@ -40,3 +41,7 @@ If a new explicit user instruction changes the baseline, follow the latest instr
 Use the precise status vocabulary in `requests.md` (specified, implemented, built, host-tested, virtually validated, boot-tested, physically validated and measured). Never present mocked, host or QEMU results as physical PS4 validation.
 
 Do not disable AVB, SELinux, verity, `neverallow` checks or other security controls to make a service start. Do not treat a test at one validation layer as proof of a later layer.
+
+## Kernel and boot image generation gate
+
+Before compiling a PS4 kernel or invoking Android boot-image targets, follow `docs/BOOT-INTEGRATION.md`. Do not generate either artifact until Ruby compatibility input, kernel provenance, Android 17 product handoff, PS4 packaging contract and artifact checks are recorded as passed. Preserve Ruby Desktop as a required platform input.
