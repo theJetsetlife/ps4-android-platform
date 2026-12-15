@@ -61,13 +61,12 @@ For an authorized Vulkan/GLES performance comparison, hold the PS4, image, mode,
 
 ## 6. Integrate the kernel and boot images
 
-1. Confirm the canonical repository, branch, product and exact Android 17 manifest revision. Keep local AOSP edits and prior output provenance visible.
-2. Review the pinned legacy project before implementing boot integration. Compare Android common 6.18.21 ACK with the separate 7.3.0 experiment. Record each base, patch set, configuration, firmware manifest and toolchain. Preserve dirty worktrees; for Kbuild use a clean checkout or a reviewed reproducible source snapshot.
-3. Kbuild is independent of Ruby and Android image packaging. Before compiling, pin the kernel source and PS4 patch provenance, inspect/preserve local changes, define the PS4 config and compiler target, and specify focused config/build checks. Use native Kbuild and the existing config verifier. A successful build does not prove a PS4 boot.
-4. Treat Googlebook Ruby Desktop as a required input for a complete desktop product. Prefer recovery build 17068098 when its archive and partition hashes verify. Review packages, services, ABI, native bridge, init, VINTF and SELinux; keep proprietary images and signing material local. Ruby integration does not gate independent kernel, Mesa or HAL development.
-5. For Android image packaging, trace the selected kernel and ramdisk inputs through the actual PS4 boot chain. Verify the Android 17 image behavior locally; use Cuttlefish only as a reference. Establish loader format, partition map, AVB, signatures, sizes and hashes from PS4 evidence. Isolated packaging experiments are permitted with verified inputs; a complete desktop image still requires Ruby integration.
-6. Build each artifact only after its own inputs and checks are defined. Use Kbuild for the kernel and Android build targets for images, in their owning output directories. Inspect kernel version/config, firmware hashes, image components and AVB metadata. Do not deploy during artifact validation.
-7. QEMU is an optional secondary check. Physical boot/deployment requires separate explicit authorization; once authorized, keep initial diagnostics scoped to the startup-menu milestone.
+Apply [requests.md §7](../../../requests.md#7-kernel-boot-and-cpu-compatibility) and [the integration workflow](../../../docs/BOOT-INTEGRATION.md). Preserve local changes and record the revisions used for each gate.
+
+- **Gate 1.** Qualify ACK 6.18.21 separately from the 7.3.0 experiment. Run Kbuild `olddefconfig` and the recovered fragment checker before compilation. Check kernel and module outputs independently of Ruby and image packaging.
+- **Gate 2.** For isolated verification, record inputs and limitations, unpack and compare payloads, and check repeatability. For product images, verify Ruby inputs and service compatibility, Android 17 product/vendor wiring, kernel handoff and the actual PS4 loader, partition and AVB contract. Define artifact checks for both scopes before generation. Use Cuttlefish only as an AOSP reference. Keep proprietary images and signing material local.
+
+QEMU is an optional secondary check. Physical boot/deployment requires separate explicit authorization; once authorized, keep initial diagnostics scoped to the startup-menu milestone.
 
 ## 7. Build and close the loop
 

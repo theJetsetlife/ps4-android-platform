@@ -47,6 +47,7 @@ Keep `docs/HANDOFF.md` as a concise, evidence-based continuation note: update it
 
 ## Kernel builds and boot packaging
 
-Kernel compilation is independent of Ruby Desktop and Android boot-image packaging. Before Kbuild, pin the kernel revision and PS4 patch provenance, inspect and preserve local changes, use a clean checkout or reviewed reproducible source snapshot, define the PS4 configuration and compiler target, and specify focused validation. Use native Kbuild and the existing config checker.
+Follow the authoritative gates in [requests.md §7](requests.md#7-kernel-boot-and-cpu-compatibility) and the [integration workflow](docs/BOOT-INTEGRATION.md).
 
-Android boot-image packaging has a separate contract covering Android 17 product handoff, ramdisks, PS4 loader and partition expectations, AVB design, and artifact checks. Ruby Desktop remains required for a complete desktop product, but it is not a prerequisite for independent kernel or graphics development. Follow `docs/BOOT-INTEGRATION.md`; never report a kernel build as a PS4 boot.
+- Gate 1 covers independent native Kbuild. Validate the resolved configuration with the existing fragment checker before compiling. Ruby Desktop and the PS4 boot contract do not gate kernel work.
+- Gate 2 allows isolated verification images with documented inputs and checks. Product images require verified Ruby integration, kernel handoff and the PS4 packaging contract. Physical deployment requires separate explicit authorization.

@@ -7,96 +7,83 @@ This separates independent kernel compilation from Android boot-image packaging.
 | Area | Verified state | Integration consequence |
 | --- | --- | --- |
 | Canonical product | ps4_android-cp2a-eng uses Android desktop product inheritance and PS4 graphics modules. BoardConfig.mk sets TARGET_NO_KERNEL and TARGET_NO_BOOTLOADER to true; product configuration disables boot, init_boot, vendor_boot and recovery images. | Component integration is present, but there is no kernel input or boot-image product wiring. |
-| Ruby Desktop | The canonical product does not import vendor/gb01/ruby/ruby.mk. The documented 17068098 recovery archive and extracted partitions already exist on the local build drive. The legacy product treats Ruby as a compatibility input for desktop functionality, GMS and Chrome. | Ruby inputs are available for verification, but Ruby is not active in the canonical product yet. This is an integration task and a stop condition for a full-system image, not permission to remove Ruby. |
+| Ruby Desktop | The canonical product does not import vendor/gb01/ruby/ruby.mk. The documented 17068098 recovery archive and extracted partitions already exist on the local build drive. The legacy product treats Ruby as a compatibility input for desktop functionality, GMS and Chrome. | Ruby inputs are available for verification, but Ruby is not active in the canonical product yet. This is an integration task and a stop condition for product boot-image generation, not permission to remove Ruby. |
 | Older Ruby bundle | The legacy candidate016 image lock is separate from recovery build 17068098; its recorded image hashes must not be applied to the newer files. | Use sources.json and the local 17068098 source-input manifest for the newer recovery. Never mix assets or hashes between releases. |
 | Legacy kernel evidence | The legacy cleanroom HEAD is cf5b843aa2cf809fde5f481b46f80a1c175fde3d. Its latest README selects Android common 6.18.21 and says the 7.3.0 rebase was not adopted. Its source lock pins ACK base 3938c8d97142d5cf31543aa96f864a2cf832dda0 (android17-6.18-2026-06_r52). | 6.18.21 is the leading candidate to review for this product, not yet an integrated kernel. Verify its source, patch/config/firmware inputs and compatibility in a clean checkout before selection. |
 | Kernel config reference | Legacy `googlebook/kernel-config/README.md` says its Android base fix was compared against the `b/android-6.12` config because the pinned 6.18 files were empty placeholders; it adds `CONFIG_INET_DIAG` by hand. AOSP MCP search for Android 17 r1 returned 6.6 x86_64 conditional requirements, and no 6.18 file. | These are useful clues about `netd`/`system_server` needs, not a validated Android 17 / ACK 6.18.21 reference set. Pin and inspect the actual kernel-config source before deciding required symbols or applying the legacy fragment. |
 | Separate 7.3.0 work | Legacy inputs use base f560422e05b78b2bd66b55ff70e3a4de104e0c65, tree 3e3127ff3ff86cb126f70f680e676a05d66a00f0 and a different PS4 patch series. A 2026-12-13 report says it reached Android init, while the legacy README says that rebase was not adopted. | Keep this as historical experiment and diagnostic evidence. It does not supersede the 6.18.21 target or prove startup-menu/display success. Preserve the dirty local 7.3 source tree. |
-| AOSP image mechanics | The AOSP MCP read of `device/google/cuttlefish/shared/BoardConfig.mk` at `android-17.0.0_r1` confirms a default Cuttlefish kernel use of 6.12 (product-overridable), `TARGET_KERNEL_PATH`, `PRODUCT_COPY_FILES += $(TARGET_KERNEL_PATH):kernel`, kernel module paths, boot header v4, init_boot header v4 and DTB input. The local manifest pins Android 17 r1, but local Cuttlefish and Soong trees have uncommitted changes. | This is a virtual-device example, including its virtio modules, DTB and AVB/test-key assumptions. Use it to verify AOSP build variables only; it does not establish the PS4 loader format, kernel, partition map or security policy. |
+| AOSP image mechanics | The AOSP MCP read of `device/google/cuttlefish/shared/BoardConfig.mk` at `android-17.0.0_r1` confirms a default Cuttlefish kernel use of 6.12 (product-overridable), `TARGET_KERNEL_PATH`, `PRODUCT_COPY_FILES += $(TARGET_KERNEL_PATH):kernel`, kernel module paths, boot header v4, init_boot header v4 and DTB input. The local manifest pins Cuttlefish at `283645aacf6cdb56cc31a9362f54d412dbc132a1`, but local Cuttlefish and Soong trees have uncommitted changes. | This is a virtual-device example, including its virtio modules, DTB and AVB/test-key assumptions. Use it to verify AOSP build variables only; it does not establish the PS4 loader format, kernel, partition map or security policy. |
 | AOSP RAG MCP | Initial review failed DNS. A follow-up successfully queried the MCP and confirmed `android-17.0.0_r1`. It surfaced Android 17 kernel-config XML for Linux 6.6 with x86_64 requirements, but no 6.18 entry. | Use the Android 17 result as a cross-check only. It does not replace the kernel/config source pinned with ACK 6.18.21; do not transplant 6.6 settings into the selected kernel. Local Cuttlefish sources remain modified. |
 
-## Ordered integration workflow
+## Applying the two gates
 
-### 1. Lock the source inputs
+[Requests §7](../requests.md#7-kernel-boot-and-cpu-compatibility) defines both acceptance gates. Record the canonical remote, branch, commit and local changes for each workstream. Use BOOT28 read-only at the commit above. Review its README, source locks, boot reports and service inventory before reuse. Keep proprietary inputs, private keys and user data outside Git.
 
-- Confirm the canonical Git remote, branch, clean status, commit and product target.
-- Record the exact Android 17 r1 manifest and the revisions of the product, framework interfaces, Cuttlefish reference and build tools used for the build.
-- Read the legacy repository at a pinned commit. Compare its README, source locks, kernel manifests, patches, build scripts, boot reports, Ruby integration and service inventory before reusing any source.
-- Preserve existing dirty worktrees and artifacts. Build only from a new clean checkout or a reviewed source snapshot whose base, local changes, untracked inputs and hashes are recorded.
-- Keep proprietary Ruby images, private signing keys and user data outside Git. Store only safe import metadata and local hashes in the build record.
+### Gate 1 — Independent kernel artifacts
 
-### 2. Integrate Ruby without losing the desktop
+Ruby Desktop, the Android product graph and the PS4 loader contract can remain unresolved during kernel qualification and compilation.
+
+1. **Identify the source.** Reconcile legacy `googlebook/sources.json`, the kernel manifests, build scripts and [patch inventory](LEGACY-TOOL-INVENTORY.md) with the actual checkout. The ACK lock names `https://android.googlesource.com/kernel/common` and Clang `clang-r584948c` at `4a7d0a5e443c27d8f68fbd46abfab464e1355a69`. Verify the toolchain in use. Record patch order, hashes, upstream dependencies and final tree identity. Check for overlap between consolidated and individual patches. Preserve tracked and untracked work and build from a clean checkout or reviewed reproducible snapshot. Keep the 7.3.0 tree, patches, configs and evidence separate.
+2. **Resolve configuration.** Pin the PS4 x86-64 base config, Android requirements, fragment order, compiler target and firmware sources and hashes. Identify built-in versus modular boot-critical drivers, firmware lookup paths and eventual initramfs/module placement needs. Use the selected tree's merge procedure and run `make -C "$KERNEL_SRC" O="$KERNEL_OUT" ARCH=x86_64 olddefconfig` with the selected toolchain. Pass `$KERNEL_OUT/.config` and every fragment to the [existing checker](../BUILDING.md#kernel-kconfig-fragments). Investigate any dropped or changed setting in Kconfig and repeat resolution before compiling. Never edit generated output to pass the check.
+3. **Compile and inspect.** Define the expected kernel and module targets and paths first. Use native Kbuild with the same source, output directory, architecture and toolchain. Record commands, logs, exit codes, source/config hashes and artifact hashes. Inspect release, architecture, required drivers, modules and firmware dependencies. Report the validation level and remaining gaps. A checked kernel artifact alone establishes neither Android image compatibility nor a PS4 boot.
+
+### Gate 2 — Android product and boot images
+
+#### Isolated verification images
+
+Under §7, test image construction independently of product readiness. Record the exact tool revision, input provenance and hashes, chosen layout, expected fields, omitted inputs and unresolved assumptions. Use a separate verification-only output directory. Unpack and compare each payload, check header and size, repeat the build and compare hashes. Record any absent AVB metadata explicitly. Do not change product security settings or deploy these images.
+
+#### Product prerequisites
+
+Keep product image targets disabled until the following requirements are met.
+
+#### Product and Ruby inputs
+
+Record the Android 17 manifest, product, vendor, framework interface, Cuttlefish and build tool revisions and local changes. Review the evaluated `ps4_android-cp2a-eng` product and vendor graph.
 
 - Follow the legacy clean-room instructions in docs/BOOT28/CLEANROOM-BUILD.md. The documented recovery is the official Googlebook Ruby image for build 17068098; check the archive against the pinned ZIP SHA-256 in googlebook/sources.json.
 - Verify the extracted 17068098 partitions against the matching local source-input manifest and image checksums. The candidate016 lock refers to an older set and is not a substitute for the newer build's manifest.
 - Review the legacy product import and each package/property it contributes. A conditional import that silently does nothing is not proof that Ruby is present; verify the evaluated product graph and generated package/property lists.
 - Inventory Ruby desktop, GMS/Chrome, input, audio, native bridge, APEX and vendor service dependencies. Compare ABI, linker namespace, Jaguar CPU baseline, init services, VINTF declarations and SELinux policy against Android 17 and PS4 hardware.
 - Keep Ruby service contracts and desktop behavior. Adapt only dependencies shown to be ChromeOS-specific or incompatible with PS4, and record evidence for each adaptation. Do not silently disable a service, fabricate hardware state or replace Ruby with a generic desktop.
-- Confirm the resulting product includes the expected Ruby inputs before calling an assembled image a full system candidate.
-- Ruby compatibility is a complete-product requirement. It does not gate independent Kbuild, Mesa, HAL or focused AOSP module work.
 
-### 3. Select and qualify one kernel line
+#### Handoff and packaging contract
 
-- Compare the legacy 6.18.21 ACK line with the separate 7.3.0 experiment. Use the latest legacy source lock and handoff as evidence, then inspect the actual commits and changes.
-- For the chosen line, pin the ACK base, complete PS4 patch series, final source tree, config and fragments, kernel toolchain, firmware source and hashes, and expected kernel/module outputs.
-- Verify the PS4 kernel configuration against the selected source and Android 17 requirements. Confirm built-in versus modular boot-critical drivers, firmware lookup paths, initramfs needs and module partition requirements.
-- Inspect and preserve dirty tracked/untracked work. Use a clean checkout or a reviewed reproducible snapshot that records every carried change; do not build from an unreviewed dirty source tree. Do not merge the 7.3 changes into the 6.18 line by assumption.
-- A qualifying Kbuild needs only the pinned source/patch provenance, reviewed source state, PS4 config/compiler target and focused validation defined in the kernel gate below. Ruby, Android product inheritance, the PS4 loader and boot-image packaging are not prerequisites.
-- A successful kernel build proves compilation for the selected source/config/toolchain only; it does not prove PS4 boot or hardware compatibility.
-
-### 4. Establish the PS4 packaging contract
-
+- Match the selected kernel path and hash, modules and ramdisks to the evaluated product inputs. Trace dependencies through the actual Android build targets.
 - Confirm the actual PS4 loader's required artifact format and the relationship between that artifact and Android boot, init_boot, vendor_boot, recovery and vbmeta images.
 - Confirm the partition map, image sizes, boot header version, kernel command line, bootconfig, ramdisk contents, fstab, init selection, AVB policy and signature requirements from the current product evidence.
-- Verify Android 17 product variables and build targets in the exact local AOSP r1 source. Cuttlefish's kernel copy path and header version are comparison points only.
+- Verify Android 17 product variables and build targets in the pinned local AOSP source. Cuttlefish's kernel copy path and header version are comparison points only.
 - Wire the selected kernel into the product only after the artifact path is understood. Keep the PS4-specific loader outside AOSP image generation when that is what the verified boot chain requires.
-- Never carry forward the legacy permissive SELinux boot argument or an unverified fstab/partition assumption. Preserve enforcing policy and AVB unless a specific, evidenced hardware requirement says otherwise.
+- Preserve AVB, dm-verity and SELinux enforcing. Reject legacy permissive boot arguments and unverified partition or fstab assumptions.
 
-### 5. Define artifact checks before generation
+#### Artifact verification
 
-For Kbuild, record these expected results:
+Before generation, specify expected components, headers, sizes, partition limits, AVB descriptors, signatures and loader checks for each image. Pin tool versions, commands and input hashes. Define how to compare a repeat build and account for any nondeterministic fields.
 
-- Kernel version, architecture, selected config and config hash.
-- PS4 drivers/config features, firmware file list and hashes.
-- Kernel and module output paths, expected artifacts and provenance record.
-
-For Android image packaging, separately record:
-
-- The product graph includes the intended kernel/ramdisk/module inputs. A complete desktop product also includes the verified Ruby compatibility inputs.
-- Each image's expected components, header, size and AVB metadata; inspect with the boot-image and AVB tools from the pinned source tree.
-- The downstream PS4 loader input and structural validation. A successful `m bootimage` does not prove the PS4 loader accepts that artifact.
-
-## Independent kernel build gate
-
-Kbuild may start when these kernel-specific inputs are verified:
-
-1. Kernel revision, source provenance and the complete applicable PS4 patch series are pinned.
-2. Existing work is inspected and preserved; the build uses a clean checkout or reviewed reproducible source snapshot.
-3. The PS4 config, compiler target and required firmware inputs are defined.
-4. Focused config validation, Kbuild command, output path and artifact checks are recorded.
-
-Use native Kbuild after these gates pass. The existing `tools/kernel/check_fragments.py` verifies requested config settings against the resolved `.config`; it does not replace a build. Let Kbuild own its output directory and do not edit generated files. Record command, exit code, log, source/config hashes and resulting artifact hashes.
-
-## Android image packaging gate
-
-Boot-image experiments have a separate gate: verify Android 17 product wiring and exact kernel/ramdisk/module inputs; establish the PS4 loader, partition, boot arguments, AVB and signature contract; define image inspection and output checks; and keep proprietary/signing inputs out of Git. Ruby is required before calling a complete desktop image a product candidate, but isolated packaging experiments may proceed with their exact inputs verified. Use native Android build targets only after checking the target names/dependencies in the selected AOSP revision. Let Soong/Kati/Ninja own outputs; do not edit generated `out/` files.
+After the product prerequisites pass, use the verified native Android targets. Let Soong/Kati/Ninja own outputs. Record exit status, logs and hashes, unpack each image with the pinned tools, inspect AVB metadata and compare the contents and repeat-build results with the contract. A successful `m bootimage` alone cannot establish loader acceptance.
 
 Static artifact inspection comes before runtime checks. QEMU is optional, secondary verification and cannot establish PS4 hardware support. Physical boot/deployment requires separate explicit authorization; this document does not grant it. Once authorized, narrowly scope initial diagnostics to whether the system reaches the Android startup menu. Full desktop testing follows as a separate stage. A kernel build, Android boot image, kernel init log, SurfaceFlinger startup and visible physical desktop are separate milestones.
 
 ## Current gate status
 
 - Source identity: canonical product confirmed; exact AOSP source staging for the latest canonical commit remains to be refreshed and recorded.
-- Ruby recovery source: verified; the 17068098 archive matches its pinned SHA-256, all 11 partition files match the local source-input manifest and checksum file, and GBVENDOR matches its recorded hash. The images remain local and were not copied to Git.
+- Ruby recovery source: verified; the 17068098 archive matches its pinned SHA-256, all 11 partition files match the local source-input manifest and checksum file, and GBVENDOR matches its recorded hash. The verification record does not require retention of local image copies.
 - Ruby product import: blocked; no Ruby import is present in the canonical product or staged Android source reviewed.
 - Kernel selection: review pending; legacy evidence favors ACK 6.18.21, while 7.3.0 is a distinct unadopted experiment. Existing legacy kernel builds remain historical evidence until their complete source/config/toolchain inputs are qualified for reproducibility.
 - PS4 boot packaging: blocked; the active product has no boot-image wiring or verified loader-to-image contract.
-- Canonical Kbuild: qualification/build status must be recorded independently of Ruby and boot packaging.
-- Android boot-image generation: not started in the canonical product; product wiring and the PS4 packaging contract remain open.
+- Gate 1 remains unmet pending source and patch qualification, toolchain and firmware review, resolved configuration and kernel artifact validation.
+- Product generation under Gate 2 awaits verified Ruby and vendor integration, kernel handoff, the loader and partition contract, AVB metadata and reproducibility checks. The isolated check below does not qualify a product image.
 
-Resolve kernel-specific gates before Kbuild and image-packaging gates before Android boot-image targets. Do not make either depend on the other's unrelated prerequisites.
+## Verification-only evidence (2026-12-15)
+
+**Kernel input review.** The local G02 `build-source-clean` HEAD `297a045204af977da9ed0ac4a1241542fa3be9bc` has the pinned ACK parent above but 25 modified and 13 untracked entries. Preserve them. The Android manifest pins `kernel/configs` at `553fd8d034110b4a63834e676533f5cc4c5e0089`, where `c/android-6.18/android-base.config` is empty. The recovered fragment checker returned 1 for BOOT28 `googlebook/ack-build28.config` against `ps4-ack{,-hardware,-peripherals,-android}.cfg`. It enables `CONFIG_PS4_CCP` while the Android fragment requests it unset. The parity script treats `hardware-ccp` and `android` as alternatives. Reconcile the intended profile before compiling. Build 28 also records Clang r563880c, distinct from the source lock above.
+
+**Host-tested format only.** The historical G02 K27 Rust Binder `bzImage` (6.18.21-ps4-boot-test+, SHA-256 `1a1eda9401a871141b9ab98be3dae575e6792571cfdf8417996abfb88685b4f3`) matched the prior K27 build output. Its extracted config matched that build's `.config` (SHA-256 `6380ee47e65c16e2c79a36b2e494f0fe382bad842c35a19d2bf318e3e97de4b1`). This does not identify every historical source change.
+
+Using `system/tools/mkbootimg` at `4a27dd13adf9846e12d585d6fe99a375ebb58396`, two runs of `python3 mkbootimg.py --header_version 4 --kernel "$K27" --output "$IMAGE"` produced identical 17,600,512-byte files (SHA-256 `01ee605041fa1698762612d738275b77f4cb48e67e47fbff7e59866ac747d733`). `unpack_bootimg.py --boot_img "$IMAGE" --out "$CHECK_DIR"` and `cmp` recovered the exact kernel. Header size 1584, page alignment 4096, zero ramdisk and signature sizes, empty command line and no AVB footer were checked. This deliberately isolated kernel container has no init, vendor or Ruby payload. Header v4 is a test assumption. Do not deploy it. Generated copies were discarded after verification. To reproduce, set `K27` to the hash-matched historical `G02-kernel-work-20261210/k27-artifacts/rust-binder/bzImage` and use fresh temporary output paths for each run.
 
 ## Verified Ruby source inputs
 
-The official 17068098 recovery archive at the URL in the legacy source lock has SHA-256 080aebdb4a0e823b9d3735c7334046cc49cc292fcb73609c34ab4cf377d250f3. The local archive matched this value. All 11 extracted partition images matched both the local BOOT28 source-input manifest and its SHA256SUMS file. The separately extracted GBVENDOR image matched SHA-256 e401b0a860cef47ee8b95ed1b969798ece2f46452afcd17e9ff559c0ffe0abc3. These files stay outside Git.
+The official 17068098 recovery archive at the URL in the legacy source lock has SHA-256 080aebdb4a0e823b9d3735c7334046cc49cc292fcb73609c34ab4cf377d250f3. The local archive matched this value. All 11 extracted partition images matched both the local BOOT28 source-input manifest and its SHA256SUMS file. The separately extracted GBVENDOR image matched SHA-256 e401b0a860cef47ee8b95ed1b969798ece2f46452afcd17e9ff559c0ffe0abc3. Keep these files outside Git and reverify any reacquired copies.
 
 Use this newer build as the preferred Ruby input. The legacy candidate016 image lock is from a different image set and must not be used to verify or assemble the 17068098 partitions.

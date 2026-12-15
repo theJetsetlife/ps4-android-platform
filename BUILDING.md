@@ -27,6 +27,10 @@ The installed Android CLI is version `1.1.17205650`. Its help exposes APK/JAR/AA
 
 ## Kernel Kconfig fragments
 
+Apply [Gate 1 in requests.md §7](requests.md#7-kernel-boot-and-cpu-compatibility)
+independently of Ruby verification and Android packaging. Follow the
+[kernel workflow](docs/BOOT-INTEGRATION.md) for source and artifact checks.
+
 After merging PS4 and Android kernel config fragments and running the
 selected tree's `olddefconfig`, compare the resolved `.config` with every
 input fragment:
@@ -258,8 +262,12 @@ builds. The product packages the two shared graphics libraries. The
 Composer3 adapter is a static library for the future service executable.
 
 The board uses upstream x86_64 as its native baseline. PS4 graphics modules
-use btver2. Boot image generation stays disabled until the device's boot
-integration is defined. AOSP product resolution and the three Soong module builds passed on Android
+use btver2. Isolated verification images are permitted under [the boot workflow](docs/BOOT-INTEGRATION.md).
+Keep product image targets disabled until the product requirements of Gate 2 in
+`requests.md` §7 are met, including verified Ruby integration, kernel handoff
+and the PS4 loader, partition and AVB contract.
+
+AOSP product resolution and the three Soong module builds passed on Android
 17 cp2a. The two shared libraries were installed into the vendor output.
 Service registration and runtime display validation are separate.
 

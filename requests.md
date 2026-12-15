@@ -82,6 +82,8 @@ Additional rules:
 - Use the installed Android CLI for environment, SDK, dependency, build and diagnostic tasks where it genuinely supports them. Inspect its available commands first; complement it with native Soong/`m`, Kbuild, Meson and other owning tools rather than recreating their functions.
 - Prefer targeted builds such as `m <module>` over full-tree builds. Never edit generated `out/` files to force a result.
 - Preserve user changes and uncommitted work. Do not reset, clean, overwrite, rebase destructively or force-push without explicit authorization.
+- Check free space on source, output and temporary filesystems before and after each build, without periodic polling. Compare available capacity with expected build growth and leave headroom for the host. If space is low, remove only verified disposable files created by the current task, avoid duplicate artifacts, and use a suitable roomier output location or focused targets where feasible. Recheck after corrective action. If capacity remains insufficient, stop before the next build and report the shortfall and options. Protect source code, user files, unrelated builds and verification records.
+- Until a working image is demonstrated, retain documentation instead of image files. Record retrievable source references, revisions, hashes, sizes, exact commands, logs, checks and limitations in the canonical repository. After verification remove generated images and disposable source-image copies from the task workspace. Reacquire and verify inputs when needed. Keep images and proprietary data out of Git.
 - Avoid unnecessary full-tree scans, repeated binary processing and redundant builds. Inspect disk and memory I/O before declaring a build stalled.
 - Keep documentation synchronized with actual code and test evidence. A plan, README, issue or request document is not implementation evidence.
 
@@ -89,10 +91,30 @@ Additional rules:
 
 - Treat kernel and boot integration as core platform work, not optional polish. Establish the actual kernel repository, revision, configuration, patches, build outputs, boot-image wiring, initramfs, partition layout, boot arguments and Android init path from evidence.
 - Do not claim kernel, bootloader, init-boot, vendor-boot or recovery support merely because product files mention them. Verify the image is actually built, packaged and consumed by the boot path.
-- Preserve Googlebook Ruby Desktop and its required platform inputs. Prefer the newer documented Ruby recovery build 17068098 over 16452207; inspect local assets before downloading and verify every image against that exact release manifest. Never mix candidate016 bundle hashes or assets with the 17068098 recovery image.
-- Kernel compilation is an independent engineering milestone. It requires a pinned source revision, established PS4 patch provenance, inspected and preserved local changes, a clean checkout or reviewed reproducible source snapshot, defined PS4 configuration/compiler target, and focused validation. Use native Kbuild and `tools/kernel/check_fragments.py`. Ruby Desktop integration, Android product packaging, and the PS4 boot-image contract are not kernel-build prerequisites.
-- Keep the Android Common Kernel 6.18.21 candidate as the primary line to inspect and qualify. Preserve Linux 7.3 as a separate experiment; do not combine its unrelated patch series with ACK. A successful kernel build is not evidence of a successful PS4 boot.
-- Treat boot-image construction as a separate workstream. Permit isolated packaging experiments when their exact inputs and checks are verified. A complete desktop product must include the required Ruby compatibility and desktop behavior. Follow `docs/BOOT-INTEGRATION.md` for packaging evidence; do not apply its packaging requirements to an independent Kbuild.
+- Preserve Googlebook Ruby Desktop and its required platform input specifications. Verify and supply the actual inputs for integration. Prefer the newer documented Ruby recovery build 17068098 over 16452207; inspect local assets before downloading and verify every image against that exact release manifest. Never mix candidate016 bundle hashes or assets with the 17068098 recovery image.
+
+### Gate 1 — Kernel source qualification and compilation
+
+Kernel development and native Kbuild are independent of Ruby Desktop, Android product integration and the PS4 boot-image contract. Keep Android Common Kernel (ACK) 6.18.21 as the primary candidate. Preserve Linux 7.3.0 as a separate experiment. Keep patches, configs and provenance separate unless a specific transfer is technically justified, reviewed and documented.
+
+1. Pin the kernel repository, revision and provenance. Review the complete ordered PS4 patch series and its upstream dependencies. Inspect and preserve tracked and untracked changes. Use a clean checkout or a reviewed reproducible snapshot.
+2. Define the PS4 configuration, architecture, compiler/toolchain, firmware inputs and expected outputs. Merge the pinned fragments, run native Kbuild `olddefconfig` and verify the resolved `.config` against every fragment with `tools/kernel/check_fragments.py`. Resolve discrepancies before compiling.
+3. Build with native Kbuild. Record commands, tool versions, logs, exit status, source/config hashes and output paths. Check kernel release, architecture, required drivers, modules and artifact hashes. Report limitations and validation level. A successful build establishes compilation only. Android image compatibility and physical boot require separate evidence.
+
+### Gate 2 — Android product and boot-image integration
+
+**Verification only.** Isolated image generation is authorized before full product integration. Define the check, pin the tools, identify and hash the exact inputs, and record missing components and assumptions. Keep outputs separate from product and deployment artifacts. Label them verification-only, unpack and compare the contents, and check repeatability. Preserve security controls. This permission does not authorize deployment or establish product or loader compatibility.
+
+**Product images.** Before generating a PS4 product boot image, satisfy all of the following requirements.
+
+1. Verify Ruby compatibility inputs and source provenance. Confirm the evaluated Android 17 product and vendor integration preserves Ruby Desktop, its services and required platform behavior.
+2. Confirm the exact kernel artifact handoff to the product, including hashes, modules and ramdisks. Establish the actual PS4 boot chain, downstream loader inputs, image format, partitions, boot arguments, AVB metadata and signing requirements.
+3. Define integrity and reproducibility checks for each artifact. Follow [the integration workflow](docs/BOOT-INTEGRATION.md) and verify generated outputs against the recorded inputs and contract.
+
+Keep product image targets disabled until the product requirements above are met. Deployment also requires separate explicit authorization under §8.
+
+### CPU compatibility
+
 - Preserve functioning hardware-specific code and CPU translation layers unless correctness or reproducible measurements justify a change.
 - Do not add an emulator or translation layer where native x86-64 execution or an existing static translation path already solves the problem.
 - Do not infer ARM64 app execution from APK installation, package parsing or activity resolution. Verify native bridge loading, instruction coverage, JNI, runtime behavior, correctness and performance independently.
@@ -101,7 +123,7 @@ Additional rules:
 ## 8. Validation and hardware authorization stages
 
 - **Stage A — Independent component development:** source integration, static analysis, Kbuild, focused AOSP module builds, Mesa builds, host tests and artifact inspection are authorized. No physical deployment is required.
-- **Stage B — Integrated OS construction:** develop the Android product, kernel handoff, ramdisks, device configuration, init, VINTF, SELinux and image packaging. Isolated build/packaging experiments are allowed when their inputs are verified. A complete desktop product must satisfy the Ruby compatibility requirements above.
+- **Stage B — Integrated OS construction:** develop the Android product, kernel handoff, ramdisks, device configuration, init, VINTF, SELinux and image packaging. Follow the verification-only or product requirements in §7 Gate 2 according to the intended artifact. Product review and component work can proceed independently.
 - **Stage C — Controlled hardware bring-up:** physical boot and deployment require separate explicit authorization. This standing directive does not authorize flashing, repartitioning, erasing storage or running a physical PS4 test. After separate authorization, keep initial boot diagnostics narrowly scoped to the startup-menu milestone.
 - **Stage D — Full desktop validation:** after reaching the startup menu, desktop, graphics, input, services, applications, stability and performance testing each require the applicable authorization.
 - Use host tests and QEMU selectively for behavior they can represent. QEMU is secondary and cannot prove PS4 HDMI, GPU synchronization, memory behavior, peripherals or performance. Do not present QEMU or mocks as physical PS4 validation.
