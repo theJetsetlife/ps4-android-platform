@@ -142,6 +142,29 @@ int ComposerDisplay::stageClientTargetCommand(
     return status;
 }
 
+int ComposerDisplay::appendClientTargetProperty(
+        int64_t displayId,
+        std::vector<aidl::android::hardware::graphics::composer3::CommandResultPayload> &results) const {
+    using namespace aidl::android::hardware::graphics::composer3;
+    using aidl::android::hardware::graphics::common::Dataspace;
+    using aidl::android::hardware::graphics::common::PixelFormat;
+    if (fd_.get() < 0)
+        return -ENODEV;
+    if (cache.event_error)
+        return cache.event_error;
+    if (cache.connection_error)
+        return cache.connection_error;
+    ClientTargetPropertyWithBrightness property;
+    property.display = displayId;
+    property.clientTargetProperty.pixelFormat = PixelFormat::RGBA_8888;
+    property.clientTargetProperty.dataspace = Dataspace::SRGB;
+    property.brightness = 1.0f;
+    property.dimmingStage = DimmingStage::LINEAR;
+    results.push_back(CommandResultPayload::make<CommandResultPayload::Tag::clientTargetProperty>(
+            std::move(property)));
+    return 0;
+}
+
 int ComposerDisplay::present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError) {
     return presentTarget(prepared, cache, output, mode, false, cookie, cleanupError);
 }

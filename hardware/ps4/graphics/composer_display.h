@@ -37,6 +37,9 @@ public:
         const aidl::android::hardware::graphics::composer3::DisplayCommand &command,
         PreparedTarget &prepared,
         std::vector<aidl::android::hardware::graphics::composer3::CommandResultPayload> &results);
+    // Append the client-target property after successful SDR validation.
+    int appendClientTargetProperty(int64_t displayId,
+        std::vector<aidl::android::hardware::graphics::composer3::CommandResultPayload> &results) const;
     int present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError);
     int dispatch(int &cleanupError);
     // Service the subscription on the display thread after dispatch or enable.

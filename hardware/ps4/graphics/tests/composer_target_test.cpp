@@ -230,6 +230,12 @@ int main() {
     check(results.size() == 1);
     const auto &error = results[0].get<CommandResultPayload::Tag::error>();
     check(error.commandIndex == 3 && error.errorCode == IComposerClient::EX_BAD_DISPLAY);
+    check(!display.appendClientTargetProperty(4, results) && results.size() == 2);
+    const auto &property = results.back().get<CommandResultPayload::Tag::clientTargetProperty>();
+    check(property.display == 4 && property.brightness == 1.0f &&
+          property.dimmingStage == DimmingStage::LINEAR &&
+          property.clientTargetProperty.dataspace == aidl::android::hardware::graphics::common::Dataspace::SRGB &&
+          property.clientTargetProperty.pixelFormat == aidl::android::hardware::graphics::common::PixelFormat::RGBA_8888);
     auto &target = command.clientTarget.emplace();
     target.buffer = std::move(b);
     target.dataspace = aidl::android::hardware::graphics::common::Dataspace::DISPLAY_P3;
@@ -239,7 +245,7 @@ int main() {
     target.hdrSdrRatio = 2.0f;
     check(display.prepare(target, out) == -EOPNOTSUPP && calls == before);
     target.hdrSdrRatio = 1.0f;
-    check(display.stageClientTargetCommand(4, 4, command, out, results) == 1 && results.size() == 1);
+    check(display.stageClientTargetCommand(4, 4, command, out, results) == 1 && results.size() == 2);
     const uint64_t generation = out.sequence;
     check(!display.close() && freed == 3);
     check(fcntl(opened, F_GETFD) < 0 && errno == EBADF);
