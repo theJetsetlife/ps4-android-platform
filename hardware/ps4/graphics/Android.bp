@@ -54,6 +54,7 @@ cc_library_static {
     srcs: [
         "composer_target.cpp",
         "composer_vsync.cpp",
+        "mapper_allocator.cpp",
         "mapper_library.cpp",
     ],
     header_libs: [
