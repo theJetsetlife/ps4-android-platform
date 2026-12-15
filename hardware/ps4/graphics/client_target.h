@@ -18,6 +18,7 @@ struct ps4_client_target {
     uint32_t framebuffer;
     int cleanup_error;
     uint32_t width, height;
+    uint64_t command_sequence;
 };
 
 /* raw is borrowed during import. On any error, release a populated slot
@@ -41,6 +42,7 @@ struct ps4_target_cache {
     struct ps4_client_target displaced[2];
     struct ps4_client_target scratch;
     int connection_error;
+    uint64_t command_sequence;
 };
 
 /* Null raw reuses the cached handle. Consume the framebuffer before the next

@@ -149,6 +149,9 @@ int main() {
     b.slot = 0;
     check(ps4::prepareTarget(cache, b, out) == 0 && calls == 1);
     ps4::PreparedTarget stale = std::move(out);
+    check(!ps4::prepareTarget(cache, b, out) && out.framebuffer == stale.framebuffer);
+    check(ps4::presentTarget(stale, cache, hdmi, mode, false, 2, cleanup) == -ESTALE);
+    stale = std::move(out);
     check(submit(2) == -EINVAL && !flips);
     b.handle.emplace();
     plane = dup(kms[0]);

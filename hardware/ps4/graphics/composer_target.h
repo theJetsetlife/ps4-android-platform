@@ -12,6 +12,7 @@ struct PreparedTarget {
             owner = std::exchange(other.owner, nullptr);
             slot = std::exchange(other.slot, -1);
             framebuffer = std::exchange(other.framebuffer, 0);
+            sequence = std::exchange(other.sequence, 0);
             acquire = std::move(other.acquire);
         }
         return *this;
@@ -20,10 +21,11 @@ struct PreparedTarget {
     const ps4_target_cache *owner = nullptr;
     int32_t slot = -1;
     uint32_t framebuffer = 0;
+    uint64_t sequence = 0;
     ndk::ScopedFileDescriptor acquire;
 };
 
-// Consume before replacing this slot. Only the acquire fence is owned here.
+// A successful command supersedes earlier preparations for the same slot.
 int prepareTarget(ps4_target_cache &cache,
                   const aidl::android::hardware::graphics::composer3::Buffer &command,
                   PreparedTarget &out);

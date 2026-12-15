@@ -53,7 +53,7 @@ int ps4_import_client_target(ps4_client_target *slot, const AIMapper *mapper,
     ps4_import_result result = {};
     status = ps4_import_minigbm(fd, imported, &result);
     *slot = {mapper, imported, display, fd, result.framebuffer, result.cleanup_error,
-             result.width, result.height};
+             result.width, result.height, 0};
     if (status) {
         int cleanup = ps4_release_client_target(slot);
         slot->cleanup_error = result.cleanup_error ? result.cleanup_error : cleanup;

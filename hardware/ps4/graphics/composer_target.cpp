@@ -13,6 +13,8 @@ int prepareTarget(ps4_target_cache &cache,
                   PreparedTarget &out) {
     if (command.slot < 0 || command.slot >= cache.count)
         return -EINVAL;
+    if (cache.command_sequence == UINT64_MAX)
+        return -EOVERFLOW;
     PreparedTarget next;
     next.owner = &cache;
     next.slot = command.slot;
@@ -40,8 +42,11 @@ int prepareTarget(ps4_target_cache &cache,
             return -ENOMEM;
     }
     int status = ps4_resolve_target(&cache, command.slot, raw.get(), &next.framebuffer);
-    if (!status)
+    if (!status) {
+        next.sequence = ++cache.command_sequence;
+        cache.slots[command.slot].command_sequence = next.sequence;
         out = std::move(next);
+    }
     return status;
 }
 
@@ -54,7 +59,8 @@ int presentTarget(PreparedTarget &target, ps4_target_cache &cache, ps4_hdmi &out
         return -EINVAL;
     if (cache.connection_error)
         return cache.connection_error;
-    if (cache.slots[target.slot].framebuffer != target.framebuffer)
+    if (cache.slots[target.slot].framebuffer != target.framebuffer ||
+        cache.slots[target.slot].command_sequence != target.sequence)
         return -ESTALE;
     const auto &slot = cache.slots[target.slot];
     if (slot.width != mode.hdisplay || slot.height != mode.vdisplay)
