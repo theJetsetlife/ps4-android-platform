@@ -2,6 +2,12 @@
 
 This repository is the PS4-specific layer for an Android 17 (API 37) x86-64 desktop product. Treat the full AOSP tree as a separate checkout. Use `ANDROID_BUILD_TOP` and named source/output variables instead of assuming the current directory is AOSP.
 
+## Mandatory project baseline
+
+Before planning, researching, modifying, building, testing or committing, read `requests.md` in full. It is the authoritative user-maintained statement of product direction, standing requirements, repository rules and validation policy. Also read the relevant specialist skill and current architecture/build documentation. Do not rely on memory from another chat or agent.
+
+If a new explicit user instruction changes the baseline, follow the latest instruction and update `requests.md` when appropriate. If requirements conflict and the user's intent is unclear, stop and ask rather than silently weakening or reinterpreting them. A read-only audit must remain read-only.
+
 ## Source discovery
 
 - Never run `grep`, `rg` or `find` from the AOSP root. Scope AOSP searches to the relevant `device/<vendor>/<board>`, `hardware/interfaces`, `system/sepolicy`, `build/soong` or `device/google/cuttlefish` subtree. For GPU work, limit Mesa and libdrm searches to the exact `external/mesa3d` or `external/libdrm` subtree and target symbols.
@@ -19,15 +25,18 @@ This repository is the PS4-specific layer for an Android 17 (API 37) x86-64 desk
 
 - Preserve the Android desktop direction and established Ruby Desktop behavior. Do not substitute Android TV components.
 - Treat `device/sony/ps4/BoardConfig.mk`, product definitions, Composer3, minigbm, DRM/KMS, RadeonSI and RADV as connected layers. A compiled driver does not prove kernel support, HDMI output, SurfaceFlinger composition or hardware operation.
-- The current repository has no PS4 kernel tree or kernel/boot integration. Do not claim the product boots, that Liverpool is correctly identified by amdgpu, or that peripherals and ARM64 apps work without source and test evidence.
-- Hardware testing is suspended until the Android startup menu is reached. QEMU is authorized for focused verification only and is not the priority or evidence of PS4 hardware compatibility.
+- Verify whether kernel and boot integration actually exist in the active source tree before making claims. Product configuration alone does not prove that kernel, boot, init-boot, vendor-boot or recovery images are built or used.
+- Hardware validation must follow the staged policy in `requests.md`: narrowly scoped, explicitly authorized hardware diagnostics needed to reach the startup menu may be performed; broad physical desktop/runtime acceptance testing waits until the integrated system reaches that menu. QEMU is secondary and cannot prove PS4 hardware compatibility.
 
 ## Change and validation workflow
 
-1. Identify the source owner and the affected cross-layer interfaces.
-2. State a measurable acceptance check before changing code.
-3. Make the smallest change that preserves known working behavior.
-4. Run the focused build or test. Inspect its exit status and relevant logs.
-5. Report status precisely as implemented, built, boot-tested, virtually validated or physically validated. State unresolved failures and blockers.
+1. Verify the canonical repository, branch and working-tree state before changing Git state. Preserve uncommitted user work.
+2. Identify the source owner, exact upstream/API revision and affected cross-layer interfaces.
+3. State a measurable acceptance check before changing code.
+4. Make the smallest change that preserves known working behavior.
+5. Run the focused build or test. Inspect exit status, artifacts and relevant logs.
+6. Review the final diff and report evidence, limitations and next blockers.
 
-Do not disable AVB, SELinux, neverallow checks or other security controls to make a service start. Do not treat a test at one validation layer as proof of later layers.
+Use the precise status vocabulary in `requests.md` (specified, implemented, built, host-tested, virtually validated, boot-tested, physically validated and measured). Never present mocked, host or QEMU results as physical PS4 validation.
+
+Do not disable AVB, SELinux, verity, `neverallow` checks or other security controls to make a service start. Do not treat a test at one validation layer as proof of a later layer.
