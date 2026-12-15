@@ -25,6 +25,7 @@ int ComposerDisplay::open(const char *node, uint32_t width, uint32_t height,
     if (status)
         return status;
 
+    powered_ = true;
     fd_ = std::move(candidate);
     output = discovered;
     mode = timing;
@@ -35,6 +36,39 @@ int ComposerDisplay::open(const char *node, uint32_t width, uint32_t height,
     slotCapacity_ = count;
     cache.slots = slots;
     cache.connection_error = 0;
+    return 0;
+}
+
+int ComposerDisplay::setPowerMode(
+        aidl::android::hardware::graphics::composer3::PowerMode power) {
+    using aidl::android::hardware::graphics::composer3::PowerMode;
+    if (fd_.get() < 0)
+        return -ENODEV;
+    if (cache.event_error)
+        return cache.event_error;
+    if (power == PowerMode::ON) {
+        powered_ = true;
+        return 0;
+    }
+    if (power != PowerMode::OFF)
+        return -EOPNOTSUPP;
+    if (!powered_)
+        return 0;
+
+    const uint32_t connector = output.connector;
+    const uint32_t crtc = output.display.crtc;
+    const uint64_t cookie = output.display.last_cookie;
+    const int synchronous = output.synchronous;
+    uint32_t retired = 0;
+    int status = ps4_disable_hdmi(&output, fd_.get(), &retired);
+    if (status)
+        return status;
+    output.connector = connector;
+    output.display.crtc = crtc;
+    output.display.last_cookie = cookie;
+    output.synchronous = synchronous;
+    powered_ = false;
+    invalidateValidation();
     return 0;
 }
 
@@ -220,6 +254,8 @@ int ComposerDisplay::present(PreparedTarget &prepared, uint64_t cookie, int &cle
         return -ENODEV;
     if (cache.event_error)
         return cache.event_error;
+    if (!powered_)
+        return -EAGAIN;
     if (validation_ != Validation::Accepted)
         return -EPIPE;
     return presentTarget(prepared, cache, output, mode, false, cookie, cleanupError);
@@ -245,7 +281,7 @@ int ComposerDisplay::serviceVsync(bool enabled, int64_t &timestampNs) {
     timestampNs = 0;
     if (fd_.get() < 0)
         return -ENODEV;
-    if (!enabled) {
+    if (!enabled || !powered_) {
         ps4_cancel_vsync(&output.display);
         return 0;
     }

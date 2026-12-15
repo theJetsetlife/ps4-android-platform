@@ -294,6 +294,17 @@ int main() {
     check(!display.dispatch(cleanup));
     check(!display.serviceVsync(true, timestamp) && queuedVsync == 3 && !timestamp);
     check(display.dispatch(cleanup) == -EAGAIN);
+    check(display.setPowerMode(PowerMode::DOZE) == -EOPNOTSUPP);
+    check(!display.setPowerMode(PowerMode::OFF));
+    check(!display.output.display.current && display.output.connector == 3);
+    check(!display.serviceVsync(true, timestamp) && !timestamp);
+    check(display.present(out, 2, cleanup) == -EAGAIN);
+    check(!display.setPowerMode(PowerMode::ON));
+    check(!display.validateClientComposition(4, {}, validation));
+    ClientTarget cached;
+    cached.buffer.slot = target.buffer.slot;
+    check(display.prepare(cached, out) == 0);
+    check(display.present(out, 2, cleanup) == 1);
     disableError = EIO;
     check(display.close() == -EIO && freed == 3);
     check(fcntl(display.cache.kms_fd, F_GETFD) >= 0);

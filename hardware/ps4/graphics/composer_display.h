@@ -4,6 +4,7 @@
 #include <span>
 #include <aidl/android/hardware/graphics/composer3/ClientTarget.h>
 #include <aidl/android/hardware/graphics/composer3/DisplayCommand.h>
+#include <aidl/android/hardware/graphics/composer3/PowerMode.h>
 #include <aidl/android/hardware/graphics/composer3/CommandResultPayload.h>
 
 namespace ps4 {
@@ -20,6 +21,8 @@ public:
              ps4_client_target *slots, int32_t count, int32_t configId, int32_t configGroup);
     // Drain flips and stop the event reader before closing normally.
     int close();
+    // OFF disables scanout. ON allows the next validated frame to modeset.
+    int setPowerMode(aidl::android::hardware::graphics::composer3::PowerMode power);
     // Resize the active range within the storage supplied to open().
     // Shrinking past a live framebuffer returns -EBUSY.
     int setClientTargetSlotCount(int32_t count);
@@ -67,6 +70,7 @@ private:
     Validation validation_ = Validation::Required;
     ndk::ScopedFileDescriptor fd_;
     uint64_t vsyncCookie_ = 0;
+    bool powered_ = true;
     int32_t slotCapacity_ = 0;
 };
 
