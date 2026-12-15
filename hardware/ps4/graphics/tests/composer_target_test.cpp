@@ -134,6 +134,13 @@ int main() {
     mode.htotal = 2200;
     mode.vtotal = 1125;
     mode.clock = 148500;
+    using namespace aidl::android::hardware::graphics::composer3;
+    DisplayConfiguration config;
+    check(!ps4::describeMode(mode, 5, 1, config));
+    check(config.configId == 5 && config.configGroup == 1 && config.width == 1920 &&
+          config.height == 1080 && config.vsyncPeriod == 16666667 &&
+          config.hdrOutputType == OutputType::SDR && !config.dpi && !config.vrrConfig);
+    check(ps4::describeMode(mode, -1, 1, config) == -EINVAL && config.configId == 5);
     int cleanup = 0;
     auto submit = [&](uint64_t cookie) {
         return ps4::presentTarget(out, cache, hdmi, mode, false, cookie, cleanup);

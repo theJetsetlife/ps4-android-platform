@@ -8,6 +8,24 @@
 #include <memory>
 
 namespace ps4 {
+int describeMode(const drm_mode_modeinfo &mode, int32_t id, int32_t group,
+                 aidl::android::hardware::graphics::composer3::DisplayConfiguration &out) {
+    using namespace aidl::android::hardware::graphics::composer3;
+    if (id < 0 || group < 0)
+        return -EINVAL;
+    DisplayConfiguration config;
+    int status = ps4_vsync_period(&mode, &config.vsyncPeriod);
+    if (status)
+        return status;
+    config.configId = id;
+    config.configGroup = group;
+    config.width = mode.hdisplay;
+    config.height = mode.vdisplay;
+    config.hdrOutputType = OutputType::SDR;
+    out = std::move(config);
+    return 0;
+}
+
 int prepareTarget(ps4_target_cache &cache,
                   const aidl::android::hardware::graphics::composer3::Buffer &command,
                   PreparedTarget &out) {

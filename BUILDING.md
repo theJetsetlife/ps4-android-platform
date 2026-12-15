@@ -118,7 +118,7 @@ g=$HARDWARE_INTERFACES/graphics/common/aidl/aidl_api/android.hardware.graphics.c
 a=$HARDWARE_INTERFACES/common/aidl/aidl_api/android.hardware.common/2
 aidl --lang=ndk --structured --stability=vintf --min_sdk_version=37 \
   -I"$c" -I"$g" -I"$a" -h out/gen/include -o out/gen \
-  "$c"/android/hardware/graphics/composer3/{ClientTarget,Buffer}.aidl \
+  "$c"/android/hardware/graphics/composer3/{ClientTarget,Buffer,DisplayConfiguration,VrrConfig,OutputType}.aidl \
   "$g"/android/hardware/graphics/common/{Dataspace,Rect}.aidl \
   "$a"/android/hardware/common/NativeHandle.aidl
 cmake -S hardware/ps4/graphics -B out -DCOMPOSER_AIDL_INCLUDE="$PWD/out/gen/include" \

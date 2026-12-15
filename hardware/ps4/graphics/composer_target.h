@@ -2,8 +2,13 @@
 #include "client_target.h"
 #include <utility>
 #include <aidl/android/hardware/graphics/composer3/Buffer.h>
+#include <aidl/android/hardware/graphics/composer3/DisplayConfiguration.h>
 
 namespace ps4 {
+// Describe the fixed SDR mode. IDs are assigned by the display service.
+int describeMode(const drm_mode_modeinfo &mode, int32_t id, int32_t group,
+                 aidl::android::hardware::graphics::composer3::DisplayConfiguration &out);
+
 struct PreparedTarget {
     PreparedTarget() = default;
     PreparedTarget(PreparedTarget &&other) noexcept { *this = std::move(other); }
