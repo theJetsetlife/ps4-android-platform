@@ -69,6 +69,25 @@ int ps4_complete_flip(struct ps4_display *d, const void *event, uint32_t bytes,
     return 1;
 }
 
+static int progressive_mode(const struct drm_mode_modeinfo *mode) {
+    return mode && mode->hdisplay && mode->vdisplay && mode->clock &&
+           mode->htotal >= mode->hdisplay && mode->vtotal >= mode->vdisplay &&
+           mode->vscan <= 1 &&
+           !(mode->flags & (DRM_MODE_FLAG_INTERLACE | DRM_MODE_FLAG_DBLSCAN |
+                            DRM_MODE_FLAG_3D_MASK));
+}
+
+int ps4_vsync_period(const struct drm_mode_modeinfo *mode, int32_t *period_ns) {
+    if (!period_ns || !progressive_mode(mode))
+        return -EINVAL;
+    uint64_t cycles_ns = (uint64_t)mode->htotal * mode->vtotal * 1000000;
+    uint64_t period = (cycles_ns + mode->clock / 2) / mode->clock;
+    if (!period || period > INT32_MAX)
+        return -ERANGE;
+    *period_ns = (int32_t)period;
+    return 0;
+}
+
 int ps4_select_mode(const struct drm_mode_modeinfo *modes, uint32_t count,
                     uint32_t width, uint32_t height, uint32_t *index) {
     if (!modes || !width || !height || !index)
@@ -76,10 +95,7 @@ int ps4_select_mode(const struct drm_mode_modeinfo *modes, uint32_t count,
     uint32_t best = count;
     for (uint32_t i = 0; i < count; ++i) {
         const struct drm_mode_modeinfo *m = &modes[i];
-        if (m->hdisplay != width || m->vdisplay != height || !m->clock ||
-            !m->htotal || !m->vtotal || m->vscan > 1 ||
-            (m->flags & (DRM_MODE_FLAG_INTERLACE | DRM_MODE_FLAG_DBLSCAN |
-                         DRM_MODE_FLAG_3D_MASK)))
+        if (m->hdisplay != width || m->vdisplay != height || !progressive_mode(m))
             continue;
         if (best != count) {
             const struct drm_mode_modeinfo *old = &modes[best];

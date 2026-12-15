@@ -42,6 +42,13 @@ int main(void) {
     m[1].type = DRM_MODE_TYPE_PREFERRED;
     m[2].flags = DRM_MODE_FLAG_INTERLACE;
     m[2].type = DRM_MODE_TYPE_PREFERRED;
+    int32_t period = 0;
+    assert(!ps4_vsync_period(&m[0], &period) && period == 16666667);
+    assert(!ps4_vsync_period(&m[1], &period) && period == 16683294);
+    assert(ps4_vsync_period(&m[2], &period) == -EINVAL && period == 16683294);
+    struct drm_mode_modeinfo slow = m[0];
+    slow.clock = 1;
+    assert(ps4_vsync_period(&slow, &period) == -ERANGE);
     uint32_t i = 42;
     assert(ps4_select_mode(m, 3, 1280, 720, &i) == -ENOENT && i == 42);
     assert(!ps4_select_mode(m, 3, 1920, 1080, &i) && i == 1);

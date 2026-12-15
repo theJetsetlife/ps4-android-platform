@@ -19,6 +19,9 @@ int ps4_queue_flip(struct ps4_display *display, int kms_fd,
 
 struct drm_mode_modeinfo;
 
+/* Rounded nanosecond period of a supported DRM timing for Composer3. */
+int ps4_vsync_period(const struct drm_mode_modeinfo *mode, int32_t *period_ns);
+
 /* Choose a progressive timing for an exact-size client target from a
  * connected HDMI-A output. Prefer the sink's preferred timing, then rate. */
 int ps4_select_mode(const struct drm_mode_modeinfo *modes, uint32_t count,
