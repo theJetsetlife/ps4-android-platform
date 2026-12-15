@@ -2,6 +2,8 @@
 #include <assert.h>
 #include <drm.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <stdarg.h>
 #include <string.h>
 
@@ -9,8 +11,18 @@ static const char *driver = "amdgpu";
 
 static enum { FREE, BOUND, BUSY, UNPLUG, GROW, NONE, DENIED, RESIZE } scenario;
 
+static int opening, opened_fd, master_error;
+
 int __wrap_ioctl(int fd, unsigned long request, ...) {
-    assert(fd == 7);
+    if (opening)
+        opened_fd = fd;
+    else
+        assert(fd == 7);
+    if (request == DRM_IOCTL_SET_MASTER) {
+        assert(opening);
+        errno = master_error;
+        return master_error ? -1 : 0;
+    }
     va_list args;
     va_start(args, request);
     if (request == DRM_IOCTL_VERSION) {
@@ -93,4 +105,16 @@ int main(void) {
             assert(output.display.crtc == (scenario == BOUND ? 42u : 90u));
         }
     }
+    opening = 1;
+    scenario = FREE;
+    master_error = EACCES;
+    assert(ps4_open_hdmi("/dev/null", 1920, 1080, &rejected, &untouched) == -EACCES);
+    assert(rejected.connector == 99 && untouched.clock == 123);
+    assert(fcntl(opened_fd, F_GETFD) == -1 && errno == EBADF);
+    master_error = 0;
+    int fd = ps4_open_hdmi("/dev/null", 1920, 1080, &rejected, &untouched);
+    assert(fd >= 0 && fd == opened_fd && rejected.connector == 12);
+    assert(fcntl(fd, F_GETFD) & FD_CLOEXEC);
+    assert(fcntl(fd, F_GETFL) & O_NONBLOCK);
+    assert(!close(fd));
 }

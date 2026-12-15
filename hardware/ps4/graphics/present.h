@@ -62,6 +62,11 @@ int ps4_discover_hdmi(int fd, uint32_t width, uint32_t height,
 int ps4_discover_amdgpu_hdmi(int fd, uint32_t width, uint32_t height,
                             struct ps4_hdmi *output, struct drm_mode_modeinfo *mode);
 
+/* Open a dedicated AMDGPU primary node and assume DRM master. On success,
+ * return the owned fd. On failure, return negative errno and preserve outputs. */
+int ps4_open_hdmi(const char *node, uint32_t width, uint32_t height,
+                  struct ps4_hdmi *output, struct drm_mode_modeinfo *mode);
+
 int ps4_present_hdmi(struct ps4_hdmi *output, int kms_fd,
                      const struct drm_mode_modeinfo *mode, int mode_changed,
                      uint32_t framebuffer, int acquire_fence, uint64_t cookie,

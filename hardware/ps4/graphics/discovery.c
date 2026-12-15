@@ -3,6 +3,8 @@
 #include <string.h>
 #include <errno.h>
 #include <stdlib.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <sys/ioctl.h>
 
 static int route(int fd, const struct drm_mode_get_connector *sink,
@@ -111,10 +113,7 @@ int ps4_discover_hdmi(int fd, uint32_t width, uint32_t height,
     return result;
 }
 
-int ps4_discover_amdgpu_hdmi(int fd, uint32_t width, uint32_t height,
-                            struct ps4_hdmi *output, struct drm_mode_modeinfo *mode) {
-    if (fd < 0 || !width || !height || !output || !mode)
-        return -EINVAL;
+static int require_amdgpu(int fd) {
     static const char expected[] = "amdgpu";
     char name[sizeof(expected)] = {0};
     struct drm_version version = {.name_len = sizeof(name), .name = name};
@@ -123,5 +122,32 @@ int ps4_discover_amdgpu_hdmi(int fd, uint32_t width, uint32_t height,
     if (version.name_len != sizeof(expected) - 1 ||
         memcmp(name, expected, sizeof(expected) - 1))
         return -ENODEV;
-    return ps4_discover_hdmi(fd, width, height, output, mode);
+    return 0;
+}
+
+int ps4_discover_amdgpu_hdmi(int fd, uint32_t width, uint32_t height,
+                            struct ps4_hdmi *output, struct drm_mode_modeinfo *mode) {
+    if (fd < 0 || !width || !height || !output || !mode)
+        return -EINVAL;
+    int status = require_amdgpu(fd);
+    return status ? status : ps4_discover_hdmi(fd, width, height, output, mode);
+}
+
+int ps4_open_hdmi(const char *node, uint32_t width, uint32_t height,
+                  struct ps4_hdmi *output, struct drm_mode_modeinfo *mode) {
+    if (!node || !*node || !width || !height || !output || !mode)
+        return -EINVAL;
+    int fd = open(node, O_RDWR | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0)
+        return -errno;
+    int status = require_amdgpu(fd);
+    if (!status && ioctl(fd, DRM_IOCTL_SET_MASTER, NULL) < 0)
+        status = -errno;
+    if (!status)
+        status = ps4_discover_hdmi(fd, width, height, output, mode);
+    if (status) {
+        close(fd);
+        return status;
+    }
+    return fd;
 }
