@@ -37,6 +37,16 @@ int ComposerDisplay::open(const char *node, uint32_t width, uint32_t height,
 }
 
 int ComposerDisplay::close() {
+    if (fd_.get() >= 0) {
+        uint32_t retired = 0;
+        int status = ps4_disable_hdmi(&output, fd_.get(), &retired);
+        if (status)
+            return status;
+    }
+    return abandon();
+}
+
+int ComposerDisplay::abandon() {
     if (!cache.slots)
         return 0;
     fd_.set(-1);

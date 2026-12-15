@@ -15,8 +15,11 @@ public:
 
     int open(const char *node, uint32_t width, uint32_t height, const AIMapper &mapper,
              ps4_client_target *slots, int32_t count, int32_t configId, int32_t configGroup);
-    // Call after stopping the event reader. Retry on mapper cleanup failure.
+    // Drain flips and stop the event reader before closing normally.
     int close();
+    // Recovery for a lost event or broken CRTC. Stop the reader first and
+    // ensure no other descriptors share this DRM file description.
+    int abandon();
     int prepare(const aidl::android::hardware::graphics::composer3::ClientTarget &target,
                 PreparedTarget &prepared);
     int present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError);
