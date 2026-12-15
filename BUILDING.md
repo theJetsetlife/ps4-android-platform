@@ -209,3 +209,30 @@ Composer3 adapter is a static library for the future service executable.
 The board uses upstream x86_64 as its native baseline. PS4 graphics modules
 use btver2. Boot image generation stays disabled until the device's boot
 integration is defined. AOSP product resolution passed. Soong module compilation is being verified separately.
+
+## Hotplug and mapper loader tests
+
+The hotplug test simulates netlink messages and checks card matching,
+sender identity, and truncated messages. It does not open a netlink socket.
+
+```sh
+d=hardware/ps4/graphics
+clang -Wall -Wextra -Werror -fsanitize=address,undefined \
+  "$d/hotplug.c" "$d/tests/hotplug_test.c" -Wl,--wrap=recvmsg -o out/hotplug_test
+out/hotplug_test
+```
+
+The mapper loader test simulates Android's HAL loader and checks failure
+handling and library lifetime. It uses the pinned platform Binder headers.
+
+```sh
+d=hardware/ps4/graphics
+clang++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -isystem "$FRAMEWORKS_NATIVE/libs/binder/ndk/include_ndk" \
+  -isystem "$FRAMEWORKS_NATIVE/libs/binder/ndk/include_platform" \
+  -I"$HARDWARE_INTERFACES/graphics/mapper/stable-c/include" -I"$SYSTEM_CORE/libcutils/include" \
+  -idirafter "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include" \
+  "$d/mapper_library.cpp" "$d/tests/mapper_library_test.cpp" \
+  -Wl,--wrap=dlsym,--wrap=dlclose -o out/mapper_library_test
+out/mapper_library_test
+```
