@@ -73,7 +73,7 @@ int presentTarget(PreparedTarget &target, ps4_target_cache &cache, ps4_hdmi &out
 
 int dispatchTarget(ps4_target_cache &cache, ps4_hdmi &output, int &cleanupError) {
     cleanupError = 0;
-    if (cache.display != &output.display)
+    if (cache.display != &output.display || cache.kms_fd < 0)
         return -EINVAL;
     uint32_t retired = 0;
     int result = ps4_dispatch_flips(&output.display, cache.kms_fd, &retired);

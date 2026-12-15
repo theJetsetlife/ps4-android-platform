@@ -91,3 +91,9 @@ slot structures. A sole DRM reader can use `ps4::waitForTarget` with a
 positive timeout and the submitted cookie outside composer locks. Timeout
 keeps the flip pending. Continue dispatching late events before releasing
 buffers. The legacy flip event provides no Android sync-file present fence.
+
+If a DRM connection must be abandoned after an event error, stop its event
+reader and close every descriptor sharing that DRM file description. Then
+call `ps4_clear_closed_targets` to release the mapper imports. Retry any
+failed release before discarding the cache. Rediscover the output and
+initialize a fresh cache for the new connection.

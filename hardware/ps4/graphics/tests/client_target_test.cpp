@@ -156,4 +156,14 @@ int main() {
     before = imports;
     assert(resolve(1, &raw) == -EIO && imports == before);
     assert(!ps4_clear_targets(&cache) && removes == 8);
+    cache.connection_error = 0;
+    gem = 0;
+    assert(!resolve(1, &raw));
+    hdmi.display.pending = out;
+    free_error = AIMAPPER_ERROR_NO_RESOURCES;
+    assert(ps4_clear_closed_targets(&cache) == -ENOMEM);
+    assert(!slots[1].framebuffer && slots[1].buffer && removes == 8);
+    assert(resolve(1, &raw) == -ENODEV);
+    free_error = AIMAPPER_ERROR_NONE;
+    assert(!ps4_clear_closed_targets(&cache) && !slots[1].buffer && removes == 8);
 }

@@ -51,6 +51,10 @@ int ps4_resolve_target(struct ps4_target_cache *cache, int32_t slot,
  * Keep storage alive and retry clear on failure. */
 int ps4_collect_targets(struct ps4_target_cache *cache);
 int ps4_clear_targets(struct ps4_target_cache *cache);
+// Call only after closing the last fd for the old DRM file description.
+// Discard its framebuffer IDs without issuing DRM ioctls. Retry on mapper
+// cleanup failure. Reinitialize the cache before binding a new connection.
+int ps4_clear_closed_targets(struct ps4_target_cache *cache);
 
 #ifdef __cplusplus
 }

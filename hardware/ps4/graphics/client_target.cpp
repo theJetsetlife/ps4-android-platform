@@ -134,3 +134,19 @@ int ps4_clear_targets(ps4_target_cache *cache) {
     }
     return status;
 }
+
+int ps4_clear_closed_targets(ps4_target_cache *cache) {
+    if (!cache || cache->count < 0 || (cache->count && !cache->slots))
+        return -EINVAL;
+
+    cache->connection_error = -ENODEV;
+    cache->kms_fd = -1;
+    // Closing the DRM file releases its framebuffer registrations. Any
+    // remaining driver references belong to the kernel.
+    cache->scratch.framebuffer = 0;
+    for (auto &target : cache->displaced)
+        target.framebuffer = 0;
+    for (int32_t i = 0; i < cache->count; ++i)
+        cache->slots[i].framebuffer = 0;
+    return ps4_clear_targets(cache);
+}
