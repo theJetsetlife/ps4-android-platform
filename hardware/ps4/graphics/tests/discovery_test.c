@@ -3,6 +3,9 @@
 #include <drm.h>
 #include <errno.h>
 #include <stdarg.h>
+#include <string.h>
+
+static const char *driver = "amdgpu";
 
 static enum { FREE, BOUND, BUSY, UNPLUG, GROW, NONE, DENIED, RESIZE } scenario;
 
@@ -10,7 +13,12 @@ int __wrap_ioctl(int fd, unsigned long request, ...) {
     assert(fd == 7);
     va_list args;
     va_start(args, request);
-    if (request == DRM_IOCTL_MODE_GETRESOURCES) {
+    if (request == DRM_IOCTL_VERSION) {
+        struct drm_version *v = va_arg(args, struct drm_version *);
+        size_t len = strlen(driver);
+        memcpy(v->name, driver, len < v->name_len ? len : v->name_len);
+        v->name_len = len;
+    } else if (request == DRM_IOCTL_MODE_GETRESOURCES) {
         struct drm_mode_card_res *r = va_arg(args, struct drm_mode_card_res *);
         if (r->count_crtcs) {
             assert(!r->count_fbs && !r->count_encoders);
@@ -67,11 +75,17 @@ int __wrap_ioctl(int fd, unsigned long request, ...) {
 }
 
 int main(void) {
+    struct ps4_hdmi rejected = {.connector = 99};
+    struct drm_mode_modeinfo untouched = {.clock = 123};
+    driver = "virtio_gpu";
+    assert(ps4_discover_amdgpu_hdmi(7, 1920, 1080, &rejected, &untouched) == -ENODEV);
+    assert(rejected.connector == 99 && untouched.clock == 123);
+    driver = "amdgpu";
     const int expected[] = {0, 0, -EBUSY, -EAGAIN, -EAGAIN, -ENODEV, -EACCES, -EAGAIN};
     for (scenario = FREE; scenario <= RESIZE; ++scenario) {
         struct ps4_hdmi output = {.connector = 99, .display.pending = 3};
         struct drm_mode_modeinfo mode = {.clock = 123};
-        assert(ps4_discover_hdmi(7, 1920, 1080, &output, &mode) == expected[scenario]);
+        assert(ps4_discover_amdgpu_hdmi(7, 1920, 1080, &output, &mode) == expected[scenario]);
         if (expected[scenario]) {
             assert(output.connector == 99 && output.display.pending == 3 && mode.clock == 123);
         } else {

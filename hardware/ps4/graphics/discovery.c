@@ -1,5 +1,6 @@
 #include "present.h"
 #include <drm.h>
+#include <string.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
@@ -108,4 +109,19 @@ int ps4_discover_hdmi(int fd, uint32_t width, uint32_t height,
             result = probe(fd, ids[i], crtcs, nc, width, height, output, mode);
     free(ids);
     return result;
+}
+
+int ps4_discover_amdgpu_hdmi(int fd, uint32_t width, uint32_t height,
+                            struct ps4_hdmi *output, struct drm_mode_modeinfo *mode) {
+    if (fd < 0 || !width || !height || !output || !mode)
+        return -EINVAL;
+    static const char expected[] = "amdgpu";
+    char name[sizeof(expected)] = {0};
+    struct drm_version version = {.name_len = sizeof(name), .name = name};
+    if (ioctl(fd, DRM_IOCTL_VERSION, &version) < 0)
+        return -errno;
+    if (version.name_len != sizeof(expected) - 1 ||
+        memcmp(name, expected, sizeof(expected) - 1))
+        return -ENODEV;
+    return ps4_discover_hdmi(fd, width, height, output, mode);
 }
