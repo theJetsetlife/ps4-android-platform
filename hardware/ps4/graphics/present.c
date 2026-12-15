@@ -37,7 +37,7 @@ int ps4_queue_flip(struct ps4_display *d, int fd, uint32_t fb, int fence,
         return -EINVAL;
     if (d->pending)
         return -EBUSY;
-    if (cookie <= d->last_cookie || fb == d->current)
+    if (cookie <= d->last_cookie)
         return -EINVAL;
 
     int status = acquire_ready(fence);
@@ -63,7 +63,7 @@ int ps4_complete_flip(struct ps4_display *d, const void *event, uint32_t bytes,
     if (!d->pending || flip.user_data != d->last_cookie ||
         (flip.crtc_id && flip.crtc_id != d->crtc))
         return 0;
-    *retired = d->current;
+    *retired = d->current == d->pending ? 0 : d->current;
     d->current = d->pending;
     d->pending = 0;
     return 1;
@@ -108,7 +108,7 @@ int ps4_present_hdmi(struct ps4_hdmi *output, int fd,
     struct ps4_display *d = &output->display;
     if (d->pending)
         return -EBUSY;
-    if (fb == d->current || cookie <= d->last_cookie)
+    if (cookie <= d->last_cookie)
         return -EINVAL;
     uint32_t index;
     int status = ps4_select_mode(mode, 1, mode->hdisplay, mode->vdisplay, &index);
@@ -134,7 +134,7 @@ int ps4_present_hdmi(struct ps4_hdmi *output, int fd,
     };
     if (ioctl(fd, DRM_IOCTL_MODE_SETCRTC, &request) < 0)
         return -errno;
-    *retired = d->current;
+    *retired = d->current == fb ? 0 : d->current;
     d->current = fb;
     d->last_cookie = cookie;
     if (fallback)

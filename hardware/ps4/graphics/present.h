@@ -27,7 +27,7 @@ int ps4_select_mode(const struct drm_mode_modeinfo *modes, uint32_t count,
 /* The caller supplies a verified connector/CRTC routing and matching buffer.
  * Initialize display.crtc and zero the remaining state before the first call.
  * Keep this state bound to one connector. Return 1 for a synchronous modeset
- * (retired is zero on startup), 0 for a queued flip, or negative errno. */
+ * (retired is zero when no framebuffer is retired), 0 for a queued flip, or negative errno. */
 struct ps4_hdmi {
     struct ps4_display display;
     uint32_t connector;

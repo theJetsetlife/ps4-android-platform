@@ -72,4 +72,16 @@ int main(void) {
     assert(!ps4_present_hdmi(&h, 3, m, 0, 14, -1, 5, &old));
     assert(h.display.pending == 14 && h.display.current == 13);
     assert(ps4_present_hdmi(&h, 3, m, 1, 15, -1, 6, &old) == -EBUSY);
+    struct drm_event_vblank event = {
+        .base = {DRM_EVENT_FLIP_COMPLETE, sizeof(event)}, .user_data = 5,
+    };
+    assert(ps4_complete_flip(&h.display, &event, sizeof(event), &old) == 1 && old == 13);
+    assert(ps4_present_hdmi(&h, 3, m, 0, 14, 5, 6, &old) == -EINVAL);
+    assert(!ps4_present_hdmi(&h, 3, m, 0, 14, -1, 6, &old));
+    event.user_data = 6;
+    assert(ps4_complete_flip(&h.display, &event, sizeof(event), &old) == 1);
+    assert(!old && h.display.current == 14 && !h.display.pending);
+    flip_error = EINVAL;
+    assert(ps4_present_hdmi(&h, 3, m, 0, 14, -1, 7, &old) == 1);
+    assert(!old && h.display.current == 14 && h.synchronous);
 }
