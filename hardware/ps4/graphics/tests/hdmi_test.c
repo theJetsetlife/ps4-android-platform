@@ -74,7 +74,13 @@ int main(void) {
     uint32_t i = 42;
     assert(ps4_select_mode(m, 3, 1280, 720, &i) == -ENOENT && i == 42);
     assert(!ps4_select_mode(m, 3, 1920, 1080, &i) && i == 1);
+    m[1].hdisplay = 1280;
+    m[1].vdisplay = 720;
+    assert(!ps4_select_mode(m, 3, 0, 0, &i) && i == 1);
+    assert(!ps4_select_mode(m, 3, 1920, 1080, &i) && i == 0);
+    assert(ps4_select_mode(m, 3, 0, 1080, &i) == -EINVAL);
     m[1].type = 0;
+    assert(!ps4_select_mode(m, 3, 0, 0, &i) && i == 0);
     assert(!ps4_select_mode(m, 3, 1920, 1080, &i) && i == 0);
 
     struct ps4_hdmi h = {.display.crtc = 7, .connector = 8};

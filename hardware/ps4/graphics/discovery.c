@@ -84,7 +84,7 @@ done:
 
 int ps4_discover_hdmi(int fd, uint32_t width, uint32_t height,
                       struct ps4_hdmi *output, struct drm_mode_modeinfo *mode) {
-    if (fd < 0 || !width || !height || !output || !mode)
+    if (fd < 0 || (!width != !height) || !output || !mode)
         return -EINVAL;
     struct drm_mode_card_res r = {0};
     if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &r) < 0)
@@ -148,7 +148,7 @@ static int require_amdgpu(int fd) {
 
 int ps4_discover_amdgpu_hdmi(int fd, uint32_t width, uint32_t height,
                             struct ps4_hdmi *output, struct drm_mode_modeinfo *mode) {
-    if (fd < 0 || !width || !height || !output || !mode)
+    if (fd < 0 || (!width != !height) || !output || !mode)
         return -EINVAL;
     int status = require_amdgpu(fd);
     return status ? status : ps4_discover_hdmi(fd, width, height, output, mode);
@@ -156,7 +156,7 @@ int ps4_discover_amdgpu_hdmi(int fd, uint32_t width, uint32_t height,
 
 int ps4_open_hdmi(const char *node, uint32_t width, uint32_t height,
                   struct ps4_hdmi *output, struct drm_mode_modeinfo *mode) {
-    if (!node || !*node || !width || !height || !output || !mode)
+    if (!node || !*node || (!width != !height) || !output || !mode)
         return -EINVAL;
     int fd = open(node, O_RDWR | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0)

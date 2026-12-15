@@ -38,8 +38,9 @@ int ps4_arm_vsync(struct ps4_display *display, int kms_fd, uint64_t cookie);
  * The pending request still occupies its slot until read or output teardown. */
 void ps4_cancel_vsync(struct ps4_display *display);
 
-/* Choose a progressive timing for an exact-size client target from a
- * connected HDMI-A output. Prefer the sink's preferred timing, then rate. */
+/* Choose a progressive timing for the exact requested size. Zero width and
+ * height select the sink's preferred mode, then largest size, then highest
+ * refresh rate. Pass both dimensions or neither. */
 int ps4_select_mode(const struct drm_mode_modeinfo *modes, uint32_t count,
                     uint32_t width, uint32_t height, uint32_t *index);
 

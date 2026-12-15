@@ -90,21 +90,28 @@ int ps4_vsync_period(const struct drm_mode_modeinfo *mode, int32_t *period_ns) {
 
 int ps4_select_mode(const struct drm_mode_modeinfo *modes, uint32_t count,
                     uint32_t width, uint32_t height, uint32_t *index) {
-    if (!modes || !width || !height || !index)
+    if (!modes || (!width != !height) || !index)
         return -EINVAL;
     uint32_t best = count;
     for (uint32_t i = 0; i < count; ++i) {
         const struct drm_mode_modeinfo *m = &modes[i];
-        if (m->hdisplay != width || m->vdisplay != height || !progressive_mode(m))
+        if (!progressive_mode(m) ||
+            (width && (m->hdisplay != width || m->vdisplay != height)))
             continue;
         if (best != count) {
             const struct drm_mode_modeinfo *old = &modes[best];
             if ((old->type ^ m->type) & DRM_MODE_TYPE_PREFERRED) {
                 if (old->type & DRM_MODE_TYPE_PREFERRED)
                     continue;
-            } else if ((uint64_t)m->clock * old->htotal * old->vtotal <=
-                       (uint64_t)old->clock * m->htotal * m->vtotal) {
-                continue;
+            } else {
+                uint32_t area = (uint32_t)m->hdisplay * m->vdisplay;
+                uint32_t old_area = (uint32_t)old->hdisplay * old->vdisplay;
+                if (area < old_area)
+                    continue;
+                if (area == old_area &&
+                    (uint64_t)m->clock * old->htotal * old->vtotal <=
+                    (uint64_t)old->clock * m->htotal * m->vtotal)
+                    continue;
             }
         }
         best = i;

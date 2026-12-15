@@ -114,7 +114,8 @@ int main(void) {
     assert(rejected.connector == 99 && untouched.clock == 123);
     assert(fcntl(opened_fd, F_GETFD) == -1 && errno == EBADF);
     master_error = 0;
-    int fd = ps4_open_hdmi("/dev/null", 1920, 1080, &rejected, &untouched);
+    two_hdmi = 0;
+    int fd = ps4_open_hdmi("/dev/null", 0, 0, &rejected, &untouched);
     assert(fd >= 0 && fd == opened_fd && rejected.connector == 12);
     assert(fcntl(fd, F_GETFD) & FD_CLOEXEC);
     assert(fcntl(fd, F_GETFL) & O_NONBLOCK);
