@@ -63,6 +63,7 @@ cc_library_static {
     static_libs: ["libaidlcommonsupport"],
     shared_libs: [
         "android.hardware.common-V2-ndk",
+        "android.hardware.graphics.allocator-V3-ndk",
         "android.hardware.drm.common-V1-ndk",
         "android.hardware.graphics.composer3-V5-ndk",
         "libbinder_ndk",

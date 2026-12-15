@@ -14,6 +14,8 @@ public:
 
     // Use the suffix returned by the graphics allocator.
     int load(const char *suffix);
+    // Discover the default allocator without blocking the display thread.
+    int loadDeclaredAllocator();
     const AIMapper *get() const { return mapper_; }
 
 private:
