@@ -17,6 +17,28 @@ struct ps4_display {
 int ps4_queue_flip(struct ps4_display *display, int kms_fd,
                    uint32_t framebuffer, int acquire_fence, uint64_t cookie);
 
+struct drm_mode_modeinfo;
+
+/* Choose a progressive timing for an exact-size client target from a
+ * connected HDMI-A output. Prefer the sink's preferred timing, then rate. */
+int ps4_select_mode(const struct drm_mode_modeinfo *modes, uint32_t count,
+                    uint32_t width, uint32_t height, uint32_t *index);
+
+/* The caller supplies a verified connector/CRTC routing and matching buffer.
+ * Initialize display.crtc and zero the remaining state before the first call.
+ * Keep this state bound to one connector. Return 1 for a synchronous modeset
+ * (retired is zero on startup), 0 for a queued flip, or negative errno. */
+struct ps4_hdmi {
+    struct ps4_display display;
+    uint32_t connector;
+    int synchronous;
+};
+
+int ps4_present_hdmi(struct ps4_hdmi *output, int kms_fd,
+                     const struct drm_mode_modeinfo *mode, int mode_changed,
+                     uint32_t framebuffer, int acquire_fence, uint64_t cookie,
+                     uint32_t *retired);
+
 /* Dispatch one complete DRM event. Return 1 and the retired framebuffer on
  * completion, 0 for unrelated events, or negative errno for invalid input. */
 int ps4_complete_flip(struct ps4_display *display, const void *event,

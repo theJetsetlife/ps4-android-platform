@@ -25,3 +25,13 @@ unique increasing cookie per connection. A pending acquire fence returns
 Keep both framebuffers alive until a matching flip event identifies the old
 one for retirement. A missing event leaves the flip pending. The caller must
 handle device teardown and hotplug. No present fence is synthesized.
+
+For HDMI startup, use the connected HDMI-A connector's advertised timings
+with `ps4_select_mode`. The caller supplies the connector and its compatible
+CRTC, plus a framebuffer of the selected size. The selector prefers a
+progressive sink-preferred mode, then the highest refresh rate at that size.
+Call `ps4_present_hdmi` with the same timing until a mode change. A return of
+1 means SETCRTC completed synchronously. A return of 0 requires a matching
+flip event. If a same-mode event flip returns EINVAL, the library tries
+SETCRTC and remembers that path only after success. Connector discovery
+and a real device test are still needed.

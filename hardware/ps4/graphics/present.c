@@ -5,15 +5,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 
-int ps4_queue_flip(struct ps4_display *d, int fd, uint32_t fb, int fence,
-                   uint64_t cookie) {
-    if (!d || !d->crtc || !d->current || fd < 0 || !fb || fence < -1)
-        return -EINVAL;
-    if (d->pending)
-        return -EBUSY;
-    if (cookie <= d->last_cookie || fb == d->current)
-        return -EINVAL;
-
+static int acquire_ready(int fence) {
     if (fence >= 0) {
         struct sync_file_info info = {0};
         if (ioctl(fence, SYNC_IOC_FILE_INFO, &info) < 0)
@@ -22,6 +14,10 @@ int ps4_queue_flip(struct ps4_display *d, int fd, uint32_t fb, int fence,
             return info.status < 0 ? info.status : -EAGAIN;
     }
 
+    return 0;
+}
+
+static int submit_flip(struct ps4_display *d, int fd, uint32_t fb, uint64_t cookie) {
     struct drm_mode_crtc_page_flip request = {
         .crtc_id = d->crtc, .fb_id = fb, .flags = DRM_MODE_PAGE_FLIP_EVENT,
         .user_data = cookie,
@@ -31,6 +27,19 @@ int ps4_queue_flip(struct ps4_display *d, int fd, uint32_t fb, int fence,
     d->pending = fb;
     d->last_cookie = cookie;
     return 0;
+}
+
+int ps4_queue_flip(struct ps4_display *d, int fd, uint32_t fb, int fence,
+                   uint64_t cookie) {
+    if (!d || !d->crtc || !d->current || fd < 0 || !fb || fence < -1)
+        return -EINVAL;
+    if (d->pending)
+        return -EBUSY;
+    if (cookie <= d->last_cookie || fb == d->current)
+        return -EINVAL;
+
+    int status = acquire_ready(fence);
+    return status ? status : submit_flip(d, fd, fb, cookie);
 }
 
 int ps4_complete_flip(struct ps4_display *d, const void *event, uint32_t bytes,
@@ -55,5 +64,78 @@ int ps4_complete_flip(struct ps4_display *d, const void *event, uint32_t bytes,
     *retired = d->current;
     d->current = d->pending;
     d->pending = 0;
+    return 1;
+}
+
+int ps4_select_mode(const struct drm_mode_modeinfo *modes, uint32_t count,
+                    uint32_t width, uint32_t height, uint32_t *index) {
+    if (!modes || !width || !height || !index)
+        return -EINVAL;
+    uint32_t best = count;
+    for (uint32_t i = 0; i < count; ++i) {
+        const struct drm_mode_modeinfo *m = &modes[i];
+        if (m->hdisplay != width || m->vdisplay != height || !m->clock ||
+            !m->htotal || !m->vtotal || m->vscan > 1 ||
+            (m->flags & (DRM_MODE_FLAG_INTERLACE | DRM_MODE_FLAG_DBLSCAN |
+                         DRM_MODE_FLAG_3D_MASK)))
+            continue;
+        if (best != count) {
+            const struct drm_mode_modeinfo *old = &modes[best];
+            if ((old->type ^ m->type) & DRM_MODE_TYPE_PREFERRED) {
+                if (old->type & DRM_MODE_TYPE_PREFERRED)
+                    continue;
+            } else if ((uint64_t)m->clock * old->htotal * old->vtotal <=
+                       (uint64_t)old->clock * m->htotal * m->vtotal) {
+                continue;
+            }
+        }
+        best = i;
+    }
+    if (best == count)
+        return -ENOENT;
+    *index = best;
+    return 0;
+}
+
+int ps4_present_hdmi(struct ps4_hdmi *output, int fd,
+                     const struct drm_mode_modeinfo *mode, int mode_changed,
+                     uint32_t fb, int fence, uint64_t cookie, uint32_t *retired) {
+    if (!output || !output->connector || !mode || !retired || !fb ||
+        !output->display.crtc || fd < 0 || fence < -1)
+        return -EINVAL;
+    struct ps4_display *d = &output->display;
+    if (d->pending)
+        return -EBUSY;
+    if (fb == d->current || cookie <= d->last_cookie)
+        return -EINVAL;
+    uint32_t index;
+    int status = ps4_select_mode(mode, 1, mode->hdisplay, mode->vdisplay, &index);
+    if (status)
+        return status;
+    status = acquire_ready(fence);
+    if (status)
+        return status;
+
+    int fallback = 0;
+    if (d->current && !mode_changed && !output->synchronous) {
+        status = submit_flip(d, fd, fb, cookie);
+        if (status != -EINVAL)
+            return status;
+        /* Some legacy DCE paths reject event flips. Remember the synchronous
+         * path only when the same framebuffer can actually be displayed. */
+        fallback = 1;
+    }
+    struct drm_mode_crtc request = {
+        .set_connectors_ptr = (uintptr_t)&output->connector,
+        .count_connectors = 1, .crtc_id = d->crtc, .fb_id = fb,
+        .mode_valid = 1, .mode = *mode,
+    };
+    if (ioctl(fd, DRM_IOCTL_MODE_SETCRTC, &request) < 0)
+        return -errno;
+    *retired = d->current;
+    d->current = fb;
+    d->last_cookie = cookie;
+    if (fallback)
+        output->synchronous = 1;
     return 1;
 }

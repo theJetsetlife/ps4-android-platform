@@ -1,0 +1,75 @@
+#include "../present.h"
+#include <assert.h>
+#include <drm.h>
+#include <errno.h>
+#include <linux/sync_file.h>
+#include <stdarg.h>
+
+static int sets, flips, flip_error, set_error;
+
+int __wrap_ioctl(int fd, unsigned long op, ...) {
+    if (op == SYNC_IOC_FILE_INFO) {
+        assert(fd == 5);
+        errno = EINVAL;
+        return -1;
+    }
+    assert(fd == 3);
+    va_list ap;
+    va_start(ap, op);
+    if (op == DRM_IOCTL_MODE_SETCRTC) {
+        struct drm_mode_crtc *r = va_arg(ap, struct drm_mode_crtc *);
+        assert(r->count_connectors == 1 && r->crtc_id == 7);
+        assert(*(uint32_t *)(uintptr_t)r->set_connectors_ptr == 8);
+        assert(r->mode_valid && r->mode.hdisplay == 1920 && r->fb_id);
+        ++sets;
+        errno = set_error;
+    } else {
+        assert(op == DRM_IOCTL_MODE_PAGE_FLIP);
+        ++flips;
+        errno = flip_error;
+    }
+    va_end(ap);
+    return errno ? -1 : 0;
+}
+
+int main(void) {
+    struct drm_mode_modeinfo m[3] = {
+        {.hdisplay = 1920, .vdisplay = 1080, .clock = 148500,
+         .htotal = 2200, .vtotal = 1125},
+    };
+    m[1] = m[2] = m[0];
+    m[1].clock = 148352;
+    m[1].type = DRM_MODE_TYPE_PREFERRED;
+    m[2].flags = DRM_MODE_FLAG_INTERLACE;
+    m[2].type = DRM_MODE_TYPE_PREFERRED;
+    uint32_t i = 42;
+    assert(ps4_select_mode(m, 3, 1280, 720, &i) == -ENOENT && i == 42);
+    assert(!ps4_select_mode(m, 3, 1920, 1080, &i) && i == 1);
+    m[1].type = 0;
+    assert(!ps4_select_mode(m, 3, 1920, 1080, &i) && i == 0);
+
+    struct ps4_hdmi h = {.display.crtc = 7, .connector = 8};
+    uint32_t old = 42;
+    assert(ps4_present_hdmi(&h, 3, m, 0, 10, -1, 1, &old) == 1);
+    assert(!old && sets == 1 && !flips && h.display.current == 10);
+    assert(ps4_present_hdmi(&h, 3, m, 0, 11, 5, 2, &old) == -EINVAL);
+    assert(!flips && sets == 1);
+    flip_error = EBUSY;
+    assert(ps4_present_hdmi(&h, 3, m, 0, 11, -1, 2, &old) == -EBUSY);
+    assert(flips == 1 && sets == 1);
+    flip_error = EINVAL;
+    set_error = EIO;
+    assert(ps4_present_hdmi(&h, 3, m, 0, 11, -1, 2, &old) == -EIO);
+    assert(!h.synchronous && h.display.current == 10 && !old);
+    set_error = 0;
+    assert(ps4_present_hdmi(&h, 3, m, 0, 11, -1, 2, &old) == 1);
+    assert(h.synchronous && old == 10 && flips == 3);
+    assert(ps4_present_hdmi(&h, 3, m, 0, 12, -1, 3, &old) == 1);
+    assert(old == 11 && flips == 3);
+    h.synchronous = flip_error = 0;
+    assert(ps4_present_hdmi(&h, 3, m, 1, 13, -1, 4, &old) == 1);
+    assert(old == 12 && flips == 3);
+    assert(!ps4_present_hdmi(&h, 3, m, 0, 14, -1, 5, &old));
+    assert(h.display.pending == 14 && h.display.current == 13);
+    assert(ps4_present_hdmi(&h, 3, m, 1, 15, -1, 6, &old) == -EBUSY);
+}

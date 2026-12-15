@@ -53,3 +53,7 @@ the Soong module targets are `m libps4_fences libps4_scanout`. The platform
 build uses the vendor interface of libsync and the libdrm_headers module.
 The standalone CMake build compiles sync.c directly. Only the standalone
 build has been compiled so far. No complete PS4 product is defined yet.
+
+For HDMI timing selection and synchronous fallback, repeat the presentation
+test command with `tests/hdmi_test.c` in place of `tests/present_test.c`.
+Both tests link the same present.c implementation and intercept all ioctls.
