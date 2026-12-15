@@ -1,0 +1,1 @@
+{ global: ps4_merge_fences; local: *; };
