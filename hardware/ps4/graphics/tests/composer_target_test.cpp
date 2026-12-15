@@ -267,7 +267,15 @@ int main() {
     check(display.stageClientTarget(4, command, out) == 1 && out.sequence > generation);
     int64_t timestamp;
     check(display.serviceVsync(true, timestamp) == -EAGAIN && !queuedVsync);
+    check(display.present(out, 1, cleanup) == -EPIPE);
+    check(display.acceptDisplayChanges() == -EPIPE);
+    layers[2].composition = Composition::CLIENT;
+    check(!display.validateClientComposition(4, layers, validation));
+    check(display.present(out, 1, cleanup) == -EPIPE && out.framebuffer);
+    check(!display.acceptDisplayChanges());
     check(display.present(out, 1, cleanup) == 1 && !cleanup);
+    display.invalidateValidation();
+    check(display.acceptDisplayChanges() == -EPIPE);
     check(display.setClientTargetSlotCount(0) == -EBUSY && display.cache.count == 2);
     check(!display.serviceVsync(true, timestamp) && queuedVsync == 1 && !timestamp);
     drm_event_crtc_sequence vsync = {};
@@ -293,6 +301,7 @@ int main() {
     check(!display.close() && freed == 4);
     check(!display.open("simulated", 1920, 1080, mapper, slots, 2, 5, 1));
     check(display.stageClientTarget(4, command, out) == 1);
+    check(!display.validateClientComposition(4, {}, validation));
     check(display.present(out, 1, cleanup) == 1);
     display.output.display.pending = display.output.display.current;
     check(display.close() == -EBUSY && freed == 4);

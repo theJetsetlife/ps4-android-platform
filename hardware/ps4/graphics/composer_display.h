@@ -44,7 +44,11 @@ public:
     // Validate the composition types tracked by the service for this display.
     int validateClientComposition(int64_t displayId,
         std::span<const aidl::android::hardware::graphics::composer3::ChangedCompositionLayer> layers,
-        std::vector<aidl::android::hardware::graphics::composer3::CommandResultPayload> &results) const;
+        std::vector<aidl::android::hardware::graphics::composer3::CommandResultPayload> &results);
+    // Call when layer state changes in a way that requires revalidation.
+    void invalidateValidation();
+    // The service must retain and apply the composition changes it returned.
+    int acceptDisplayChanges();
     int present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError);
     int dispatch(int &cleanupError);
     // Service the subscription on the display thread after dispatch or enable.
@@ -57,6 +61,8 @@ public:
     aidl::android::hardware::graphics::composer3::DisplayConfiguration config;
 
 private:
+    enum class Validation { Required, PendingAcceptance, Accepted };
+    Validation validation_ = Validation::Required;
     ndk::ScopedFileDescriptor fd_;
     uint64_t vsyncCookie_ = 0;
     int32_t slotCapacity_ = 0;

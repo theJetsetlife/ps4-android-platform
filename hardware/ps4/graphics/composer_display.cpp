@@ -61,6 +61,7 @@ int ComposerDisplay::abandon() {
     cache = {};
     slotCapacity_ = 0;
     cache.command_sequence = sequence;
+    invalidateValidation();
     output = {};
     mode = {};
     config = {};
@@ -168,7 +169,8 @@ int ComposerDisplay::appendClientTargetProperty(
 int ComposerDisplay::validateClientComposition(
         int64_t displayId,
         std::span<const aidl::android::hardware::graphics::composer3::ChangedCompositionLayer> layers,
-        std::vector<aidl::android::hardware::graphics::composer3::CommandResultPayload> &results) const {
+        std::vector<aidl::android::hardware::graphics::composer3::CommandResultPayload> &results) {
+    invalidateValidation();
     using namespace aidl::android::hardware::graphics::composer3;
     ChangedCompositionTypes changes;
     changes.display = displayId;
@@ -190,13 +192,36 @@ int ComposerDisplay::validateClientComposition(
         }
     }
     int status = appendClientTargetProperty(displayId, results);
-    if (!status && !changes.layers.empty())
+    if (status)
+        return status;
+    validation_ = changes.layers.empty() ? Validation::Accepted : Validation::PendingAcceptance;
+    if (!changes.layers.empty())
         results.push_back(CommandResultPayload::make<CommandResultPayload::Tag::changedCompositionTypes>(
                 std::move(changes)));
-    return status;
+    return 0;
+}
+
+void ComposerDisplay::invalidateValidation() {
+    validation_ = Validation::Required;
+}
+
+int ComposerDisplay::acceptDisplayChanges() {
+    if (fd_.get() < 0)
+        return -ENODEV;
+    if (validation_ == Validation::Required)
+        return -EPIPE;
+    validation_ = Validation::Accepted;
+    return 0;
 }
 
 int ComposerDisplay::present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError) {
+    cleanupError = 0;
+    if (fd_.get() < 0)
+        return -ENODEV;
+    if (cache.event_error)
+        return cache.event_error;
+    if (validation_ != Validation::Accepted)
+        return -EPIPE;
     return presentTarget(prepared, cache, output, mode, false, cookie, cleanupError);
 }
 
