@@ -1,7 +1,11 @@
 #include "composer_display.h"
 #include "hotplug.h"
+#include "present_fence.h"
 #include <aidl/android/hardware/graphics/composer3/IComposerClient.h>
 #include <cerrno>
+#include <chrono>
+#include <poll.h>
+#include <unistd.h>
 
 namespace ps4 {
 
@@ -280,6 +284,88 @@ int ComposerDisplay::present(PreparedTarget &prepared, uint64_t cookie, int &cle
     if (status >= 0)
         modeChanged_ = false;
     return status;
+}
+
+int ComposerDisplay::presentWithFence(PreparedTarget &prepared, uint64_t cookie, int timeoutMs,
+                                       ndk::ScopedFileDescriptor &fence, int &cleanupError) {
+    using namespace std::chrono;
+    cleanupError = 0;
+    if (timeoutMs <= 0 || cache.kms_fd < 0)
+        return -EINVAL;
+    // Check sync-file export before committing a frame to the display.
+    int exported = ps4_completed_present_fence(cache.kms_fd);
+    if (exported < 0)
+        return exported;
+    ::close(exported);
+    const auto deadline = steady_clock::now() + milliseconds(timeoutMs);
+    auto remaining = [&]() {
+        auto ms = ceil<milliseconds>(deadline - steady_clock::now()).count();
+        return ms > 0 ? static_cast<int>(ms) : 0;
+    };
+    int status = present(prepared, cookie, cleanupError);
+    if (status < 0)
+        return status;
+    if (!status) {
+        int waitCleanup = 0;
+        int ms = remaining();
+        status = ms ? waitForTarget(cache, output, cookie, ms, waitCleanup) : -ETIMEDOUT;
+        if (waitCleanup)
+            cleanupError = waitCleanup;
+        if (status < 0)
+            return status;
+    } else {
+        // SETCRTC has no flip event. Observe a subsequent vblank before
+        // returning the fence, preserving any service-owned vsync sample.
+        auto drainVsync = [&]() {
+            while (output.display.vsync_pending) {
+                int ms = remaining();
+                if (!ms)
+                    return -ETIMEDOUT;
+                pollfd event = {cache.kms_fd, POLLIN, 0};
+                int ready = poll(&event, 1, ms);
+                if (ready < 0) {
+                    if (errno == EINTR)
+                        continue;
+                    return -errno;
+                }
+                if (!ready)
+                    return -ETIMEDOUT;
+                int cleanup = 0;
+                int result = dispatch(cleanup);
+                if (cleanup)
+                    cleanupError = cleanup;
+                if (result < 0 && result != -EAGAIN && result != -EINTR)
+                    return result;
+            }
+            return 0;
+        };
+        status = drainVsync();
+        if (status)
+            return status;
+        int64_t saved = takeVsyncTimestamp(output.display);
+        if (vsyncCookie_ == UINT64_MAX) {
+            output.display.vsync_timestamp_ns = saved;
+            return -EOVERFLOW;
+        }
+        status = ps4_arm_vsync(&output.display, cache.kms_fd, ++vsyncCookie_);
+        if (!status) {
+            status = drainVsync();
+            if (status)
+                ps4_cancel_vsync(&output.display);
+            else if (!output.display.vsync_timestamp_ns)
+                status = -EIO;
+        }
+        output.display.vsync_timestamp_ns = saved;
+        if (status)
+            return status;
+    }
+    // Create the returned fence after observing scanout completion so its
+    // signal timestamp cannot precede the frame.
+    exported = ps4_completed_present_fence(cache.kms_fd);
+    if (exported < 0)
+        return exported;
+    fence.set(exported);
+    return 0;
 }
 
 int ComposerDisplay::dispatch(int &cleanupError) {

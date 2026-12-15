@@ -243,3 +243,27 @@ clang++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined \
   -Wl,--wrap=dlsym,--wrap=dlclose -o out/mapper_library_test
 out/mapper_library_test
 ```
+
+## Present fences
+
+`ComposerDisplay::presentWithFence` waits for a flip event or, after a
+legacy modeset, a subsequent vblank. It then exports a signaled DRM sync
+object as a sync file. The caller owns the returned descriptor. This
+synchronous path requires DRM sync-object support. A timeout or export error
+can occur after submission, so continue dispatching events and avoid
+resubmitting the frame. The display owner must remain the sole DRM reader.
+
+```sh
+d=hardware/ps4/graphics
+cc -Wall -Wextra -Werror -fsanitize=address,undefined -I"$LIBDRM_SOURCE/include/drm" \
+  "$d/present_fence.c" "$d/tests/present_fence_test.c" -Wl,--wrap=ioctl -o out/present_fence_test
+out/present_fence_test
+```
+
+## Android CLI
+
+`android info` and `android sdk list` inspect the CLI and SDK environment.
+The platform checkout uses Soong for native module builds. The installed
+CLI's project description command expects a Gradle wrapper, which this
+platform repository does not use. Build the native targets with the
+Soong commands above. Device deployment and emulator execution remain suspended.

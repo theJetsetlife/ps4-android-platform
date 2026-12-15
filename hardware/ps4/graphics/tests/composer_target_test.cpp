@@ -58,6 +58,7 @@ static AIMapper_Error acquire(const native_handle_t *raw, buffer_handle_t *out) 
 static int freed, ready, sets, flips, kms[2], activeFd;
 static uint64_t queuedVsync;
 static int disableError;
+static bool autoVsync;
 static uint32_t nextFb = 77;
 
 static AIMapper_Error release(buffer_handle_t buffer) {
@@ -84,6 +85,25 @@ extern "C" int __wrap_ioctl(int fd, unsigned long op, ...) {
             auto *request = va_arg(args, drm_crtc_queue_sequence *);
             check(request->crtc_id == 7 && request->sequence == 1);
             queuedVsync = request->user_data;
+            if (autoVsync) {
+                drm_event_crtc_sequence event = {};
+                event.base.type = DRM_EVENT_CRTC_SEQUENCE;
+                event.base.length = sizeof(event);
+                event.user_data = queuedVsync;
+                event.time_ns = 123456789;
+                check(write(kms[1], &event, sizeof(event)) == sizeof(event));
+            }
+        } else if (op == DRM_IOCTL_SYNCOBJ_CREATE) {
+            auto *create = va_arg(args, drm_syncobj_create *);
+            check(create->flags == DRM_SYNCOBJ_CREATE_SIGNALED);
+            create->handle = 42;
+        } else if (op == DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD) {
+            auto *handle = va_arg(args, drm_syncobj_handle *);
+            check(handle->handle == 42);
+            handle->fd = dup(kms[1]);
+            check(handle->fd >= 0);
+        } else if (op == DRM_IOCTL_SYNCOBJ_DESTROY) {
+            check(va_arg(args, drm_syncobj_destroy *)->handle == 42);
         } else if (op == DRM_IOCTL_MODE_SETCRTC) {
             auto *request = va_arg(args, drm_mode_crtc *);
             if (!request->mode_valid && disableError) {
@@ -366,6 +386,14 @@ int main() {
     check(display.present(out, 3, cleanup) == -EPIPE);
     check(!display.validateClientComposition(4, {}, validation));
     check(display.present(out, 3, cleanup) == 1);
+    check(!display.refreshMode(1920, 1080, 6, 1));
+    check(!display.prepare(cached, out));
+    check(!display.validateClientComposition(4, {}, validation));
+    autoVsync = true;
+    ndk::ScopedFileDescriptor fence;
+    check(!display.presentWithFence(out, 4, 100, fence, cleanup));
+    check(fence.get() >= 0 && !cleanup && !out.framebuffer);
+    autoVsync = false;
 
     disableError = EIO;
     check(display.close() == -EIO && freed == 3);

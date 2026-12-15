@@ -55,6 +55,11 @@ public:
     // The service must retain and apply the composition changes it returned.
     int acceptDisplayChanges();
     int present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError);
+    // Submit and wait for scanout before returning a signaled sync_file.
+    // On timeout the frame may already be submitted. Keep dispatching events
+    // and do not resubmit that frame. The output is unchanged on failure.
+    int presentWithFence(PreparedTarget &prepared, uint64_t cookie, int timeoutMs,
+                         ndk::ScopedFileDescriptor &fence, int &cleanupError);
     int dispatch(int &cleanupError);
     int probeConnection() const;
     // Consume one hotplug datagram from a service-owned listener. Return 1

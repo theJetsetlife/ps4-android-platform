@@ -39,6 +39,7 @@ cc_library_shared {
         "hotplug.c",
         "minigbm.cpp",
         "present.c",
+        "present_fence.c",
         "scanout.c",
     ],
     header_libs: [
