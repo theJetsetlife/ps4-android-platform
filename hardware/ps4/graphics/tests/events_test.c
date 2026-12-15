@@ -8,9 +8,17 @@
 static int failure, calls;
 
 int __wrap_ioctl(int fd, unsigned long op, ...) {
-    assert(fd == 7 && op == DRM_IOCTL_MODE_SETCRTC);
+    assert(fd == 7);
     va_list args;
     va_start(args, op);
+    if (op == DRM_IOCTL_CRTC_QUEUE_SEQUENCE) {
+        struct drm_crtc_queue_sequence *q = va_arg(args, struct drm_crtc_queue_sequence *);
+        assert(q->crtc_id == 42 && q->sequence == 1 && q->user_data == 20);
+        assert(q->flags == (DRM_CRTC_SEQUENCE_RELATIVE | DRM_CRTC_SEQUENCE_NEXT_ON_MISS));
+        va_end(args);
+        return 0;
+    }
+    assert(op == DRM_IOCTL_MODE_SETCRTC);
     struct drm_mode_crtc *c = va_arg(args, struct drm_mode_crtc *);
     assert(c->crtc_id == 42 && !c->fb_id && !c->mode_valid && !c->count_connectors);
     va_end(args);
@@ -37,10 +45,21 @@ int main(void) {
     assert(write(fds[1], events, sizeof(events)) == sizeof(events));
     assert(ps4_dispatch_flips(d, fds[0], &old) == -EPROTO);
     assert(old == 17 && d->current == 100 && d->pending == 101);
+    assert(!ps4_arm_vsync(d, 7, 20));
+    assert(ps4_arm_vsync(d, 7, 21) == -EBUSY);
+    struct drm_event_crtc_sequence vsync = {
+        .base = {DRM_EVENT_CRTC_SEQUENCE, sizeof(vsync)}, .user_data = 19,
+        .time_ns = 123456789, .sequence = 88,
+    };
+    assert(write(fds[1], &vsync, sizeof(vsync)) == sizeof(vsync));
+    assert(!ps4_dispatch_flips(d, fds[0], &old) && d->vsync_pending);
+    vsync.user_data = 20;
+    assert(write(fds[1], &vsync, sizeof(vsync)) == sizeof(vsync));
     events[2] = events[1];
     assert(write(fds[1], events, sizeof(events)) == sizeof(events));
     assert(ps4_dispatch_flips(d, fds[0], &old) == 1);
     assert(old == 100 && !d->pending && d->current == 101);
+    assert(!d->vsync_pending && d->vsync_timestamp_ns == vsync.time_ns && d->vsync_sequence == 88);
     close(fds[1]);
     assert(ps4_dispatch_flips(d, fds[0], &old) == -EIO);
     close(fds[0]);

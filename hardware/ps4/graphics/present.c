@@ -189,16 +189,28 @@ int ps4_dispatch_flips(struct ps4_display *d, int fd, uint32_t *retired) {
         memcpy(&header, data + offset, sizeof(header));
         if (header.length < sizeof(header) || header.length > left)
             return -EPROTO;
+        if (header.type == DRM_EVENT_CRTC_SEQUENCE) {
+            struct drm_event_crtc_sequence event;
+            if (header.length < sizeof(event))
+                return -EPROTO;
+            memcpy(&event, data + offset, sizeof(event));
+            if (next.vsync_pending && event.user_data == next.vsync_cookie) {
+                if (event.time_ns <= 0)
+                    return -EPROTO;
+                next.vsync_sequence = event.sequence;
+                next.vsync_timestamp_ns = event.time_ns;
+                next.vsync_pending = 0;
+            }
+        }
         int result = ps4_complete_flip(&next, data + offset, header.length, &old);
         if (result < 0)
             return -EPROTO;
         completed |= result;
         offset += header.length;
     }
-    if (completed) {
-        *d = next;
+    *d = next;
+    if (completed)
         *retired = old;
-    }
     return completed;
 }
 
@@ -227,5 +239,23 @@ int ps4_sample_vsync(int fd, uint32_t crtc, uint64_t *sequence, int64_t *timesta
         return -EAGAIN;
     *sequence = sample.sequence;
     *timestamp_ns = sample.sequence_ns;
+    return 0;
+}
+
+int ps4_arm_vsync(struct ps4_display *display, int fd, uint64_t cookie) {
+    if (!display || !display->crtc || fd < 0 || !cookie)
+        return -EINVAL;
+    if (display->vsync_pending)
+        return -EBUSY;
+    struct drm_crtc_queue_sequence request = {
+        .crtc_id = display->crtc,
+        .flags = DRM_CRTC_SEQUENCE_RELATIVE | DRM_CRTC_SEQUENCE_NEXT_ON_MISS,
+        .sequence = 1,
+        .user_data = cookie,
+    };
+    if (ioctl(fd, DRM_IOCTL_CRTC_QUEUE_SEQUENCE, &request) < 0)
+        return -errno;
+    display->vsync_cookie = cookie;
+    display->vsync_pending = 1;
     return 0;
 }

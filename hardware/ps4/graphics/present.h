@@ -10,6 +10,9 @@ extern "C" {
 struct ps4_display {
     uint32_t crtc, current, pending;
     uint64_t last_cookie;
+    uint64_t vsync_cookie, vsync_sequence;
+    int64_t vsync_timestamp_ns;
+    int vsync_pending;
 };
 
 /* Use a strictly increasing, connection-wide event cookie. The acquire fence
@@ -25,6 +28,10 @@ int ps4_vsync_period(const struct drm_mode_modeinfo *mode, int32_t *period_ns);
 /* Read the latest kernel vblank sample. Return -EAGAIN before a valid
  * sample is available. Both outputs are written only on success. */
 int ps4_sample_vsync(int kms_fd, uint32_t crtc, uint64_t *sequence, int64_t *timestamp_ns);
+
+/* Arm one event for the next refresh. Use a unique nonzero cookie across
+ * the connection. The flip reader records completion in the display. */
+int ps4_arm_vsync(struct ps4_display *display, int kms_fd, uint64_t cookie);
 
 /* Choose a progressive timing for an exact-size client target from a
  * connected HDMI-A output. Prefer the sink's preferred timing, then rate. */
