@@ -133,6 +133,10 @@ int main() {
     mode.vdisplay = 1080;
     mode.htotal = 2200;
     mode.vtotal = 1125;
+    check(!ps4::takeVsyncTimestamp(hdmi.display));
+    hdmi.display.vsync_timestamp_ns = 123456789;
+    check(ps4::takeVsyncTimestamp(hdmi.display) == 123456789);
+    check(!ps4::takeVsyncTimestamp(hdmi.display));
     mode.clock = 148500;
     using namespace aidl::android::hardware::graphics::composer3;
     DisplayConfiguration config;

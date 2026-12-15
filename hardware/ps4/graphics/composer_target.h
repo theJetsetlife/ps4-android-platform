@@ -46,8 +46,11 @@ int presentTarget(PreparedTarget &target, ps4_target_cache &cache, ps4_hdmi &out
 // Consume one ready DRM batch. Return 1 on completion, 0 for unrelated events.
 int dispatchTarget(ps4_target_cache &cache, ps4_hdmi &output, int &cleanupError);
 
-// Call outside service locks. Return 1 when sent, 0 when no sample is ready.
-int deliverVsync(ps4_display &display,
+// Take the pending sample under display ownership. Zero means none is ready.
+int64_t takeVsyncTimestamp(ps4_display &display);
+
+// Send a captured sample outside service locks.
+int deliverVsync(int64_t timestampNs,
                  aidl::android::hardware::graphics::composer3::IComposerCallback &callback,
                  int64_t displayId, int32_t periodNs);
 

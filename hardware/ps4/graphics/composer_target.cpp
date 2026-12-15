@@ -106,6 +106,10 @@ int dispatchTarget(ps4_target_cache &cache, ps4_hdmi &output, int &cleanupError)
     return result;
 }
 
+int64_t takeVsyncTimestamp(ps4_display &display) {
+    return std::exchange(display.vsync_timestamp_ns, 0);
+}
+
 int waitForTarget(ps4_target_cache &cache, ps4_hdmi &output, uint64_t cookie,
                   int timeoutMs, int &cleanupError) {
     using namespace std::chrono;
