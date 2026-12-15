@@ -267,3 +267,30 @@ The platform checkout uses Soong for native module builds. The installed
 CLI's project description command expects a Gradle wrapper, which this
 platform repository does not use. Build the native targets with the
 Soong commands above. Device deployment and emulator execution remain suspended.
+
+## Mesa graphics
+
+The product packages RadeonSI for EGL/GLES and RADV for Vulkan. Build their
+Android libraries before building the product image. The Mesa build uses the
+platform's `external/mesa3d`, AOSP's libdrm and Android platform libraries,
+including `libui` for gralloc mapper 5 and platform `libc++` for ABI
+compatibility. Soong builds the native dependencies and the NDK cross-compiles
+Mesa.
+
+After selecting `ps4_android`, set `ANDROID_NDK_HOME` to an NDK with the
+Android 37 x86_64 toolchain and run
+
+```sh
+hardware/ps4/graphics/mesa/build.sh
+```
+
+Meson, Ninja, pkg-config, Python with Mako and PyYAML, and patchelf must be
+available. Set `MESON` if the Meson executable is outside PATH. The script
+uses the Android 17 AOSP linker for the platform's LLVM bitcode libraries.
+Set `PS4_MESA_PLATFORM_LD` if the checkout uses a different linker version.
+The staged libraries are written under `$OUT_DIR/ps4-mesa/prebuilts` and
+installed by the product's normal build rules.
+
+Compilation and packaging do not establish PS4 GPU operation. The kernel,
+firmware, buffer allocation and display path still need integration and
+hardware verification when runtime testing resumes.

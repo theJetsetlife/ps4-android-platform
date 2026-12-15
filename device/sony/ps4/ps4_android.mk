@@ -14,7 +14,18 @@ PRODUCT_PACKAGES += \
     android.hardware.graphics.allocator-service.minigbm \
     mapper.minigbm \
     libps4_fences \
-    libps4_scanout
+    libps4_scanout \
+    libEGL_mesa \
+    libGLESv1_CM_mesa \
+    libGLESv2_mesa \
+    libgallium_dri \
+    vulkan.radeon \
+    libdrm_amdgpu \
+    amdgpu.ids
+
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.hardware.egl=mesa \
+    ro.hardware.vulkan=radeon
 
 # Define the product for component builds while boot integration is in progress.
 PRODUCT_BUILD_BOOT_IMAGE := false
