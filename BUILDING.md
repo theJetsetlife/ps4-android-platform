@@ -1,8 +1,9 @@
-# Graphics fences
+# Graphics fences and scanout
 
 Use Android NDK r30, CMake and Ninja. Set ANDROID_NDK_HOME to the NDK root and SYSTEM_CORE to a clean
 [AOSP system/core](https://android.googlesource.com/platform/system/core/+/545d2487e38192a2ce25040897ced877cf6b4f53/libsync/)
 checkout at Android 17 r1 commit `545d2487e38192a2ce25040897ced877cf6b4f53`.
+Set LIBDRM_SOURCE to Android 17 r1 external/libdrm at commit `12b44e2c3b5186a7e84a5f21830b077cb8587861` for the DRM UAPI headers.
 Only the libsync directory is needed. Its Apache 2.0 source is compiled unchanged.
 Retain upstream license notices with distributions.
 
@@ -10,7 +11,7 @@ Retain upstream license notices with distributions.
 cmake -S hardware/ps4/graphics -B out -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-37 \
-  -DCMAKE_BUILD_TYPE=Release -DSYSTEM_CORE="$SYSTEM_CORE"
+  -DCMAKE_BUILD_TYPE=Release -DSYSTEM_CORE="$SYSTEM_CORE" -DLIBDRM_SOURCE="$LIBDRM_SOURCE"
 cmake --build out
 readelf -h -d out/libps4_fences.so
 nm -D --defined-only out/libps4_fences.so
@@ -23,4 +24,13 @@ merge failure. It cannot verify Linux sync-file ioctls or GPU presentation.
 d=hardware/ps4/graphics
 cc -Wall -Wextra -Werror -I"$d/tests/include" "$d/fence.c" "$d/tests/fence_test.c" -o out/fence_test
 out/fence_test
+```
+
+The scanout test intercepts DRM calls at link time.
+
+```sh
+d=hardware/ps4/graphics
+cc -Wall -Wextra -Werror -I"$LIBDRM_SOURCE/include/drm" "$d/scanout.c" "$d/tests/scanout_test.c" -Wl,--wrap=ioctl -o out/scanout_test
+out/scanout_test
+nm -D --defined-only out/libps4_scanout.so
 ```
