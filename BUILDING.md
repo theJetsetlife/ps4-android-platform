@@ -334,10 +334,13 @@ defaults to true for a fresh configure. The PS4 script does not pin its
 effective value, and reconfiguration may retain previous Meson state; inspect
 `meson configure` before claiming the driver API version. GFX6 compute queues
 are disabled in that snapshot because of a possible hang. Android 17's
-Vulkan loader provides the required `VK_EXT_present_mode_fifo_latest_ready`
-extension behind `gpu.present_mode_fifo_latest_ready_ext2`; verify that flag
-and the loader/driver contract before enabling it. These facts do not establish
-PS4 runtime compatibility or Android 17 Vulkan conformance.
+Vulkan loader provides required presentation extensions behind aconfig flags:
+`present_mode_fifo_latest_ready_ext2`, `present_id2_khr`, and
+`vk_khr_present_wait2_gpu`. Verify the effective product flags and the
+loader/driver contract before enabling them. RADV source includes Android
+AHardwareBuffer support for Android API 26+, but its comments also require
+kernel support for working exposure. These facts do not establish PS4 runtime
+compatibility or Android 17 Vulkan conformance.
 
 ### Vulkan versus GLES performance capture
 
