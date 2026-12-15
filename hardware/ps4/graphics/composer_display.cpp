@@ -29,6 +29,7 @@ int ComposerDisplay::open(const char *node, uint32_t width, uint32_t height,
     std::string path(node);
     card_ = path.substr(path.find_last_of('/') + 1);
     connected_ = true;
+    modeChanged_ = false;
     powered_ = true;
     fd_ = std::move(candidate);
     output = discovered;
@@ -264,7 +265,11 @@ int ComposerDisplay::present(PreparedTarget &prepared, uint64_t cookie, int &cle
         return -EAGAIN;
     if (validation_ != Validation::Accepted)
         return -EPIPE;
-    return presentTarget(prepared, cache, output, mode, false, cookie, cleanupError);
+    const int status = presentTarget(prepared, cache, output, mode, modeChanged_, cookie,
+                                     cleanupError);
+    if (status >= 0)
+        modeChanged_ = false;
+    return status;
 }
 
 int ComposerDisplay::dispatch(int &cleanupError) {
@@ -295,6 +300,32 @@ int ComposerDisplay::dispatchHotplug(int hotplugFd, bool &connected) {
         ps4_cancel_vsync(&output.display);
     connected = connected_;
     return 1;
+}
+
+int ComposerDisplay::refreshMode(uint32_t width, uint32_t height,
+                                 int32_t configId, int32_t configGroup) {
+    if (fd_.get() < 0 || !connected_)
+        return -ENODEV;
+    if (cache.event_error)
+        return cache.event_error;
+    if (output.display.pending)
+        return -EBUSY;
+
+    ps4_hdmi discovered = {};
+    drm_mode_modeinfo timing = {};
+    int status = ps4_discover_hdmi(fd_.get(), width, height, &discovered, &timing);
+    if (status)
+        return status;
+    if (discovered.connector != output.connector || discovered.display.crtc != output.display.crtc)
+        return -EXDEV;
+    status = describeMode(timing, configId, configGroup, config);
+    if (status)
+        return status;
+
+    mode = timing;
+    modeChanged_ = true;
+    invalidateValidation();
+    return 0;
 }
 
 int ComposerDisplay::flipTimestamp(uint64_t cookie, int64_t &timestampNs) const {

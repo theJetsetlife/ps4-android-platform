@@ -59,6 +59,8 @@ public:
     // Consume one hotplug datagram from a service-owned listener. Return 1
     // when connected changes, 0 for no transition, or negative errno.
     int dispatchHotplug(int hotplugFd, bool &connected);
+    // Reprobe timing on the existing route. A different route requires reopen.
+    int refreshMode(uint32_t width, uint32_t height, int32_t configId, int32_t configGroup);
     // Read the last completed asynchronous flip timestamp for this cookie.
     int flipTimestamp(uint64_t cookie, int64_t &timestampNs) const;
     // Service the subscription on the display thread after dispatch or enable.
@@ -77,6 +79,7 @@ private:
     uint64_t vsyncCookie_ = 0;
     bool powered_ = true;
     bool connected_ = false;
+    bool modeChanged_ = false;
     std::string card_;
     int32_t slotCapacity_ = 0;
 };

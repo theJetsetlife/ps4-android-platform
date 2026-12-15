@@ -126,6 +126,21 @@ int ps4_open_hdmi(const char *, uint32_t width, uint32_t height, ps4_hdmi *outpu
     return activeFd = dup(kms[0]);
 }
 
+static uint32_t refreshedConnector = 3;
+
+int ps4_discover_hdmi(int fd, uint32_t width, uint32_t height, ps4_hdmi *output,
+                     drm_mode_modeinfo *mode) {
+    check(fd == activeFd && width == 1920 && height == 1080);
+    output->connector = refreshedConnector;
+    output->display.crtc = 7;
+    mode->hdisplay = width;
+    mode->vdisplay = height;
+    mode->htotal = 2200;
+    mode->vtotal = 1125;
+    mode->clock = 148352;
+    return 0;
+}
+
 int main() {
     ps4_target_cache cache = {};
     check(!pipe(kms));
@@ -328,6 +343,16 @@ int main() {
     cached.buffer.slot = target.buffer.slot;
     check(display.prepare(cached, out) == 0);
     check(display.present(out, 2, cleanup) == 1);
+    refreshedConnector = 9;
+    check(display.refreshMode(1920, 1080, 6, 1) == -EXDEV && display.config.configId == 5);
+    refreshedConnector = 3;
+    check(!display.refreshMode(1920, 1080, 6, 1) && display.config.configId == 6 &&
+          display.config.vsyncPeriod != 16666667);
+    check(!display.prepare(cached, out));
+    check(display.present(out, 3, cleanup) == -EPIPE);
+    check(!display.validateClientComposition(4, {}, validation));
+    check(display.present(out, 3, cleanup) == 1);
+
     disableError = EIO;
     check(display.close() == -EIO && freed == 3);
     check(fcntl(display.cache.kms_fd, F_GETFD) >= 0);
