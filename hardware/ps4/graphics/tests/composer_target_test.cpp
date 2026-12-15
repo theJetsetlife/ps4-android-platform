@@ -221,6 +221,9 @@ int main() {
     DisplayCommand command;
     command.display = 4;
     check(display.stageClientTarget(4, command, out) == 0);
+    check(display.setClientTargetSlotCount(3) == -EINVAL);
+    check(!display.setClientTargetSlotCount(0) && display.cache.count == 0);
+    check(!display.setClientTargetSlotCount(1) && display.cache.count == 1);
     check(display.stageClientTarget(7, command, out) == -ENODEV);
     auto &target = command.clientTarget.emplace();
     target.buffer = std::move(b);
@@ -240,6 +243,7 @@ int main() {
     int64_t timestamp;
     check(display.serviceVsync(true, timestamp) == -EAGAIN && !queuedVsync);
     check(display.present(out, 1, cleanup) == 1 && !cleanup);
+    check(display.setClientTargetSlotCount(0) == -EBUSY && display.cache.count == 2);
     check(!display.serviceVsync(true, timestamp) && queuedVsync == 1 && !timestamp);
     drm_event_crtc_sequence vsync = {};
     vsync.base.type = DRM_EVENT_CRTC_SEQUENCE;

@@ -18,6 +18,9 @@ public:
              ps4_client_target *slots, int32_t count, int32_t configId, int32_t configGroup);
     // Drain flips and stop the event reader before closing normally.
     int close();
+    // Resize the active range within the storage supplied to open().
+    // Shrinking past a live framebuffer returns -EBUSY.
+    int setClientTargetSlotCount(int32_t count);
     // Recovery for a lost event or broken CRTC. Stop the reader first and
     // ensure no other descriptors share this DRM file description.
     int abandon();
@@ -42,6 +45,7 @@ public:
 private:
     ndk::ScopedFileDescriptor fd_;
     uint64_t vsyncCookie_ = 0;
+    int32_t slotCapacity_ = 0;
 };
 
 }

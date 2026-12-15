@@ -31,6 +31,7 @@ int ComposerDisplay::open(const char *node, uint32_t width, uint32_t height,
     cache.display = &output.display;
     cache.kms_fd = fd_.get();
     cache.count = count;
+    slotCapacity_ = count;
     cache.slots = slots;
     cache.connection_error = 0;
     return 0;
@@ -57,6 +58,7 @@ int ComposerDisplay::abandon() {
         return status;
     const uint64_t sequence = cache.command_sequence;
     cache = {};
+    slotCapacity_ = 0;
     cache.command_sequence = sequence;
     output = {};
     mode = {};
@@ -75,6 +77,32 @@ int ComposerDisplay::prepare(
         return -EOPNOTSUPP;
     // Legacy scanout displays the complete client target.
     return prepareTarget(cache, target.buffer, prepared);
+}
+
+int ComposerDisplay::setClientTargetSlotCount(int32_t count) {
+    if (fd_.get() < 0)
+        return -ENODEV;
+    if (cache.event_error)
+        return cache.event_error;
+    if (cache.connection_error)
+        return cache.connection_error;
+    if (count < 0 || count > slotCapacity_)
+        return -EINVAL;
+
+    for (int32_t i = count; i < cache.count; ++i) {
+        const uint32_t fb = cache.slots[i].framebuffer;
+        if (fb && (fb == output.display.current || fb == output.display.pending))
+            return -EBUSY;
+    }
+    // Retire from the end so a cleanup error only affects the removed suffix.
+    while (cache.count > count) {
+        int status = ps4_release_client_target(&cache.slots[cache.count - 1]);
+        if (status)
+            return status;
+        --cache.count;
+    }
+    cache.count = count;
+    return 0;
 }
 
 int ComposerDisplay::stageClientTarget(
