@@ -52,4 +52,25 @@ int ComposerDisplay::close() {
     return 0;
 }
 
+int ComposerDisplay::prepare(
+        const aidl::android::hardware::graphics::composer3::ClientTarget &target,
+        PreparedTarget &prepared) {
+    using aidl::android::hardware::graphics::common::Dataspace;
+    if (fd_.get() < 0)
+        return -ENODEV;
+    if ((target.dataspace != Dataspace::UNKNOWN && target.dataspace != Dataspace::SRGB) ||
+        target.hdrSdrRatio != 1.0f)
+        return -EOPNOTSUPP;
+    // Legacy scanout displays the complete client target.
+    return prepareTarget(cache, target.buffer, prepared);
+}
+
+int ComposerDisplay::present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError) {
+    return presentTarget(prepared, cache, output, mode, false, cookie, cleanupError);
+}
+
+int ComposerDisplay::dispatch(int &cleanupError) {
+    return dispatchTarget(cache, output, cleanupError);
+}
+
 }
