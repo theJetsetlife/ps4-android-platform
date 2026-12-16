@@ -93,6 +93,16 @@ investigate an appropriately supported USB networking adapter and authenticated
 ADB over that network, or another authorized network transport. USB adapter
 support and physical operation remain unverified.
 
+Android 17 `packages/modules/adb/daemon/main.cpp` initializes USB only when
+the FunctionFS endpoint exists. If adbd starts without USB and has no configured
+TCP port, its source falls back to the default TCP transport. For an eng or
+userdebug build, the same source reads `ro.adb.secure` when deciding whether
+authentication is required. Verify the final image's effective properties and
+adbd startup conditions before connecting it to any network. A network
+interface alone does not establish authenticated ADB or a working USB link.
+The AOSP example gadget HAL names a DWC3 controller and must not be copied
+as the PS4 controller identity.
+
 ## Current gate status
 
 - Source identity: canonical product confirmed; exact AOSP source staging for the latest canonical commit remains to be refreshed and recorded.
