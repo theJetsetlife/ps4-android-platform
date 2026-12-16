@@ -117,6 +117,32 @@ as the PS4 controller identity.
 
 Historical format check only. This predates the decision to use actual product builds for verification and cannot satisfy Gate 2.
 
+**ACK source reconciliation.** The pinned legacy ACK patch
+`patches/kernel/boot28-ps4-ack-6.18.21.patch` (SHA-256
+`c6b8ec2536637fa86877c2508db59ddc0f07c48e675ea7788d7ae75f3c0b0463`)
+applies to base `3938c8d97142d5cf31543aa96f864a2cf832dda0` using an isolated
+Git index and object directory. It produces tree
+`014b67bc4765031561dee652e4acaa0eab022e6d`, not the clean G02 HEAD tree
+`6ae1f5409221cde3d5b546ed64173abacf5a5893` at `297a045204af977da9ed0ac4a1241542fa3be9bc`.
+The two trees differ in 29 paths, including Jaguar emulation, graphics and Wi-Fi.
+Of those, 25 patch-tree files match the current dirty G02 worktree; four do not
+(`isa_emu.c`, `jaguar_ext.h`, `jaguar_more.h` and `ps4_bridge.c`). Eight
+additional modified or untracked source paths and an untracked historical
+`bzImage-build13` are absent from that tree delta. Preserve and review them;
+neither tree is a proven substitute for the other. Patch application also
+reported 83 whitespace warnings. This comparison is provenance evidence, not
+patch review, configuration validation or a kernel build.
+
+The legacy Build 28 config (SHA-256
+`401b4c2466400da8aeaaed53f3046aa4ea3f485ed89c757e41de243244a44a8f`)
+sets built-in initramfs, gzip, ELF, tmpfs, proc, sysfs, EROFS, Binder,
+dm-verity and SELinux options; these are only inputs until `olddefconfig` and
+fragment checks pass. It requests embedded firmware from `firmware`, which is
+absent in the inspected G02 source tree. The legacy Rust build notes select
+Clang r563880c, available in the local AOSP checkout, while the ACK source lock
+names r584948c, absent from that checkout. Qualify the compiler and verified
+firmware separately rather than silently replacing either input.
+
 **Kernel input review.** The local G02 `build-source-clean` HEAD `297a045204af977da9ed0ac4a1241542fa3be9bc` has the pinned ACK parent above but 25 modified and 13 untracked entries. Preserve them. The Android manifest pins `kernel/configs` at `553fd8d034110b4a63834e676533f5cc4c5e0089`, where `c/android-6.18/android-base.config` is empty. The recovered fragment checker returned 1 for BOOT28 `googlebook/ack-build28.config` against `ps4-ack{,-hardware,-peripherals,-android}.cfg`. It enables `CONFIG_PS4_CCP` while the Android fragment requests it unset. The parity script treats `hardware-ccp` and `android` as alternatives. Reconcile the intended profile before compiling. Build 28 also records Clang r563880c, distinct from the source lock above.
 
 **Host-tested format only.** The historical G02 K27 Rust Binder `bzImage` (6.18.21-ps4-boot-test+, SHA-256 `1a1eda9401a871141b9ab98be3dae575e6792571cfdf8417996abfb88685b4f3`) matched the prior K27 build output. Its extracted config matched that build's `.config` (SHA-256 `6380ee47e65c16e2c79a36b2e494f0fe382bad842c35a19d2bf318e3e97de4b1`). This does not identify every historical source change.
