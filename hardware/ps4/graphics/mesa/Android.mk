@@ -21,7 +21,7 @@ LOCAL_MULTILIB := 64
 LOCAL_VENDOR_MODULE := true
 LOCAL_MODULE_RELATIVE_PATH := egl
 LOCAL_PREBUILT_MODULE_FILE := $(OUT_DIR)/ps4-mesa/prebuilts/libEGL_mesa.so
-LOCAL_SHARED_LIBRARIES := libgallium_dri libcutils libhardware liblog libnativewindow libsync libdrm
+LOCAL_SHARED_LIBRARIES := libgallium_dri libcutils libhardware liblog libnativewindow libsync libui libdrm
 LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
@@ -57,6 +57,6 @@ LOCAL_MULTILIB := 64
 LOCAL_VENDOR_MODULE := true
 LOCAL_MODULE_RELATIVE_PATH := hw
 LOCAL_PREBUILT_MODULE_FILE := $(OUT_DIR)/ps4-mesa/prebuilts/vulkan.radeon.so
-LOCAL_SHARED_LIBRARIES := libc++ libcutils libhardware liblog libnativewindow libsync libdrm_amdgpu libdrm libz
+LOCAL_SHARED_LIBRARIES := libc++ libcutils libhardware liblog libnativewindow libsync libui libdrm_amdgpu libdrm libz
 LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
