@@ -1,0 +1,23 @@
+--- a/drivers/iommu/amd/iommu.c
++++ b/drivers/iommu/amd/iommu.c
+@@ -3029,12 +3029,14 @@
+ 	if (dev_is_pci(dev) && to_pci_dev(dev)->untrusted)
+ 		return IOMMU_DOMAIN_DMA;
+ 
+-	/* Preserve the original PS4 DMA policy; untrusted devices stay mapped. */
+-	if (ps4sb_status() >= 0 && !ps4_is_baikal())
+-		return IOMMU_DOMAIN_IDENTITY;
+-	if (amd_iommu_ps4_baikal_sony_device(dev) &&
+-	    !cc_platform_has(CC_ATTR_MEM_ENCRYPT) && !amd_iommu_snp_en)
+-		return IOMMU_DOMAIN_IDENTITY;
++	/* Preserve the legacy policy only when isolation was not requested. */
++	if (!amd_iommu_force_isolation) {
++		if (ps4sb_status() >= 0 && !ps4_is_baikal())
++			return IOMMU_DOMAIN_IDENTITY;
++		if (amd_iommu_ps4_baikal_sony_device(dev) &&
++		    !cc_platform_has(CC_ATTR_MEM_ENCRYPT) && !amd_iommu_snp_en)
++			return IOMMU_DOMAIN_IDENTITY;
++	}
+ 
+ 	/*
+ 	 * Do not identity map IOMMUv2 capable devices when:
