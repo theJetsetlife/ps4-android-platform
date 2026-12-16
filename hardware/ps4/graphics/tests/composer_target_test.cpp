@@ -391,8 +391,22 @@ int main() {
     check(!display.validateClientComposition(4, {}, validation));
     autoVsync = true;
     ndk::ScopedFileDescriptor fence;
+    int acquirePipe[2];
+    check(pipe(acquirePipe) == 0);
+    ClientTarget delayed;
+    delayed.buffer.slot = 0;
+    delayed.buffer.fence.set(acquirePipe[0]);
+    check(!display.prepare(delayed, out));
+    const int submittedSets = sets;
+    const int submittedFlips = flips;
+    ready = 0;
+    check(display.presentWithFence(out, 4, 10, fence, cleanup) == -ETIMEDOUT);
+    check(sets == submittedSets && flips == submittedFlips && out.framebuffer && fence.get() < 0);
+    check(write(acquirePipe[1], "x", 1) == 1);
+    ready = 1;
     check(!display.presentWithFence(out, 4, 100, fence, cleanup));
     check(fence.get() >= 0 && !cleanup && !out.framebuffer);
+    close(acquirePipe[1]);
     autoVsync = false;
 
     disableError = EIO;

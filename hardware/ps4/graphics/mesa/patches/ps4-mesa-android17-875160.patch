@@ -1,0 +1,365 @@
+diff --git a/include/pci_ids/radeonsi_pci_ids.h b/include/pci_ids/radeonsi_pci_ids.h
+index 8c4567e8483..49f8ae7513d 100644
+--- a/include/pci_ids/radeonsi_pci_ids.h
++++ b/include/pci_ids/radeonsi_pci_ids.h
+@@ -122,6 +122,11 @@ CHIPSET(0x985D, KABINI)
+ CHIPSET(0x985E, KABINI)
+ CHIPSET(0x985F, KABINI)
+ 
++CHIPSET(0x9920, LIVERPOOL)
++CHIPSET(0x9922, LIVERPOOL)
++CHIPSET(0x9923, LIVERPOOL)
++CHIPSET(0x9924, GLADIUS)
++
+ CHIPSET(0x1304, KAVERI)
+ CHIPSET(0x1305, KAVERI)
+ CHIPSET(0x1306, KAVERI)
+diff --git a/src/amd/addrlib/src/amdgpu_asic_addr.h b/src/amd/addrlib/src/amdgpu_asic_addr.h
+index 58e4be056d8..24314e10eb5 100644
+--- a/src/amd/addrlib/src/amdgpu_asic_addr.h
++++ b/src/amd/addrlib/src/amdgpu_asic_addr.h
+@@ -62,7 +62,9 @@
+ #define AMDGPU_HAWAII_RANGE     0x28, 0x3C //# 40 <= x < 60
+ 
+ #define AMDGPU_SPECTRE_RANGE    0x01, 0x41 //#   1 <= x < 65
+-#define AMDGPU_SPOOKY_RANGE     0x41, 0x81 //#  65 <= x < 129
++#define AMDGPU_SPOOKY_RANGE     0x41, 0x61 //#  65 <= x < 97
++#define AMDGPU_STARSHA_RANGE    0x61, 0x71 //# PS4 Liverpool
++#define AMDGPU_STARSHP_RANGE    0x71, 0x81 //# PS4 Gladius
+ #define AMDGPU_KALINDI_RANGE    0x81, 0xA1 //# 129 <= x < 161
+ #define AMDGPU_GODAVARI_RANGE   0xA1, 0xFF //# 161 <= x < max
+ 
+@@ -136,6 +138,8 @@
+ 
+ #define ASICREV_IS_SPECTRE(r)          ASICREV_IS(r, SPECTRE)
+ #define ASICREV_IS_SPOOKY(r)           ASICREV_IS(r, SPOOKY)
++#define ASICREV_IS_STARSHA(r)          ASICREV_IS(r, STARSHA)
++#define ASICREV_IS_STARSHP(r)          ASICREV_IS(r, STARSHP)
+ #define ASICREV_IS_KALINDI(r)          ASICREV_IS(r, KALINDI)
+ #define ASICREV_IS_KALINDI_GODAVARI(r) ASICREV_IS(r, GODAVARI)
+ 
+diff --git a/src/amd/common/ac_gpu_info.c b/src/amd/common/ac_gpu_info.c
+index 928e2ce798e..6ac2a489b17 100644
+--- a/src/amd/common/ac_gpu_info.c
++++ b/src/amd/common/ac_gpu_info.c
+@@ -649,6 +649,8 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
+       case FAMILY_KV:
+          identify_chip2(SPECTRE, KAVERI);
+          identify_chip2(SPOOKY, KAVERI);
++         identify_chip2(STARSHA, LIVERPOOL);
++         identify_chip2(STARSHP, GLADIUS);
+          identify_chip2(KALINDI, KABINI);
+          identify_chip2(GODAVARI, KABINI);
+          break;
+@@ -2146,6 +2148,8 @@ int ac_get_gs_table_depth(enum amd_gfx_level gfx_level, enum radeon_family famil
+    case CHIP_TAHITI:
+    case CHIP_PITCAIRN:
+    case CHIP_VERDE:
++   case CHIP_LIVERPOOL:
++   case CHIP_GLADIUS:
+    case CHIP_BONAIRE:
+    case CHIP_HAWAII:
+    case CHIP_TONGA:
+@@ -2209,6 +2213,15 @@ void ac_get_raster_config(const struct radeon_info *info, uint32_t *raster_confi
+       raster_config = 0x16000012;
+       raster_config_1 = 0x0000002a;
+       break;
++   /* PS4 Liverpool (2 SEs) and Gladius (4 SEs) report the same base raster map. */
++   case CHIP_LIVERPOOL:
++      raster_config = 0x2a00161a;
++      raster_config_1 = 0x00000000;
++      break;
++   case CHIP_GLADIUS:
++      raster_config = 0x2a00161a;
++      raster_config_1 = 0x0000002e;
++      break;
+    /* 4 SEs / 16 RBs */
+    case CHIP_HAWAII:
+    case CHIP_FIJI:
+diff --git a/src/amd/common/amd_family.c b/src/amd/common/amd_family.c
+index 2162223b1d0..96b36de7f5e 100644
+--- a/src/amd/common/amd_family.c
++++ b/src/amd/common/amd_family.c
+@@ -19,6 +19,8 @@ const char *ac_get_family_name(enum radeon_family family)
+    CASE(OLAND);
+    CASE(HAINAN);
+    CASE(BONAIRE);
++   CASE(LIVERPOOL);
++   CASE(GLADIUS);
+    CASE(KABINI);
+    CASE(KAVERI);
+    CASE(HAWAII);
+@@ -104,6 +106,8 @@ const char *ac_get_llvm_processor_name(enum radeon_family family)
+    case CHIP_HAINAN:
+       return "hainan";
+    case CHIP_BONAIRE:
++   case CHIP_LIVERPOOL:
++   case CHIP_GLADIUS:
+       return "bonaire";
+    case CHIP_KABINI:
+       return "kabini";
+diff --git a/src/amd/common/amd_family.h b/src/amd/common/amd_family.h
+index 5221b04c96d..9a64bfff58a 100644
+--- a/src/amd/common/amd_family.h
++++ b/src/amd/common/amd_family.h
+@@ -80,6 +80,9 @@ enum radeon_family
+    CHIP_HAINAN,
+    /* GFX7 (Sea Islands) */
+    CHIP_BONAIRE,
++   /* PS4 Liverpool (Fat/Slim) and Gladius (Pro), both GFX7. */
++   CHIP_LIVERPOOL,
++   CHIP_GLADIUS,
+    CHIP_KAVERI,
+    CHIP_KABINI,
+    CHIP_HAWAII,         /* Radeon 290, 390 */
+diff --git a/src/amd/compiler/aco_ir.cpp b/src/amd/compiler/aco_ir.cpp
+index 1b370b39569..d6e4c467574 100644
+--- a/src/amd/compiler/aco_ir.cpp
++++ b/src/amd/compiler/aco_ir.cpp
+@@ -70,6 +70,7 @@ init_program(Program* program, Stage stage, const struct aco_shader_info* info,
+    program->config = config;
+    program->info = *info;
+    program->gfx_level = options->gfx_level;
++   program->dev.no_flat_global = options->family == CHIP_LIVERPOOL || options->family == CHIP_GLADIUS;
+    program->wave_size = info->wave_size;
+    program->lane_mask = program->wave_size == 32 ? s1 : s2;
+    program->preserve_s2 = info->vs.preserve_s2;
+diff --git a/src/amd/compiler/aco_ir.h b/src/amd/compiler/aco_ir.h
+index e12c0e7d6bc..efae4d66475 100644
+--- a/src/amd/compiler/aco_ir.h
++++ b/src/amd/compiler/aco_ir.h
+@@ -2286,6 +2286,7 @@ struct DeviceInfo {
+    bool sram_ecc_enabled = false;
+    bool has_point_sample_accel = false;
+    bool has_gfx6_mrt_export_bug = false;
++   bool no_flat_global = false;
+ 
+    int32_t scratch_global_offset_min;
+    int32_t scratch_global_offset_max;
+diff --git a/src/amd/compiler/instruction_selection/aco_select_nir_intrinsics.cpp b/src/amd/compiler/instruction_selection/aco_select_nir_intrinsics.cpp
+index 977f870d5a7..84bf8842efc 100644
+--- a/src/amd/compiler/instruction_selection/aco_select_nir_intrinsics.cpp
++++ b/src/amd/compiler/instruction_selection/aco_select_nir_intrinsics.cpp
+@@ -851,7 +851,8 @@ lower_global_address(isel_context* ctx, Builder& bld, uint32_t offset_in, Temp*
+    Format format = Format::MUBUF;
+    if (bld.program->gfx_level >= GFX9)
+       format = Format::GLOBAL;
+-   else if (bld.program->gfx_level >= GFX7 && address.type() == RegType::vgpr)
++   else if (bld.program->gfx_level >= GFX7 && address.type() == RegType::vgpr &&
++            !bld.program->dev.no_flat_global)
+       format = Format::FLAT;
+ 
+    uint64_t max_const_offset_plus_one =
+@@ -882,7 +883,8 @@ lower_global_address(isel_context* ctx, Builder& bld, uint32_t offset_in, Temp*
+       if (offset.id() &&
+           (address.type() == RegType::vgpr ? offset.type() != RegType::sgpr
+                                            : add_might_overflow(ctx, offset_src, const_offset))) {
+-         if (offset.type() == RegType::vgpr && bld.program->gfx_level > GFX6) {
++         if (offset.type() == RegType::vgpr && address.type() == RegType::sgpr &&
++             bld.program->gfx_level > GFX6) {
+             assert(address.type() == RegType::sgpr);
+             address = add64_const64(bld, address, const_offset);
+             const_offset = 0;
+@@ -969,7 +971,8 @@ global_load_callback(Builder& bld, const LoadEmitInfo& info, unsigned bytes_need
+    RegClass rc = RegClass::get(RegType::vgpr, bytes_size);
+    Temp val = rc == info.dst.regClass() ? info.dst : bld.tmp(rc);
+    if (use_mubuf) {
+-      assert(bld.program->gfx_level == GFX6 || addr.type() != RegType::vgpr);
++      assert(bld.program->gfx_level == GFX6 || bld.program->dev.no_flat_global ||
++             addr.type() != RegType::vgpr);
+ 
+       aco_ptr<Instruction> mubuf{
+          create_instruction(op, Format::MUBUF, 3 + 2 * info.disable_wqm, 1)};
+@@ -2480,7 +2483,8 @@ visit_store_global(isel_context* ctx, nir_intrinsic_instr* instr)
+          init_disable_wqm(bld, flat->flatlike(), true);
+          ctx->block->instructions.emplace_back(std::move(flat));
+       } else {
+-         assert(ctx->options->gfx_level == GFX6 || write_address.type() != RegType::vgpr);
++         assert(ctx->options->gfx_level == GFX6 || ctx->program->dev.no_flat_global ||
++                write_address.type() != RegType::vgpr);
+ 
+          aco_opcode op = get_buffer_store_op(write_datas[i].bytes());
+ 
+@@ -2623,7 +2627,8 @@ visit_global_atomic(isel_context* ctx, nir_intrinsic_instr* instr)
+       init_disable_wqm(bld, flat->flatlike(), true);
+       ctx->block->instructions.emplace_back(std::move(flat));
+    } else {
+-      assert(ctx->options->gfx_level == GFX6 || addr.type() != RegType::vgpr);
++      assert(ctx->options->gfx_level == GFX6 || ctx->program->dev.no_flat_global ||
++             addr.type() != RegType::vgpr);
+ 
+       UNUSED aco_opcode image_op;
+       translate_buffer_image_atomic_op(nir_op, &op32, &op64, &image_op);
+diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
+index bc743563570..8d4167a2ef8 100644
+--- a/src/amd/vulkan/radv_cmd_buffer.c
++++ b/src/amd/vulkan/radv_cmd_buffer.c
+@@ -7070,7 +7070,7 @@ radv_get_ia_multi_vgt_param(struct radv_cmd_buffer *cmd_buffer, bool instanced_d
+       /* Hawaii hangs if instancing is enabled and WD_SWITCH_ON_EOP is 0.
+        * We don't know that for indirect drawing, so treat it as
+        * always problematic. */
+-      if (gpu_info->family == CHIP_HAWAII) {
++      if (gpu_info->family == CHIP_HAWAII || gpu_info->family == CHIP_GLADIUS) {
+          if (instanced_draw || indirect_draw)
+             wd_switch_on_eop = true;
+ 
+@@ -7104,7 +7104,7 @@ radv_get_ia_multi_vgt_param(struct radv_cmd_buffer *cmd_buffer, bool instanced_d
+ 
+       /* Required by Hawaii and, for some special cases, by GFX8. */
+       if (ia_switch_on_eoi &&
+-          (gpu_info->family == CHIP_HAWAII ||
++          (gpu_info->family == CHIP_HAWAII || gpu_info->family == CHIP_GLADIUS ||
+            (gpu_info->gfx_level == GFX8 &&
+             /* max primgroup in wave is always 2 - leave this for documentation */
+             (radv_cmdbuf_has_stage(cmd_buffer, MESA_SHADER_GEOMETRY) || max_primgroup_in_wave != 2))))
+@@ -7126,7 +7126,7 @@ radv_get_ia_multi_vgt_param(struct radv_cmd_buffer *cmd_buffer, bool instanced_d
+        * The hw doc says all multi-SE chips are affected, but amdgpu-pro Vulkan
+        * only applies it to Hawaii. Do what amdgpu-pro Vulkan does.
+        */
+-      if (gpu_info->family == CHIP_HAWAII && ia_switch_on_eoi) {
++      if ((gpu_info->family == CHIP_HAWAII || gpu_info->family == CHIP_GLADIUS) && ia_switch_on_eoi) {
+          bool set_vgt_flush = indirect_draw;
+          if (!set_vgt_flush && instanced_draw) {
+             uint32_t num_prims = radv_prims_for_vertices(&prim_vertex_count, draw_vertex_count);
+@@ -7176,6 +7176,8 @@ radv_emit_ia_multi_vgt_param(struct radv_cmd_buffer *cmd_buffer, bool instanced_
+       if (gpu_info->gfx_level == GFX9) {
+          radeon_set_uconfig_reg_idx(&pdev->info, R_030960_IA_MULTI_VGT_PARAM, 4, ia_multi_vgt_param);
+       } else if (gpu_info->gfx_level >= GFX7) {
++         if (gpu_info->family == CHIP_GLADIUS)
++            radeon_set_uconfig_reg_idx(&pdev->info, R_030960_IA_MULTI_VGT_PARAM, 4, ia_multi_vgt_param);
+          radeon_set_context_reg_idx(R_028AA8_IA_MULTI_VGT_PARAM, 1, ia_multi_vgt_param);
+       } else {
+          radeon_set_context_reg(R_028AA8_IA_MULTI_VGT_PARAM, ia_multi_vgt_param);
+@@ -13113,7 +13115,8 @@ radv_after_draw(struct radv_cmd_buffer *cmd_buffer)
+     * It must be done after drawing.
+     */
+    if (radv_is_streamout_enabled(cmd_buffer) &&
+-       (gpu_info->family == CHIP_HAWAII || gpu_info->family == CHIP_TONGA || gpu_info->family == CHIP_FIJI)) {
++       (gpu_info->family == CHIP_HAWAII || gpu_info->family == CHIP_GLADIUS ||
++        gpu_info->family == CHIP_TONGA || gpu_info->family == CHIP_FIJI)) {
+       cmd_buffer->state.flush_bits |= RADV_CMD_FLAG_VGT_STREAMOUT_SYNC;
+    }
+ 
+diff --git a/src/amd/vulkan/radv_physical_device.c b/src/amd/vulkan/radv_physical_device.c
+index ff8009caeb3..77661104820 100644
+--- a/src/amd/vulkan/radv_physical_device.c
++++ b/src/amd/vulkan/radv_physical_device.c
+@@ -2479,7 +2479,8 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
+ 
+    pdev->use_fmask = pdev->info.compiler_info.has_fmask && !(instance->debug_flags & RADV_DEBUG_NO_FMASK);
+ 
+-   pdev->use_hiz = !(instance->debug_flags & RADV_DEBUG_NO_HIZ);
++   pdev->use_hiz = !(instance->debug_flags & RADV_DEBUG_NO_HIZ) &&
++                   pdev->info.family != CHIP_LIVERPOOL && pdev->info.family != CHIP_GLADIUS;
+ 
+    if (pdev->info.gfx_level == GFX12) {
+       const char *gfx12_hiz_wa_str = instance->drirc.performance.gfx12_hiz_wa;
+diff --git a/src/gallium/drivers/radeonsi/si_state_draw.cpp b/src/gallium/drivers/radeonsi/si_state_draw.cpp
+index 9410e84b56e..449eaa2c531 100644
+--- a/src/gallium/drivers/radeonsi/si_state_draw.cpp
++++ b/src/gallium/drivers/radeonsi/si_state_draw.cpp
+@@ -844,7 +844,8 @@ static unsigned si_get_init_multi_vgt_param(struct si_screen *sscreen, union si_
+       /* Hawaii hangs if instancing is enabled and WD_SWITCH_ON_EOP is 0.
+        * We don't know that for indirect drawing, so treat it as
+        * always problematic. */
+-      if (sscreen->info.family == CHIP_HAWAII && key->u.uses_instancing)
++      if ((sscreen->info.family == CHIP_HAWAII || sscreen->info.family == CHIP_GLADIUS) &&
++          key->u.uses_instancing)
+          wd_switch_on_eop = true;
+ 
+       /* Performance recommendation for 4 SE Gfx7-8 parts if
+@@ -871,7 +872,7 @@ static unsigned si_get_init_multi_vgt_param(struct si_screen *sscreen, union si_
+ 
+       /* Required by Hawaii and, for some special cases, by GFX8. */
+       if (ia_switch_on_eoi &&
+-          (sscreen->info.family == CHIP_HAWAII ||
++          (sscreen->info.family == CHIP_HAWAII || sscreen->info.family == CHIP_GLADIUS ||
+            (sscreen->info.gfx_level == GFX8 && (key->u.uses_gs || max_primgroup_in_wave != 2))))
+          partial_vs_wave = true;
+ 
+@@ -1025,7 +1026,8 @@ static unsigned si_get_ia_multi_vgt_param(struct si_context *sctx,
+        * only applies it to Hawaii. Do what Vulkan does.
+        */
+       if (GFX_VERSION == GFX7 &&
+-          sctx->family == CHIP_HAWAII && G_028AA8_SWITCH_ON_EOI(ia_multi_vgt_param) &&
++          (sctx->family == CHIP_HAWAII || sctx->family == CHIP_GLADIUS) &&
++          G_028AA8_SWITCH_ON_EOI(ia_multi_vgt_param) &&
+           num_instanced_prims_less_than<IS_DRAW_VERTEX_STATE>(indirect, prim, min_vertex_count,
+                                                               instance_count, 2, sctx->patch_vertices)) {
+          /* The cache flushes should have been emitted already. */
+@@ -1222,6 +1224,10 @@ static void si_emit_ia_multi_vgt_param(struct si_context *sctx,
+                                      AC_TRACKED_IA_MULTI_VGT_PARAM_UCONFIG,
+                                      4, ia_multi_vgt_param);
+    } else if (GFX_VERSION >= GFX7) {
++      if (sctx->family == CHIP_GLADIUS)
++         radeon_opt_set_uconfig_reg_idx(R_030960_IA_MULTI_VGT_PARAM,
++                                        AC_TRACKED_IA_MULTI_VGT_PARAM_UCONFIG,
++                                        4, ia_multi_vgt_param);
+       radeon_opt_set_context_reg_idx(R_028AA8_IA_MULTI_VGT_PARAM,
+                                      AC_TRACKED_IA_MULTI_VGT_PARAM, 1, ia_multi_vgt_param);
+    } else {
+@@ -2578,7 +2584,7 @@ static void si_draw(struct pipe_context *ctx,
+ 
+    /* Workaround for a VGT hang when streamout is enabled.
+     * It must be done after drawing. */
+-   if (((GFX_VERSION == GFX7 && sctx->family == CHIP_HAWAII) ||
++   if (((GFX_VERSION == GFX7 && (sctx->family == CHIP_HAWAII || sctx->family == CHIP_GLADIUS)) ||
+         (GFX_VERSION == GFX8 && (sctx->family == CHIP_TONGA || sctx->family == CHIP_FIJI))) &&
+        si_get_streamout_enable_state(sctx)) {
+       radeon_begin(&sctx->gfx_cs);
+diff --git a/src/gallium/winsys/radeon/drm/radeon_drm_winsys.c b/src/gallium/winsys/radeon/drm/radeon_drm_winsys.c
+index e748eab22f9..eee56c677a4 100644
+--- a/src/gallium/winsys/radeon/drm/radeon_drm_winsys.c
++++ b/src/gallium/winsys/radeon/drm/radeon_drm_winsys.c
+@@ -329,6 +329,8 @@ static bool do_winsys_init(struct radeon_drm_winsys *ws)
+       ws->info.gfx_level = GFX6;
+       break;
+    case CHIP_BONAIRE:
++   case CHIP_LIVERPOOL:
++   case CHIP_GLADIUS:
+    case CHIP_KAVERI:
+    case CHIP_KABINI:
+    case CHIP_HAWAII:
+@@ -542,6 +544,8 @@ static bool do_winsys_init(struct radeon_drm_winsys *ws)
+    case CHIP_VERDE:
+    case CHIP_OLAND:
+    case CHIP_BONAIRE:
++   case CHIP_LIVERPOOL:
++   case CHIP_GLADIUS:
+    case CHIP_KAVERI:
+       ws->info.max_tcc_blocks = 4;
+       break;
+@@ -571,9 +575,11 @@ static bool do_winsys_init(struct radeon_drm_winsys *ws)
+       case CHIP_TAHITI:
+       case CHIP_PITCAIRN:
+       case CHIP_BONAIRE:
++      case CHIP_LIVERPOOL:
+          ws->info.max_se = 2;
+          break;
+       case CHIP_HAWAII:
++      case CHIP_GLADIUS:
+          ws->info.max_se = 4;
+          break;
+       }
+@@ -669,6 +675,8 @@ static bool do_winsys_init(struct radeon_drm_winsys *ws)
+    case CHIP_VERDE:
+    case CHIP_HAINAN:
+    case CHIP_BONAIRE:
++   case CHIP_LIVERPOOL:
++   case CHIP_GLADIUS:
+    case CHIP_KAVERI:
+       ws->info.l2_cache_size = ws->info.num_tcc_blocks * 128 * 1024;
+       break;
+diff --git a/src/gallium/winsys/radeon/drm/radeon_surface.c b/src/gallium/winsys/radeon/drm/radeon_surface.c
+index 50742f6f22a..cf2512510c9 100644
+--- a/src/gallium/winsys/radeon/drm/radeon_surface.c
++++ b/src/gallium/winsys/radeon/drm/radeon_surface.c
+@@ -77,6 +77,8 @@ enum radeon_family {
+     CHIP_OLAND,
+     CHIP_HAINAN,
+     CHIP_BONAIRE,
++    CHIP_LIVERPOOL,
++    CHIP_GLADIUS,
+     CHIP_KAVERI,
+     CHIP_KABINI,
+     CHIP_HAWAII,

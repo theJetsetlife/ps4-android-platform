@@ -5,18 +5,21 @@ and Pro PlayStation 4 systems. This repository contains the PS4 device
 configuration, hardware services and build tools. The full AOSP source tree
 and proprietary Googlebook Ruby inputs are separate.
 
-**Status — integration in progress.** No bootable PS4 product image or
-physical console operation has been verified. See the [engineering
-handoff](docs/HANDOFF.md) for the latest evidence and open work.
+**Status — integrated product build in progress.** The ACK 6.18.21 kernel has
+been rebuilt and linked into the product build; the pinned Android 17 Mesa
+overlay compiled RADV, RadeonSI, EGL and GLES. The full `droid` build is still
+running. No completed verification image, PS4 boot, or physical console
+operation is claimed. See the [engineering handoff](docs/HANDOFF.md) for
+evidence and remaining work.
 
 ## Platform status
 
 | Area | Current evidence | Still to verify |
 | --- | --- | --- |
-| Graphics | The product selects Mesa RADV for Vulkan and retains RadeonSI for OpenGL ES. Both use the Android display stack with Composer3, minigbm and DRM/KMS. | Driver builds, GPU capabilities, buffer and fence interoperability, and HDMI output. Vulkan is not forced for HWUI or SurfaceFlinger. |
+| Graphics | Android 17 Mesa is pinned at `875160ed32cc5bc32777fa04870a0a57ed38c987` with a hash-checked PS4 overlay. RADV, RadeonSI, EGL and GLES compiled in the current run. Composer3 acquire-fence handling and host regression coverage are present. | Installed artifact verification, GPU capabilities, buffer and fence interoperability, and HDMI output. Vulkan is not forced for HWUI or SurfaceFlinger. |
 | [Ruby Desktop](docs/RUBY-DESKTOP.md) | Input hashes and signatures were checked for build `17068098`. The Android build graph selects four signed apps for setup, login and the launcher. | Installed bytes, permissions, desktop services, native bridge compatibility and runtime behavior. |
-| [Kernel](docs/BOOT-INTEGRATION.md) | Android common 6.18.21 is the primary candidate. Linux 7.3.0 remains a separate experiment. | Resolve local patch provenance, configuration and compiler discrepancies before Kbuild. |
-| Product images | The board requests a content-sized EROFS system image. | Verify the generated filesystem and AVB metadata, kernel handoff, PS4 boot chain and loader requirements. |
+| [Kernel](docs/BOOT-INTEGRATION.md) | ACK 6.18.21 Kbuild completed with the PS4 IOMMU policy patch; release is `6.18.21-ps4-boot-test+`. The exact kernel artifact is SHA-256 checked before product linkage. Linux 7.3.0 remains a separate experiment. | Kernel configuration/artifact qualification and hardware DMA validation remain incomplete. |
+| Product images | Android v4 `boot.img` and `init_boot.img` generation is enabled for verification; the full product build is running. | Verify image freshness, contents, AVB metadata and reproducibility. The actual PS4 boot chain, partition layout and loader requirements remain unqualified. |
 
 ## Build the Android product
 
@@ -31,15 +34,17 @@ lunch ps4_android-cp2a-eng
 ```
 
 The [integrated build](BUILDING.md#integrated-product-build) builds Android
-dependencies and Ruby modules together, stages the Mesa drivers, then runs
-`droid`. It checks the installed APK hashes and requires a nonempty
-`system.img`. Check free space before and after builds. Record verification
-results and discard transient images as described in [requests.md](requests.md).
+dependencies and Ruby modules together, stages the Mesa drivers, links the
+hash-verified ACK kernel, then runs `droid`. It checks installed Ruby inputs
+and requires `boot.img`, `init_boot.img` and `system.img`. Record verification
+results and discard transient generated images as described in
+[requests.md](requests.md).
 
 Kernel qualification and compilation can proceed independently of Ruby
-and boot packaging. Product image builds are permitted for verification
-during integration. A successful build alone cannot establish PS4 boot
-compatibility. Physical deployment and testing require separate authorization.
+integration and Android boot-image packaging. Product image builds are
+permitted for verification during integration. A successful build alone
+cannot establish PS4 boot compatibility. Physical deployment and testing
+require separate authorization.
 
 Contributors should read [AGENTS.md](AGENTS.md), the [project requirements
 and acceptance gates](requests.md) and the [architecture](docs/ARCHITECTURE.md).

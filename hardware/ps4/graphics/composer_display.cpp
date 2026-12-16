@@ -292,16 +292,47 @@ int ComposerDisplay::presentWithFence(PreparedTarget &prepared, uint64_t cookie,
     cleanupError = 0;
     if (timeoutMs <= 0 || cache.kms_fd < 0)
         return -EINVAL;
-    // Check sync-file export before committing a frame to the display.
-    int exported = ps4_completed_present_fence(cache.kms_fd);
-    if (exported < 0)
-        return exported;
-    ::close(exported);
     const auto deadline = steady_clock::now() + milliseconds(timeoutMs);
     auto remaining = [&]() {
         auto ms = ceil<milliseconds>(deadline - steady_clock::now()).count();
         return ms > 0 ? static_cast<int>(ms) : 0;
     };
+    // Check sync-file export before committing a frame to the display.
+    int exported = ps4_completed_present_fence(cache.kms_fd);
+    if (exported < 0)
+        return exported;
+    ::close(exported);
+    // Composer3's Buffer.fence marks when the client target is safe to read.
+    // Wait before calling the deliberately nonblocking KMS path, using the
+    // same deadline as flip/vblank completion so the whole present stays
+    // bounded by timeoutMs.
+    if (prepared.acquire.get() >= 0) {
+        pollfd acquire = {prepared.acquire.get(), POLLIN, 0};
+        for (;;) {
+            const int ms = remaining();
+            if (!ms)
+                return -ETIMEDOUT;
+            acquire.revents = 0;
+            const int ready = poll(&acquire, 1, ms);
+            if (ready < 0) {
+                if (errno == EINTR)
+                    continue;
+                return -errno;
+            }
+            if (!ready)
+                return -ETIMEDOUT;
+            if (acquire.revents & POLLNVAL)
+                return -EBADF;
+            if (acquire.revents & POLLERR)
+                return -EIO;
+            if (acquire.revents & POLLHUP)
+                return -EIO;
+            if (acquire.revents & POLLIN)
+                break;
+            if (acquire.revents)
+                return -EIO;
+        }
+    }
     int status = present(prepared, cookie, cleanupError);
     if (status < 0)
         return status;

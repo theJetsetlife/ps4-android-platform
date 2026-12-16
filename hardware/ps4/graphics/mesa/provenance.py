@@ -1,5 +1,6 @@
 """Check the effective repo manifest and the Mesa tree used by the PS4 build."""
 import json
+import hashlib
 from pathlib import Path
 import subprocess
 import sys
@@ -7,29 +8,47 @@ import xml.etree.ElementTree as ET
 
 MANIFEST = "0f75e1b6c1a74142563cebbc254004c984893892"
 MESA = "875160ed32cc5bc32777fa04870a0a57ed38c987"
+MESA_PS4_PATCH = Path(__file__).resolve().parent / "patches/ps4-mesa-android17-875160.patch"
 
 
 def output(directory, *args):
     return subprocess.check_output(args, cwd=directory, text=True).strip()
 
 
-def check_tree(directory, expected):
+def check_head(directory, expected):
     actual = output(directory, "git", "rev-parse", "HEAD")
     if actual != expected:
         raise SystemExit(f"{directory}: expected {expected}, got {actual}")
-    if output(directory, "git", "status", "--porcelain", "--untracked-files=all"):
-        raise SystemExit(f"{directory}: local changes, refusing an unpinned build")
     return actual
 
 
 def sources(top):
-    manifest = check_tree(top / ".repo/manifests", MANIFEST)
+    manifest = check_head(top / ".repo/manifests", MANIFEST)
     # Without -r: check what repo requests, independently of the local HEAD.
     root = ET.fromstring(output(top, "repo", "manifest"))
     projects = root.findall("./project[@path='external/mesa3d']")
     if len(projects) != 1 or projects[0].get("revision") != MESA:
         raise SystemExit(f"Effective manifest must pin external/mesa3d to {MESA}")
-    return {"manifest": manifest, "mesa": check_tree(top / "external/mesa3d", MESA)}
+    mesa_dir = top / "external/mesa3d"
+    mesa = check_head(mesa_dir, MESA)
+    expected = MESA_PS4_PATCH.read_bytes()
+    status = output(mesa_dir, "git", "status", "--porcelain", "--untracked-files=all")
+    actual = subprocess.check_output(
+        ["git", "diff", "--binary", "HEAD"], cwd=mesa_dir
+    )
+    if not status:
+        subprocess.run(["git", "apply", str(MESA_PS4_PATCH)], cwd=mesa_dir, check=True)
+        status = output(mesa_dir, "git", "status", "--porcelain", "--untracked-files=all")
+        actual = subprocess.check_output(
+            ["git", "diff", "--binary", "HEAD"], cwd=mesa_dir
+        )
+    if not status or "?? " in status or actual != expected:
+        raise SystemExit(f"{mesa_dir}: expected only the pinned PS4 Mesa overlay")
+    return {
+        "manifest": manifest,
+        "mesa": mesa,
+        "mesa_ps4_patch_sha256": hashlib.sha256(expected).hexdigest(),
+    }
 
 
 def strict_value(options):

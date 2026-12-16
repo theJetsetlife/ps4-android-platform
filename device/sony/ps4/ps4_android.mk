@@ -30,9 +30,10 @@ PRODUCT_VENDOR_PROPERTIES += \
 # Size system.img from its contents without assuming a super partition.
 PRODUCT_USE_DYNAMIC_PARTITION_SIZE := true
 
-# No qualified kernel or loader handoff yet.
-PRODUCT_BUILD_BOOT_IMAGE := false
-PRODUCT_BUILD_INIT_BOOT_IMAGE := false
+# Build Android product boot containers for verification. Header v4 and this
+# kernel/init_boot linkage are not claims about the PS4 loader contract.
+PRODUCT_BUILD_BOOT_IMAGE := true
+PRODUCT_BUILD_INIT_BOOT_IMAGE := true
 PRODUCT_BUILD_VENDOR_BOOT_IMAGE := false
 PRODUCT_BUILD_RECOVERY_IMAGE := false
 
