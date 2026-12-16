@@ -37,6 +37,9 @@ RadeonSI and the EGL/GLES libraries compiled and were staged on 2026-12-15.
 The subsequent `droid` build is in progress. No completed product image,
 installed-content verification or runtime result is available yet. The
 compiler and library configuration remains subject to artifact and ABI review.
+An interim [deprecation warning inventory](BUILD-DEPRECATIONS.md) records the
+live build's observed diagnostics. Refresh it from the final log after the
+build completes; the current inventory is not a completed-build report.
 
 ## Immediate next work
 
