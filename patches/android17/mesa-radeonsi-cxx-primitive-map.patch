@@ -1,0 +1,50 @@
+# Android 17 source patch
+# Project: external/mesa3d
+# Base revision: see patches/android17/README.md
+
+diff --git a/src/gallium/drivers/radeonsi/si_state_draw.cpp b/src/gallium/drivers/radeonsi/si_state_draw.cpp
+--- a/src/gallium/drivers/radeonsi/si_state_draw.cpp
++++ b/src/gallium/drivers/radeonsi/si_state_draw.cpp
+@@ -608,21 +608,23 @@
+ {
+-   static const unsigned prim_conv[] = {
+-      [MESA_PRIM_POINTS] = V_008958_DI_PT_POINTLIST,
+-      [MESA_PRIM_LINES] = V_008958_DI_PT_LINELIST,
+-      [MESA_PRIM_LINE_LOOP] = V_008958_DI_PT_LINELOOP,
+-      [MESA_PRIM_LINE_STRIP] = V_008958_DI_PT_LINESTRIP,
+-      [MESA_PRIM_TRIANGLES] = V_008958_DI_PT_TRILIST,
+-      [MESA_PRIM_TRIANGLE_STRIP] = V_008958_DI_PT_TRISTRIP,
+-      [MESA_PRIM_TRIANGLE_FAN] = V_008958_DI_PT_TRIFAN,
+-      [MESA_PRIM_QUADS] = V_008958_DI_PT_QUADLIST,
+-      [MESA_PRIM_QUAD_STRIP] = V_008958_DI_PT_QUADSTRIP,
+-      [MESA_PRIM_POLYGON] = V_008958_DI_PT_POLYGON,
+-      [MESA_PRIM_LINES_ADJACENCY] = V_008958_DI_PT_LINELIST_ADJ,
+-      [MESA_PRIM_LINE_STRIP_ADJACENCY] = V_008958_DI_PT_LINESTRIP_ADJ,
+-      [MESA_PRIM_TRIANGLES_ADJACENCY] = V_008958_DI_PT_TRILIST_ADJ,
+-      [MESA_PRIM_TRIANGLE_STRIP_ADJACENCY] = V_008958_DI_PT_TRISTRIP_ADJ,
+-      [MESA_PRIM_PATCHES] = V_008958_DI_PT_PATCH,
+-      [SI_PRIM_RECTANGLE_LIST] = V_008958_DI_PT_RECTLIST};
+-   assert(mode < ARRAY_SIZE(prim_conv));
+-   return prim_conv[mode];
++   assert(mode <= SI_PRIM_RECTANGLE_LIST);
++
++   switch (mode) {
++   case MESA_PRIM_POINTS: return V_008958_DI_PT_POINTLIST;
++   case MESA_PRIM_LINES: return V_008958_DI_PT_LINELIST;
++   case MESA_PRIM_LINE_LOOP: return V_008958_DI_PT_LINELOOP;
++   case MESA_PRIM_LINE_STRIP: return V_008958_DI_PT_LINESTRIP;
++   case MESA_PRIM_TRIANGLES: return V_008958_DI_PT_TRILIST;
++   case MESA_PRIM_TRIANGLE_STRIP: return V_008958_DI_PT_TRISTRIP;
++   case MESA_PRIM_TRIANGLE_FAN: return V_008958_DI_PT_TRIFAN;
++   case MESA_PRIM_QUADS: return V_008958_DI_PT_QUADLIST;
++   case MESA_PRIM_QUAD_STRIP: return V_008958_DI_PT_QUADSTRIP;
++   case MESA_PRIM_POLYGON: return V_008958_DI_PT_POLYGON;
++   case MESA_PRIM_LINES_ADJACENCY: return V_008958_DI_PT_LINELIST_ADJ;
++   case MESA_PRIM_LINE_STRIP_ADJACENCY: return V_008958_DI_PT_LINESTRIP_ADJ;
++   case MESA_PRIM_TRIANGLES_ADJACENCY: return V_008958_DI_PT_TRILIST_ADJ;
++   case MESA_PRIM_TRIANGLE_STRIP_ADJACENCY: return V_008958_DI_PT_TRISTRIP_ADJ;
++   case MESA_PRIM_PATCHES: return V_008958_DI_PT_PATCH;
++   case SI_PRIM_RECTANGLE_LIST: return V_008958_DI_PT_RECTLIST;
++   default: return 0;
++   }
+ }

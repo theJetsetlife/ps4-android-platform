@@ -1,0 +1,12 @@
+# Android 17 source patch
+# Project: frameworks/native
+# Base revision: see patches/android17/README.md
+
+diff --git a/libs/ui/Gralloc4.cpp b/libs/ui/Gralloc4.cpp
+--- a/libs/ui/Gralloc4.cpp
++++ b/libs/ui/Gralloc4.cpp
+@@ -1018,3 +1018,3 @@
+                 mAidlAllocator = AidlIAllocator::fromBinder(ndk::SpAIBinder(
+-                        AServiceManager_getService(kAidlAllocatorServiceName.c_str())));
++                        AServiceManager_checkService(kAidlAllocatorServiceName.c_str())));
+             } else {

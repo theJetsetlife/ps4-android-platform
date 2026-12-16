@@ -1,0 +1,10 @@
+# Android 17 source patch
+# Project: external/minigbm
+# Base revision: ce79bbee67b3e2ea7abb110e1415e9ceceaa6471
+
+diff --git a/cros_gralloc/cros_gralloc_helpers.h b/cros_gralloc/cros_gralloc_helpers.h
+--- a/cros_gralloc/cros_gralloc_helpers.h
++++ b/cros_gralloc/cros_gralloc_helpers.h
+@@ -59 +59 @@
+-    ((sizeof(struct cros_gralloc_handle) - offsetof(cros_gralloc_handle, fds[0])) / sizeof(int));
++    ((sizeof(struct cros_gralloc_handle) - sizeof(native_handle_t)) / sizeof(int));

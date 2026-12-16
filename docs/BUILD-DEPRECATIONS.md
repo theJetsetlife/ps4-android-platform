@@ -88,6 +88,14 @@ The Gralloc4 warning, for example, is in the isolated-process branch of the
 pinned local source. `checkService` and `waitForService` have different
 waiting behavior, so the warning alone does not determine a safe replacement.
 
+Three focused candidate fixes are preserved in
+[`patches/android17`](../patches/android17/README.md): the Minigbm handle-size
+calculation, Gralloc4's isolated-UID allocator lookup, and RadeonSI's C++
+primitive mapping. All three passed `git apply --check` against the current
+pinned Android 17 project trees. They are not applied or compiled. Apply them
+only after the active product build exits, verify the listed focused behavior,
+then continue the same output tree incrementally.
+
 The complete distinct warning lines follow. Counts refer to this snapshot.
 To locate newer diagnostics in the final log, search for `warning:.*deprecat`,
 `deprecated.*warning`, and `\[-Wdeprecated` case-insensitively; also inspect
