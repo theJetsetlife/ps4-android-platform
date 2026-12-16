@@ -101,6 +101,15 @@ The checked [ACK 6.18.21 candidate fragment](device/sony/ps4/kernel/ps4-ack-andr
 records the selected ICC-node and security settings. Its native Kconfig trial,
 historical deviations and remaining qualifications are in
 [boot integration](docs/BOOT-INTEGRATION.md#verification-only-evidence-2026-12-15).
+The candidate IOMMU patch has a focused mocked host smoke test. Point
+`PS4_ACK_SOURCE` at the unmodified pinned patch-tree source and run:
+
+```sh
+PS4_ACK_SOURCE=/path/to/ack/source python3 -m unittest tools.tests.test_kernel_iommu_policy -v
+```
+
+The test applies the patch to a temporary source copy and compiles extracted
+policy functions with mocked devices. It is not a kernel or hardware test.
 
 ```sh
 python3 tools/kernel/check_fragments.py \
