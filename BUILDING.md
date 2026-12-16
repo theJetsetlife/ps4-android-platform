@@ -472,6 +472,10 @@ Set `PS4_MESA_PLATFORM_LD` if the checkout uses a different linker version.
 The staged libraries are written under `$OUT_DIR/ps4-mesa/prebuilts` and
 installed by the product's normal build rules.
 
-Compilation and packaging do not establish PS4 GPU operation. The kernel,
-firmware, buffer allocation and display path still need integration and
-hardware verification when runtime testing resumes.
+Compilation and packaging do not establish PS4 GPU operation. The current ACK
+6.18.21 candidate embeds its AMDGPU firmware in the built-in firmware table,
+and the integrated product build receives the hash-verified kernel artifact.
+Verify those inputs in the completed product images. GPU initialization,
+firmware provenance for all ASIC revisions, buffer allocation, scanout,
+Android presentation and physical operation remain open. See the
+[PS4 GPU firmware and initialization record](docs/PS4-GPU-FIRMWARE.md).

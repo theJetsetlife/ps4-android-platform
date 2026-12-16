@@ -21,6 +21,12 @@ evidence and remaining work.
 | [Kernel](docs/BOOT-INTEGRATION.md) | ACK 6.18.21 Kbuild completed with the PS4 IOMMU policy patch; release is `6.18.21-ps4-boot-test+`. The exact kernel artifact is SHA-256 checked before product linkage. Linux 7.3.0 remains a separate experiment. | Kernel configuration/artifact qualification and hardware DMA validation remain incomplete. |
 | Product images | Android v4 `boot.img` and `init_boot.img` generation is enabled for verification; the full product build is running. | Verify image freshness, contents, AVB metadata and reproducibility. The actual PS4 boot chain, partition layout and loader requirements remain unqualified. |
 
+The kernel's Liverpool/Gladius firmware request paths and built-in firmware
+embedding have been checked against the current `bzImage`. Provenance for an
+alternate set of nine differing GPU firmware blobs, per-console revision
+mapping, and runtime operation on Aeolia, Belize and Baikal remain open. See
+[GPU firmware and initialization evidence](docs/PS4-GPU-FIRMWARE.md).
+
 ## Build the Android product
 
 Follow [BUILDING.md](BUILDING.md) to prepare the Android 17 checkout,

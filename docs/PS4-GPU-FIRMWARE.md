@@ -1,0 +1,189 @@
+# PS4 GPU firmware and initialization status
+
+**Updated:** 2026-12-16
+**Kernel source:** Android Common Kernel 6.18.21 candidate, local commit
+`297a045204af977da9ed0ac4a1241542fa3be9bc` (`ps4-ack-6.18.21-m2`), with
+uncommitted IOMMU changes and untracked firmware inputs preserved in the
+separate kernel worktree.
+**Mesa:** Android 17 r1 manifest `0f75e1b6c1a74142563cebbc254004c984893892`,
+`external/mesa3d` `875160ed32cc5bc32777fa04870a0a57ed38c987`, PS4 overlay SHA-256
+`a3c3218355faeed256ea6e14debbfdf172ec2957bcd4cdf4b323226e3b46846f`.
+
+This note records source and artifact evidence. It does not establish PS4 GPU
+execution, display output, Vulkan conformance, or equal physical validation on
+all console revisions.
+
+## Current finding
+
+The selected kernel already has PS4 Liverpool/Gladius AMDGPU firmware request
+paths, ASIC-specific firmware names, Gladius CP revision selection, and
+register initialization. No separate PS4 vendor firmware service or vendor
+firmware package is required for the current configuration: AMDGPU is built
+into the kernel (`CONFIG_DRM_AMDGPU=y`) and Linux's built-in firmware loader
+uses `CONFIG_EXTRA_FIRMWARE` with `CONFIG_EXTRA_FIRMWARE_DIR="firmware"`.
+Adding the same files to `vendor` would duplicate this path. If AMDGPU is made
+a module later, re-evaluate module timing, firmware search paths, partition
+placement, init ordering, and SELinux against Android 17 before changing the
+design.
+
+The built kernel contains 39 `.builtin_fw` records, including all 25 PS4 GPU
+files listed below. A read-only parser matched all 39 embedded payloads in the
+extracted `bzImage` against the selected local input files (39 matches, zero
+mismatches). Kernel artifact SHA-256:
+`8d7622db45e9c81b1c7362367f7b0f673661c42763e3b1043b5268e79eb9bd94`.
+This verifies embedding and byte identity only. It does not validate firmware
+origin, licensing, hardware compatibility, successful loading by AMDGPU, or
+GPU operation.
+
+The build inputs are not yet fully qualified. The alternate local
+`firmware-input-final` set has its own matching manifest, but nine GPU files
+have hashes different from those embedded in the current kernel: Liverpool
+`pfp`, `me`, `ce`, `mec`, `mec2`, `sdma`, and `sdma1`; Gladius `sdma` and
+`sdma1`. Their distinct hashes do not by themselves prove either set is wrong.
+The alternate set lacks independently verified source provenance and
+hardware/revision applicability. Preserve both sets and the current artifact;
+do not silently replace or combine them. Proprietary firmware blobs and
+generated kernel/image artifacts stay outside Git.
+
+## Driver requirements and per-family mapping
+
+`drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c` recognizes PS4 PCI device IDs
+`1002:9920`, `1002:9922`, and `1002:9923` as `CHIP_LIVERPOOL`, and `1002:9924`
+as `CHIP_GLADIUS`. The source identifies the Starsha range with Liverpool and
+Starshp with Gladius. The project maps Fat/Slim products to Liverpool and Pro
+to Gladius; each physical model's exact device/revision and firmware mode
+still needs an observed PCI inventory. Keep all IDs enabled and test each
+family rather than treating the currently available console as the product
+definition.
+
+| Family target | Driver-selected ASIC path | Firmware requested by the pinned kernel | Source-level status | Hardware validation |
+| --- | --- | --- | --- | --- |
+| Original / Fat (Aeolia) | Liverpool for IDs `9920`, `9922`, or `9923` | `liverpool_{pfp,me,ce,mec,mec2,rlc,sdma,sdma1}.bin`; `liverpool_refresh_uvd.bin`; `liverpool_vce.bin` | Request and init paths present; embedded in `bzImage` | Not tested |
+| Slim (Belize) | Liverpool for IDs `9920`, `9922`, or `9923` | Same Liverpool set | Shared Liverpool path; exact device/revision mapping is not observed here | Not tested |
+| Pro (Baikal) | Gladius for ID `9924` | `gladius_a_{pfp,me,ce,mec,mec2}.bin` or `gladius_b_{pfp,me,ce,mec,mec2}.bin`; common `gladius_rlc.bin`, `gladius_{sdma,sdma1,uvd,vce}.bin` | Both CP sets are requested as alternatives; mode selects one at runtime | Not tested |
+
+The names group firmware by IP block:
+
+- **Graphics command processor:** PFP, ME, CE, MEC and MEC2. `gfx_v7_0_init_microcode()` requests all five; Liverpool has one set. For Gladius it reads register `0x203e` and selects the A or B set from bit 0. Bit 1 separately selects a Gladius golden-register variant in `gladius_apply_golden()`. The driver warns if the Gladius value indicates base mode, which ties this firmware path to loader-preserved GPU state. The values and this dependence need physical confirmation for every supported loader/model combination.
+- **RLC:** Liverpool and Gladius RLC firmware is common within each ASIC path. The kernel also contains ASIC-specific RLC register save/restore lists and reset/resume logic.
+- **SDMA:** `cik_sdma_init_microcode()` selects ASIC-specific SDMA firmware for engine 0 and engine 1. These are DMA engines and participate in GPU work and memory operations; both firmware files are embedded for each ASIC.
+- **UVD/VCE:** the driver declares and selects Liverpool refresh UVD plus Liverpool VCE, or Gladius UVD/VCE. These are media-engine paths. Their presence does not imply a Vulkan dependency or prove video decode/encode operation.
+- **GPU virtual memory and memory management:** the inspected source programs VM, page-table and buffer-object behavior through AMDGPU/GEM/VM code and GPU command paths; this audit found no separate Liverpool/Gladius GPUVM firmware blob. This does not establish compatibility with the PS4 IOMMU policy or DMA isolation.
+- **Power and clock management:** the ACK driver classifies Liverpool and Gladius firmware loading as direct (`AMDGPU_FW_LOAD_DIRECT`) rather than SMU/PSP loading. Driver tables and routines contain ASIC-specific power-gating, clock and register handling. This source review does not establish every firmware/management dependency inherited from Orbis or a loader, nor safe runtime power transitions.
+
+## Register initialization evidence
+
+The kernel has executable source-level initialization—not just a firmware
+directory. `gfx_v7_0.c` contains Gladius common/golden register sequences,
+Gladius `var0`/`var1` tables selected from `0x203e`, clock-gating setup, RLC
+save/restore registers, Liverpool VGT CAM initialization, and the GFX7
+hardware-init sequence. Liverpool and Gladius take different branches where
+the ASIC requires it. These arrays are program instructions to the kernel
+driver; they are neither raw hardware dumps nor proof that the programmed
+values are correct for all board revisions.
+
+No raw register dump files or per-console captured logs for Aeolia, Belize,
+and Baikal were found in the inspected canonical and local engineering
+artifact locations. Generic register reference PDFs and source tables are not
+substitutes for those observations. The reference PS4-EDK2 implementation at
+`NarYuki/PS4-EDK2` commit
+`88e375b18775db84f09b23845d8a3a0e2564082c` includes a runtime GPU dump routine
+and warm-kexec setup, but no resulting captured dump was available. Its
+display path binds PCI ID `9923` and uses existing Orbis-trained link/AtomBIOS
+state; its reset, IOMMU, MSI and display actions are not a general Linux
+initialization recipe, especially for Baikal/Gladius.
+
+The configured REA firmware-region inspection was attempted on a local
+Liverpool firmware file but could not run because its Binwalk capability was
+unavailable. Therefore no REA-derived firmware-format or register-dump claims
+are made. The kernel's firmware parser/build embedding checks below remain
+independent local evidence.
+
+## Mesa and Android integration
+
+The pinned Mesa overlay registers the PS4 PCI IDs and Starsha/Starshp family
+ranges; selects GFX7 raster configuration; disables RADV HiZ for both PS4
+families; uses ACO MUBUF addressing instead of FLAT global addressing; and
+applies Gladius four-SE `IA_MULTI_VGT_PARAM` handling in RADV and RadeonSI.
+These are source adaptations from the reviewed PS4-Multiboot commit
+`5ddf74610c054a4e66ab847cf7ad99c47eb87064`, not verbatim patch copies. The
+original repository's four Mesa patch files were inspected through GitHub MCP.
+The fixes are compiled, but their asserted hang workarounds and rendering
+correctness have not been demonstrated on PS4 hardware.
+
+The current Android product keeps RADV packaged, selects Mesa EGL/GLES, and
+retains Composer3, minigbm and DRM/KMS. It does not force HWUI or SurfaceFlinger
+to Vulkan and does not publish Vulkan feature/version XML. This is appropriate
+until the actual GPU report, Android 17 presentation requirements,
+AHardwareBuffer and fence interoperability, and dEQP results are available.
+Android 17 AOSP research at `android-17.0.0_r1` confirms that firmware files
+for runtime kernel firmware events and kernel modules are handled through
+init's firmware handler and vendor/system module-loading paths. That path is
+not needed for the built-in AMDGPU setup described above; verify the checked
+out AOSP product before any future modular-driver change.
+
+The Meson build completed and staged x86-64 Android 37 ELF artifacts in the
+active product output at `/mnt/boot28/ps4-native-06a5fc8/out/ps4-mesa/prebuilts`:
+`vulkan.radeon.so`, `libgallium_dri.so`, `libEGL_mesa.so`, and both GLES
+libraries. `readelf` reports ELF64 x86-64 and the Vulkan driver links the
+Android `libdrm_amdgpu`, `libdrm`, `libui`, `libsync`, and platform libraries.
+This confirms compilation and inspected ABI dependencies, not successful
+Soong image installation, runtime driver loading, GPU execution, presentation,
+or Vulkan API/extension support.
+
+## Reproducible checks and next evidence
+
+### Source references
+
+- Local ACK source revision and code locations: commit
+  [`297a045204af977da9ed0ac4a1241542fa3be9bc`](https://android.googlesource.com/kernel/common/+log/297a045204af977da9ed0ac4a1241542fa3be9bc/drivers/gpu/drm/amd/amdgpu/gfx_v7_0.c)
+  is an unpushed PS4-specific local commit based on Android Common Kernel
+  commit [`3938c8d97142d5cf31543aa96f864a2cf832dda0`](https://android.googlesource.com/kernel/common/+/3938c8d97142d5cf31543aa96f864a2cf832dda0/).
+  The selected worktree's `amdgpu_drv.c`, `gfx_v7_0.c`, `cik_sdma.c`,
+  `amdgpu_uvd.c`, `amdgpu_vce.c`, and `amdgpu_ucode.c` contain the reviewed
+  ID, request, revision-selection, initialization and load-type logic. Since
+  the PS4 commit is local, use the recorded commit plus source paths to
+  identify it; the googlesource log URL may not resolve until that commit is
+  published.
+- Mesa overlay: [`hardware/ps4/graphics/mesa/patches/ps4-mesa-android17-875160.patch`](../hardware/ps4/graphics/mesa/patches/ps4-mesa-android17-875160.patch)
+  against the exact manifest Mesa revision above.
+- Reference implementation inventory: [PS4-Multiboot Mesa patches at
+  `5ddf74610c054a4e66ab847cf7ad99c47eb87064`](https://github.com/blue0x1/PS4-Multiboot/tree/5ddf74610c054a4e66ab847cf7ad99c47eb87064/patches/mesa).
+- Firmware-loading reference: Android 17 r1 AOSP
+  [`system/core/init/firmware_handler.cpp`](https://android.googlesource.com/platform/system/core/+/android-17.0.0_r1/init/firmware_handler.cpp)
+  and Cuttlefish [`dlkm_loader.cpp`](https://android.googlesource.com/device/google/cuttlefish/+/android-17.0.0_r1/guest/commands/dlkm_loader/dlkm_loader.cpp).
+- The GitHub MCP inspected `NarYuki/PS4-EDK2` commit
+  [`88e375b18775db84f09b23845d8a3a0e2564082c`](https://github.com/NarYuki/PS4-EDK2/tree/88e375b18775db84f09b23845d8a3a0e2564082c)
+  and `blue0x1/PS4-Multiboot` commit above. Lightrion indexed Android 17
+  `android-17.0.0_r1` for the init and module-loading source check.
+
+Kernel inputs and output are outside the canonical Git tree:
+
+- Source: `/home/majorxghost/BOOT28-work/ack618-297a-build/source`
+- Output: `/home/majorxghost/BOOT28-work/ack618-297a-build/out`
+- Firmware: source `firmware/` directory (untracked; preserve)
+- Resolved config: `out/.config`, SHA-256
+  `a8479debb1c7e86b25c66e718a1f6551ff3426aa0eeceb1d11a22311daf43762`
+- Toolchain: Clang `23.1.7`; `make ... kernelrelease` reports
+  `6.18.21-ps4-boot-test+`
+- Kernel: `out/arch/x86/boot/bzImage`, SHA-256 shown above; `vmlinux` SHA-256
+  `c93bf433a9fe50401a6e2e1d1324837c31b240d418731590f2ccb95fbc0c8a5a`
+
+The source config sets `CONFIG_DRM_AMDGPU=y`, `CONFIG_DRM_AMDGPU_CIK=y`,
+`CONFIG_DRM_AMD_DC=y`, `CONFIG_FW_LOADER=y`, and the embedded firmware list.
+The kernel compiled and the artifact passed the firmware-table comparison.
+This is **built**, not boot-tested. The source worktree is dirty (`drivers/iommu/amd/iommu.c` modified; `firmware/` untracked); preserve those changes. The Android product build is still running and compiles/installs Mesa integration as part of its active graph.
+
+Next checks should preserve this build and source state:
+
+1. Complete the current Android product build; inspect final compiler warnings/errors and installed Vulkan/GLES artifacts before removing generated product images per `requests.md` §6.
+2. Recover authoritative provenance and exact Aeolia/Belize/Baikal applicability for the nine differing firmware files. Keep firmware bytes out of Git.
+3. On each hardware family, capture PCI IDs/revisions and read-only AMDGPU probe, firmware-load, IP-block, reset, IOMMU/DMA and KMS/HDMI logs. Capture register snapshots only through a validated read-only procedure and compare with driver expectations; do not write register sequences experimentally.
+4. Run Vulkan enumeration and conformance/runtime tests and equivalent RadeonSI/GLES tests on hardware; validate allocator imports, DMA-BUF, sync fences, Composer3 and SurfaceFlinger independently.
+5. Validate cold boot and reset/resume separately. Do not flash or deploy as part of this task.
+
+There is no source-supported kernel, Mesa, or firmware-loader defect identified
+that justifies another code change in the active build inputs. The actionable
+issue is qualification: exact firmware provenance/revision mapping and
+physical runtime evidence remain open. Do not replace verified source paths
+with unverified firmware or synthetic register values.
