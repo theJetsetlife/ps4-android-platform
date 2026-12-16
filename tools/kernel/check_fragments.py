@@ -31,6 +31,11 @@ def parse(path: Path) -> tuple[dict[str, str], set[str]]:
         if match:
             if not VALUE.fullmatch(match.group(2)):
                 raise ValueError(f"{path}:{line_number}: invalid Kconfig value: {line}")
+            if match.group(2) == "n":
+                if match.group(1) in wanted:
+                    raise ValueError(f"{path}:{line_number}: conflicting setting for CONFIG_{match.group(1)}")
+                unset.add(match.group(1))
+                continue
             if match.group(1) in unset:
                 raise ValueError(f"{path}:{line_number}: conflicting setting for CONFIG_{match.group(1)}")
             previous = wanted.get(match.group(1))

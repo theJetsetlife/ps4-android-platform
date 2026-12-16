@@ -97,6 +97,10 @@ Inputs must use Kconfig assignment or `# CONFIG_... is not set` syntax. The
 checker rejects empty files, invalid lines and contradictory entries. Legacy
 `scripts/config` command lists such as `ps4-ack.cfg` are not Kconfig fragments;
 translate and review their requirements explicitly before merging or checking.
+The checked [ACK 6.18.21 candidate fragment](device/sony/ps4/kernel/ps4-ack-android.config)
+records the selected ICC-node and security settings. Its native Kconfig trial,
+historical deviations and remaining qualifications are in
+[boot integration](docs/BOOT-INTEGRATION.md#verification-only-evidence-2026-12-15).
 
 ```sh
 python3 tools/kernel/check_fragments.py \

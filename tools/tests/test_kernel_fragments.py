@@ -68,6 +68,13 @@ class KernelFragmentCheckTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid Kconfig value"):
             check(self.config, [self.fragment])
 
+    def test_n_assignment_matches_kconfig_unset_form(self) -> None:
+        self.config.write_text("# CONFIG_ANDROID is not set\n", encoding="utf-8")
+        self.fragment.write_text("CONFIG_ANDROID=n\n", encoding="utf-8")
+        self.assertEqual([], check(self.config, [self.fragment]))
+        self.config.write_text("CONFIG_ANDROID=y\n", encoding="utf-8")
+        self.assertEqual(1, len(check(self.config, [self.fragment])))
+
     def test_conflicting_entries_are_rejected(self) -> None:
         self.config.write_text("CONFIG_ANDROID=y\n", encoding="utf-8")
         self.fragment.write_text("CONFIG_ANDROID=y\n# CONFIG_ANDROID is not set\n", encoding="utf-8")
