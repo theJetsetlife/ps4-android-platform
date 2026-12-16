@@ -18,6 +18,26 @@ API deprecations in framework and application modules. Check the precise owner,
 replacement behavior and source revision before changing an API; do not
 suppress diagnostics merely to hide them.
 
+## Remediation queue
+
+All entries remain open. Once the active product build finishes, refresh the
+list and prioritize warnings in PS4-owned code or on a confirmed critical path.
+For upstream-owned code, check the matching AOSP or Mesa revision for an
+existing fix, review behavior and ABI implications, and validate a focused
+change before carrying a patch. Record the commit and test for each resolved
+item; do not mark a category resolved because one call site was changed.
+
+| Area | Follow-up |
+| --- | --- |
+| Mesa formatting and tokenization | Check buffer capacities and concurrency before replacing deprecated formatting or token APIs; validate affected Mesa targets. |
+| Binder service lookup and Parcel strings | Review wait versus nonblocking semantics and the wire format at each call site before migration. |
+| codec2 GraphicBuffer/AHardwareBuffer casts | Trace ownership and ABI across the allocator and codec boundary; use the supported upstream conversion path. |
+| Kotlin and Java framework/apps | Check current source-level replacement and compatibility for each affected module; run its focused build/tests. |
+
+The Gralloc4 warning, for example, is in the isolated-process branch of the
+pinned local source. `checkService` and `waitForService` have different
+waiting behavior, so the warning alone does not determine a safe replacement.
+
 The complete distinct warning lines follow. Counts refer to this snapshot.
 To locate newer diagnostics in the final log, search for `warning:.*deprecat`,
 `deprecated.*warning`, and `\[-Wdeprecated` case-insensitively; also inspect
