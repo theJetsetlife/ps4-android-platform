@@ -5,12 +5,16 @@
 The full Android 17 `ps4_android-cp2a-eng` build is running in the existing
 output tree. The source log is
 `/home/majorxghost/Documents/Codex/2026-12-15/updated-and-pushed-to-the-canonical/work/product7.log`.
-At this snapshot it had reached 39% (53,794/134,513 Ninja actions) and reported
-1,859 `warning:` diagnostics, including 219 `UnresolvedLink` and 13
-`MissingPermission` Metalava reports. No `FAILED:`, `fatal error:`, compiler
-`: error:`, or `ninja: build stopped` marker was present. These counts are
-interim and include API documentation diagnostics as well as compiler
-warnings; regenerate them from the complete log after the build exits.
+At the 2026-12-16 14:47 PST snapshot it had reached 55% (74,446/133,849 Ninja
+actions) and reported 6,158 `warning:` lines. Of these, 2,561 include a
+deprecation diagnostic, 2,197 are Kotlin annotation-target notices, 593 are
+Metalava `ErrorWhenNew` notices, and 9 are C99 array-designator warnings in
+Mesa C++ source; these categories overlap. No `FAILED:`, `fatal error:`,
+compiler `error:`, or `ninja: build stopped` marker was present. These counts
+are interim, include diagnostics printed by several tools, and may include
+duplicate emissions. Recompute unique source/location/message groups from the
+complete log after the build exits. Do not change active AOSP inputs while
+Ninja is running.
 
 The loud `ErrorWhenNew` messages are Metalava documentation/API-surface
 diagnostics. Android 17 r1 Soong source (`build/soong/java/droidstubs.go`)
