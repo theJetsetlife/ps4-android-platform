@@ -71,6 +71,28 @@ Use the verified native Android targets. Let Soong/Kati/Ninja own outputs. Recor
 
 Static artifact inspection comes before runtime checks. QEMU is optional, secondary verification and cannot establish PS4 hardware support. Physical boot/deployment requires separate explicit authorization; this document does not grant it. Once authorized, narrowly scope initial diagnostics to whether the system reaches the Android startup menu. Full desktop testing follows as a separate stage. A kernel build, Android boot image, kernel init log, SurfaceFlinger startup and visible physical desktop are separate milestones.
 
+## USB debugging
+
+Android 17's `system/core/rootdir/init.usb.configfs.rc` starts `adbd`
+for the ADB function and binds the gadget to `sys.usb.controller` after
+FunctionFS is ready. This requires an actual USB device controller, gadget
+and FunctionFS support, and matching init and SELinux configuration.
+
+The preserved G02 kernel's `drivers/usb/host/xhci-aeolia.c` identifies
+Aeolia as an xHCI host controller. The historical QEMU-oriented config enables
+Aeolia xHCI, USB gadget, libcomposite, configfs and FunctionFS. Those options
+do not establish that a PS4 port supports device mode or identify a USB device
+controller. Review the actual console's controller and port capabilities and
+the selected kernel's resolved configuration before configuring a USB gadget.
+Do not connect two host ports with an ordinary USB cable.
+
+If a suitable device controller is established, reuse Android's existing
+configfs and adbd integration and verify the selected UDC, init ordering,
+permissions and SELinux policy. Preserve ADB authentication. Otherwise,
+investigate an appropriately supported USB networking adapter and authenticated
+ADB over that network, or another authorized network transport. USB adapter
+support and physical operation remain unverified.
+
 ## Current gate status
 
 - Source identity: canonical product confirmed; exact AOSP source staging for the latest canonical commit remains to be refreshed and recorded.
