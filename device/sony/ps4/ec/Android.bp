@@ -1,0 +1,18 @@
+// Source-only building block; intentionally not selected by the product until the
+// Binder contract, VINTF registration and narrow SELinux policy are verified.
+cc_library_static {
+    name: "libps4_ec_core",
+    vendor: true,
+    host_supported: true,
+    srcs: ["ec_core.cpp"],
+    export_include_dirs: ["."],
+    cflags: ["-Wall", "-Werror"],
+}
+
+cc_test_host {
+    name: "ps4_ec_core_test",
+    gtest: false,
+    srcs: ["tests/ec_core_test.cpp"],
+    static_libs: ["libps4_ec_core"],
+    cflags: ["-Wall", "-Werror"],
+}
