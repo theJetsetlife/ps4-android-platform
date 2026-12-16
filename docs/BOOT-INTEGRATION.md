@@ -143,6 +143,21 @@ Clang r563880c, available in the local AOSP checkout, while the ACK source lock
 names r584948c, absent from that checkout. Qualify the compiler and verified
 firmware separately rather than silently replacing either input.
 
+**Firmware qualification.** The 39 filenames in the Build 28 config were
+compared with the legacy BOOT24 firmware hash list and local G02 inputs. Both
+`firmware-input-final` and `firmware-input-all-models` match their own manifests
+for all 39 files but differ from the BOOT24 hashes for nine GPU files. The nine
+BOOT24-matching files are present in `firmware-from-existing-vmlinux`. A local,
+non-Git staging directory
+`/home/majorxghost/Documents/Codex/2026-12-15/updated-and-pushed-to-the-canonical/work/ack-boot24-firmware`
+contains all 39 files
+checked against the BOOT24 list, with per-file origins in `provenance.json`.
+This is a historical input set, not evidence that it was the Build 28 set or
+that the GPU firmware is correct for every console. The legacy firmware
+inventory explicitly leaves the Gladius A/B revision mapping unresolved.
+Choose and validate firmware against the selected kernel and board before
+compilation or use; do not substitute the separate 7.3 experiment's lock.
+
 **Kernel input review.** The local G02 `build-source-clean` HEAD `297a045204af977da9ed0ac4a1241542fa3be9bc` has the pinned ACK parent above but 25 modified and 13 untracked entries. Preserve them. The Android manifest pins `kernel/configs` at `553fd8d034110b4a63834e676533f5cc4c5e0089`, where `c/android-6.18/android-base.config` is empty. The recovered fragment checker returned 1 for BOOT28 `googlebook/ack-build28.config` against `ps4-ack{,-hardware,-peripherals,-android}.cfg`. It enables `CONFIG_PS4_CCP` while the Android fragment requests it unset. The parity script treats `hardware-ccp` and `android` as alternatives. Reconcile the intended profile before compiling. Build 28 also records Clang r563880c, distinct from the source lock above.
 
 **Host-tested format only.** The historical G02 K27 Rust Binder `bzImage` (6.18.21-ps4-boot-test+, SHA-256 `1a1eda9401a871141b9ab98be3dae575e6792571cfdf8417996abfb88685b4f3`) matched the prior K27 build output. Its extracted config matched that build's `.config` (SHA-256 `6380ee47e65c16e2c79a36b2e494f0fe382bad842c35a19d2bf318e3e97de4b1`). This does not identify every historical source change.
