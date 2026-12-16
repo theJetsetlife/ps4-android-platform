@@ -1,15 +1,50 @@
-# Compiler deprecations: PS4 product build
+# Compiler diagnostics: PS4 product builds
 
-The active `ps4_android-cp2a-eng` product build and its Mesa prerequisite are
-still running. This is a snapshot of compiler diagnostics, not the final log or
-a build result. Recheck and update this inventory when compilation ends. The
-source log is `/home/majorxghost/Documents/Codex/2026-12-15/updated-and-pushed-to-the-canonical/work/product4.log`.
+## Active product7 run — interim snapshot
 
-The snapshot covers 69475 log lines and contains 692 matching warning
-occurrences at 580 distinct source/message lines; repeated variants are
-counted. No matching diagnostic in this snapshot identifies `hardware/ps4` or
-`device/sony/ps4`. The list includes upstream AOSP, AndroidX and Mesa code, so
-its presence alone does not identify a PS4-specific regression.
+The full Android 17 `ps4_android-cp2a-eng` build is running in the existing
+output tree. The source log is
+`/home/majorxghost/Documents/Codex/2026-12-15/updated-and-pushed-to-the-canonical/work/product7.log`.
+At this snapshot it had reached 39% (53,794/134,513 Ninja actions) and reported
+1,859 `warning:` diagnostics, including 219 `UnresolvedLink` and 13
+`MissingPermission` Metalava reports. No `FAILED:`, `fatal error:`, compiler
+`: error:`, or `ninja: build stopped` marker was present. These counts are
+interim and include API documentation diagnostics as well as compiler
+warnings; regenerate them from the complete log after the build exits.
+
+The loud `ErrorWhenNew` messages are Metalava documentation/API-surface
+diagnostics. Android 17 r1 Soong source (`build/soong/java/droidstubs.go`)
+configures documentation issues as `warning_error_when_new` for the exportable
+stub path and separately promotes ordinary warnings for API lint. Metalava
+prints the former with `warning:` and an `(ErrorWhenNew)` suffix. The suffix
+does not mean Ninja has failed, but it marks API issues that must be reviewed.
+
+One concrete example is `THREAD_NETWORK_PRIVILEGED`: AOSP 17 r1 declares it in
+`frameworks/base/core/res/AndroidManifest.xml` as a `signature|privileged`
+permission marked `@SystemApi @hide`; the Thread framework annotates the API
+with that permission, and `ThreadNetworkControllerService` enforces it. The
+Metalava warning therefore concerns the permission's visibility in the
+generated API surface, not an absent runtime declaration or service check.
+Review the API-surface mismatch after this build. Lightrion AOSP MCP returned
+the Android 17 r1 Soong, manifest, framework API and service source. The MCP
+could not resolve the `tools/metalava` project SHA at r1, so Metalava's
+severity implementation was cross-checked against the pinned local checkout
+at `e33bb96bcd3279859f4d824ba3d17a36b56c2f68`.
+
+When this run succeeds or fails, capture the final log, exact first failure (if
+any), full warning inventory, and warning owners. Fix confirmed actionable
+issues before the next incremental compile; preserve the current output tree
+and resume the same `droid` target without cleaning. Do not suppress warnings
+or modify AOSP build inputs while Ninja is running.
+
+## Historical product4 snapshot
+
+The detailed list below is a historical diagnostic snapshot from
+`product4.log`, not the current run. Preserve it for comparison and replace or
+supplement it with the complete product7 inventory after that build ends.
+It covered 69,475 log lines and contained 692 matching warning occurrences at
+580 distinct source/message lines. No matching diagnostic in that snapshot
+identified `hardware/ps4` or `device/sony/ps4`.
 
 Notable categories include `sprintf`/`vsprintf` and non-thread-safe `strtok`
 in Mesa, deprecated Binder service lookup and `Parcel` string APIs in framework
