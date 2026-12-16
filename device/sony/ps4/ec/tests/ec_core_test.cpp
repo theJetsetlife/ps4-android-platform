@@ -103,6 +103,10 @@ int main() {
         CHECK(core.setLedColor(99, ps4ec::kBlue) == ps4ec::Result::Unsupported);
         CHECK(core.setLedColor(ps4ec::kPower, 99) == ps4ec::Result::Unsupported);
         CHECK(get(root + "/class/leds/ps4:blue:status/brightness") == "0");
+        const std::string missing = root + "/class/leds/ps4:blue:status/brightness";
+        CHECK(unlink(missing.c_str()) == 0);
+        CHECK(core.setLedColor(ps4ec::kPower, ps4ec::kBlue) == ps4ec::Result::IoError);
+        CHECK(access(missing.c_str(), F_OK) != 0);
     }
 
     std::string cmd = "rm -rf '" + root + "'";

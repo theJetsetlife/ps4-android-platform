@@ -1,13 +1,14 @@
 #include "ec_core.h"
 
 #include <dirent.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
 #include <climits>
 #include <cstdlib>
 #include <fstream>
-#include <sstream>
 
 namespace ps4ec {
 namespace {
@@ -113,11 +114,19 @@ Result EcCore::setLedColor(int32_t name, int32_t color) const {
     if (d == nullptr) return Result::Unsupported;
     closedir(d);
 
-    std::ofstream f(dir + "/brightness");
-    if (!f) return Result::IoError;
-    f << "255\n";
-    f.flush();
-    return f ? Result::Ok : Result::IoError;
+    // Sysfs attributes must already exist. Never create a regular file if the
+    // driver has not exposed the brightness node.
+    const int fd = open((dir + "/brightness").c_str(), O_WRONLY | O_CLOEXEC);
+    if (fd < 0) return Result::IoError;
+    constexpr char value[] = "255\n";
+    ssize_t written;
+    do {
+        written = write(fd, value, sizeof(value) - 1);
+    } while (written < 0 && errno == EINTR);
+    const int closeResult = close(fd);
+    return written == static_cast<ssize_t>(sizeof(value) - 1) && closeResult == 0
+                   ? Result::Ok
+                   : Result::IoError;
 }
 
 }  // namespace ps4ec
