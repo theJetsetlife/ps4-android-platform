@@ -77,10 +77,16 @@ work = Path(os.environ["PS4_MESA_WORK"])
 out = Path(os.environ["PS4_MESA_OUT"])
 includes = [
     "system/core/libcutils/include",
+    "frameworks/native/libs/binder/ndk/include_cpp",
+    "system/libhidl/base/include",
+    "system/libhwbinder/include",
+    "system/libfmq/base",
+    "frameworks/native/vulkan/include",
     "system/core/libsync/include",
     "system/logging/liblog/include",
     "hardware/libhardware/include",
     "frameworks/native/libs/ui/include",
+    "frameworks/native/libs/math/include",
     "frameworks/native/libs/ui/include_private",
     "frameworks/native/libs/nativebase/include",
     "frameworks/native/libs/nativewindow/include",
@@ -103,7 +109,7 @@ if not aidl_header.is_file():
 generated_include_dirs.add(str(aidl_header.parents[5]))
 hidl_headers = [
     path for path in generated_root.rglob("types.h")
-    if path.as_posix().endswith(("/android/hardware/graphics/common/1.2/types.h", "/android/hardware/graphics/common/1.1/types.h"))
+    if path.as_posix().endswith(("/android/hardware/graphics/common/1.2/types.h", "/android/hardware/graphics/common/1.1/types.h", "/android/hardware/graphics/common/1.0/types.h"))
 ]
 if not any(path.as_posix().endswith("/android/hardware/graphics/common/1.2/types.h") for path in hidl_headers):
     raise SystemExit("Soong did not generate the Android graphics HIDL 1.2 headers needed by libui")
@@ -125,7 +131,7 @@ needs_exe_wrapper = true
 pkg_config_libdir = {str(work / 'deps/lib/pkgconfig')!r}
 [built-in options]
 c_args = {flags!r}
-cpp_args = {flags!r}
+cpp_args = {(flags + ["-include", "cmath"])!r}
 cpp_link_args = {["--ld-path=" + os.environ["PS4_MESA_PLATFORM_LD"], "-nostdlib++", "-Wl,--no-as-needed," + os.environ["PS4_MESA_LIBCXX"], "-Wl,--as-needed"]!r}
 """
 (work / "android-cross.ini").write_text(cross)
@@ -149,13 +155,13 @@ headers = {
     "sync": ["system/core/libsync/include"],
     "nativewindow": ["frameworks/native/libs/nativewindow/include", "frameworks/native/libs/nativewindow/include-private", "frameworks/native/libs/nativebase/include"],
     "ui": includes + sorted(generated_include_dirs),
-    "libdrm": ["external/libdrm/include/drm"],
-    "libdrm_amdgpu": ["external/libdrm/include/drm", "external/libdrm/amdgpu"],
+    "libdrm": ["external/libdrm", "external/libdrm/include/drm"],
+    "libdrm_amdgpu": ["external/libdrm", "external/libdrm/include/drm", "external/libdrm/amdgpu"],
 }
 versions = {"libdrm": "2.4.124", "libdrm_amdgpu": "2.4.124"}
 for name, library in modules.items():
     flags = " ".join("-I" + str(top / include) if not Path(include).is_absolute() else "-I" + include for include in headers[name])
-    required = "Requires: libdrm\n" if name == "libdrm_amdgpu" else ""
+    required = {"libdrm_amdgpu": "Requires: libdrm\n", "cutils": "Requires: ui\n"}.get(name, "")
     (pkgconfig / f"{name}.pc").write_text(
         f"Name: {name}\nDescription: Android 17 {name}\nVersion: {versions.get(name, '1.0')}\n"
         f"{required}Libs: {library}\nCflags: {flags}\n"
@@ -167,7 +173,7 @@ setup() {
     local build=$1 source=$2
     shift 2
     if [[ -f $build/meson-private/coredata.dat ]]; then
-        "$meson" setup --reconfigure "$build" "$source" "$@"
+        "$meson" setup --clearcache --reconfigure "$build" "$source" "$@"
     else
         "$meson" setup "$build" "$source" --cross-file "$work/android-cross.ini" --wrap-mode=nodownload "$@"
     fi

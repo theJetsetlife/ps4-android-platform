@@ -25,6 +25,13 @@ The component-only build was intentionally stopped after the staged legacy Mesa 
 
 The intended loader path uses x86 bzImage and an initramfs. Qualify the kernel configuration and boot-critical drivers, firmware and Android init handoff as described in [boot integration](BOOT-INTEGRATION.md#handoff-and-packaging-contract).
 
+The integrated build reached Mesa successfully after correcting Android and
+libdrm include paths, Meson's dependency cache and libui linkage. RADV,
+RadeonSI and the EGL/GLES libraries compiled and were staged on 2026-12-15.
+The subsequent `droid` build is in progress. No completed product image,
+installed-content verification or runtime result is available yet. The
+compiler and library configuration remains subject to artifact and ABI review.
+
 ## Immediate next work
 
 1. **Qualify independent kernel development.** Recheck the pinned legacy ACK 6.18.21 source lock and complete PS4 patch provenance; inspect its configuration, toolchain and firmware requirements against the actual selected source. Preserve the separate 7.3 experiment. Follow [Gate 1](BOOT-INTEGRATION.md). Resolve the pinned fragments with Kbuild `olddefconfig` and run `tools/kernel/check_fragments.py` before compiling. Record source/config hashes, commands, exit status, kernel and module checks, artifact hashes and limitations.
