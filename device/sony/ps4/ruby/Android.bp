@@ -58,11 +58,23 @@ android_app_import {
     preprocessed: true,
     privileged: true,
     system_ext_specific: true,
+    // The DEX-only shared library is installed as a verified product copy and
+    // has no Soong uses-library provider. Compile with its runtime class loader
+    // context on device instead of preopting against a missing library.
+    dex_preopt: {
+        enabled: false,
+    },
     optional_uses_libs: [
         "vendor.google.libraries.desktop.serviceability",
         "androidx.window.extensions",
         "androidx.window.sidecar",
     ],
+}
+
+prebuilt_etc {
+    name: "vendor.google.libraries.desktop.serviceability.xml",
+    src: "vendor.google.libraries.desktop.serviceability.xml",
+    sub_dir: "permissions",
 }
 
 prebuilt_etc {

@@ -19,6 +19,16 @@ The [APK hashes and paths](../device/sony/ps4/ruby/17068098.sha256) identify the
 
 HOME resolution depends on provisioning, user and enabled components. Verify each state separately. Desktop setup declares the optional `vendor.google.libraries.desktop.serviceability` library and queries `vendor.google.desktop.serviceability`. Review the setup flow's serviceability and VPD permission requirements. Do not copy the entire donor privileged permission list or fabricate the launcher's declared PIXEL_EXPERIENCE feature. Audit the same-partition grants, system-user install lists, Google services, Chrome, Trichrome, keyboard and account dependencies before runtime acceptance.
 
+The Ruby system partition also contains a distinct DEX-only shared library,
+`vendor.google.libraries.desktop.serviceability.jar` (SHA-256
+`5e4d4c6336e18a3228b4ac4960ea5ecddcc556865d530db7a7094903f62695ba`).
+The product now selects that locked file and the matching system library
+registration when the Ruby profile is staged. The desktop setup import skips
+dexpreopt because the copied DEX-only library has no Soong uses-library
+provider; its class loader context must be established at runtime. This does
+not install or implement the serviceability service, prove API compatibility,
+or establish successful startup. Verify installed bytes and runtime binding.
+
 The product overlay `FrameworkDesktopOverlay.apk` (SHA-256 `39730bb029dc65fdd4e89ba70ce7d79a8478964520d4b80eb4714fdf12258801`) selects the Nexus package for secondary HOME and `com.android.quickstep.RecentsActivity`. The PS4 source overlay sets only these two known Android resources. In `frameworks/base` at `94b4c163b7dfe5ce3607f7bb8456f9573f7de57d`, `packages/SystemUI/src/com/android/systemui/LauncherProxyService.java` derives the Quickstep binding package from `config_recentsComponentName`. The launcher exports the service for `android.intent.action.QUICKSTEP_SERVICE` guarded by `android.permission.STATUS_BAR_SERVICE`.
 
 The APK's DEX proxy transacts one-way with an int display ID on `ISystemUiProxy` codes 62 (overview shown) and 63 (hidden). These match offsets 61/62 in `packages/SystemUI/shared/src/com/android/systemui/shared/recents/ISystemUiProxy.aidl` plus FIRST_CALL_TRANSACTION. The reverse direction uses `ILauncherProxy.onInitialize(Bundle)` at offset 12. This checks selected methods only. Verify actual Binder connection and transitions independently.

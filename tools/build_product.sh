@@ -13,7 +13,7 @@ ruby=device/sony/ps4/ruby
     echo "Isolate the legacy BOOT28 Mesa prebuilts from this product view." >&2
     exit 1
 }
-(cd "$ruby/inputs" && sha256sum -c ../17068098.sha256)
+(cd "$ruby/inputs" && sha256sum -c ../17068098.sha256 ../17068098-libraries.sha256)
 out=${OUT_DIR:-out}
 [[ $(realpath -m "$ANDROID_PRODUCT_OUT") == "$(realpath -m "$out")/target/product/ps4" ]] || {
     echo "OUT_DIR and ANDROID_PRODUCT_OUT disagree. Run lunch again." >&2
@@ -35,12 +35,14 @@ hardware/ps4/graphics/mesa/build.sh \
 space
 build/soong/soong_ui.bash --make-mode droid
 
-# Verify signed bytes even on products that nest product/system_ext in system.
-while read -r digest relative; do
-    apk=$ANDROID_PRODUCT_OUT/$relative
-    if [[ ! -f $apk ]]; then apk=$ANDROID_PRODUCT_OUT/system/$relative; fi
-    printf '%s  %s\n' "$digest" "$apk" | sha256sum -c -
-done < "$ruby/17068098.sha256"
+# Verify original Ruby bytes even when partitions are nested in system.
+for hashes in "$ruby/17068098.sha256" "$ruby/17068098-libraries.sha256"; do
+    while read -r digest relative; do
+        installed=$ANDROID_PRODUCT_OUT/$relative
+        if [[ ! -f $installed ]]; then installed=$ANDROID_PRODUCT_OUT/system/$relative; fi
+        printf '%s  %s\n' "$digest" "$installed" | sha256sum -c -
+    done < "$hashes"
+done
 [[ -s $ANDROID_PRODUCT_OUT/system.img ]] || {
     echo "No system.img. Check the evaluated product image targets." >&2
     exit 1

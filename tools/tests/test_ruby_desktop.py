@@ -19,6 +19,8 @@ class RubyDesktopTest(unittest.TestCase):
         self.ruby.mkdir(parents=True)
         shutil.copy(source / "ps4_android.mk", self.ruby.parent)
         self.paths = [line.split()[1] for line in (source / "ruby/17068098.sha256").read_text().splitlines()]
+        self.library_paths = [line.split()[1] for line in
+                              (source / "ruby/17068098-libraries.sha256").read_text().splitlines()]
         self.assertEqual(len(self.paths), 4)
         bp = (source / "ruby/Android.bp").read_text()
         for path in self.paths:
@@ -29,8 +31,9 @@ class RubyDesktopTest(unittest.TestCase):
         self.assertEqual(resources["config_recentsComponentName"],
                          resources["config_secondaryHomePackage"] + "/com.android.quickstep.RecentsActivity")
         (self.root / "Makefile").write_text(
+            "TARGET_COPY_OUT_SYSTEM := system\n"
             "include device/sony/ps4/ps4_android.mk\n"
-            "all:\n\t@echo $(PRODUCT_PACKAGES) $(PRODUCT_PACKAGE_OVERLAYS)\n"
+            "all:\n\t@echo $(PRODUCT_PACKAGES) $(PRODUCT_PACKAGE_OVERLAYS) $(PRODUCT_COPY_FILES)\n"
         )
 
     def evaluate(self):
@@ -47,7 +50,9 @@ class RubyDesktopTest(unittest.TestCase):
         digest = hashlib.sha256(b"test").hexdigest()
         (self.ruby / "17068098.sha256").write_text(
             "".join(f"{digest}  {p}\n" for p in self.paths))
-        for path in self.paths:
+        (self.ruby / "17068098-libraries.sha256").write_text(
+            "".join(f"{digest}  {p}\n" for p in self.library_paths))
+        for path in self.paths + self.library_paths:
             apk = self.ruby / "inputs" / path
             apk.parent.mkdir(parents=True)
             apk.write_bytes(b"test")
@@ -58,6 +63,15 @@ class RubyDesktopTest(unittest.TestCase):
         self.assertIn("device/sony/ps4/ruby/overlay", result.stdout)
         for part in ("product", "system_ext"):
             self.assertIn(f"privapp-permissions-ps4-ruby-{part}.xml", result.stdout.split())
+        self.assertIn("vendor.google.libraries.desktop.serviceability.xml", result.stdout.split())
+        self.assertIn("system/framework/vendor.google.libraries.desktop.serviceability.jar", result.stdout)
+        library = self.ruby / "inputs" / self.library_paths[0]
+        library.write_bytes(b"changed")
+        self.assertNotEqual(self.evaluate().returncode, 0)
+        library.unlink()
+        self.assertNotEqual(self.evaluate().returncode, 0)
+        library.write_bytes(b"test")
+        apk = self.ruby / "inputs" / self.paths[-1]
         apk.write_bytes(b"changed")
         self.assertNotEqual(self.evaluate().returncode, 0)
         apk.unlink()
@@ -85,3 +99,11 @@ class RubyDesktopTest(unittest.TestCase):
                 self.assertEqual((len(grants), len(denied)), packages[app.get("package")])
                 for name in ("MASTER_CLEAR", "READ_WIFI_CREDENTIAL", "REBOOT", "SHUTDOWN"):
                     self.assertNotIn("android.permission." + name, grants)
+
+    def test_serviceability_library_registration(self):
+        source = Path(__file__).resolve().parents[2] / "device/sony/ps4/ruby"
+        root = ET.parse(source / "vendor.google.libraries.desktop.serviceability.xml").getroot()
+        library, = root.findall("library")
+        self.assertEqual(library.get("name"), "vendor.google.libraries.desktop.serviceability")
+        self.assertEqual(library.get("file"),
+                         "/system/framework/vendor.google.libraries.desktop.serviceability.jar")

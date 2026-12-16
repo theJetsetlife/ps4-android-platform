@@ -23,8 +23,8 @@ with build 17068098. Run the focused verifier tests with
 
 ### Ruby launcher and onboarding
 
-Use only the verified 17068098 partitions. Stage the four APKs outside Git
-with their original partition paths. The hash list is relative to the private
+Use only the verified 17068098 partitions. Stage the four APKs and the desktop
+serviceability library outside Git with their original partition paths. The hash lists are relative to the private
 input directory. In the following commands `RUBY_PARTITIONS` is the verified
 partition directory and `RUBY_STAGE` is a new empty private directory.
 
@@ -32,10 +32,13 @@ partition directory and `RUBY_STAGE` is a new empty private directory.
 set -eu
 while read -r digest relative; do
     partition=${relative%%/*}
+    image_path=/${relative#*/}
+    if [ "$partition" = system ]; then image_path=/system$image_path; fi
     mkdir -p "$RUBY_STAGE/$(dirname "$relative")"
-    dump.erofs --cat --path="/${relative#*/}" "$RUBY_PARTITIONS/${partition}_a.img" > "$RUBY_STAGE/$relative"
+    dump.erofs --cat --path="$image_path" "$RUBY_PARTITIONS/${partition}_a.img" > "$RUBY_STAGE/$relative"
     printf '%s  %s\n' "$digest" "$RUBY_STAGE/$relative" | sha256sum -c -
-done < device/sony/ps4/ruby/17068098.sha256
+done < <(cat device/sony/ps4/ruby/17068098.sha256 \
+              device/sony/ps4/ruby/17068098-libraries.sha256)
 ```
 
 Expose that staging directory read-only at
@@ -44,7 +47,8 @@ input directory preserves the component-only product. Partial or altered
 inputs fail product evaluation. Run `m NexusLauncherRelease Login
 SetupWizardDesktopPrebuilt_cl3b SetupWizardPrebuilt_cl3b framework-res`
 and compare installed APKs against the same hash list at the actual
-partition roots. Check effective Recents and secondary HOME settings,
+partition roots. Also compare the installed serviceability JAR with
+`17068098-libraries.sha256` and verify its library registration XML. Check effective Recents and secondary HOME settings,
 user install lists and privileged permission grants. See the
 [Ruby contracts](docs/RUBY-DESKTOP.md) for remaining dependencies.
 Package checks do not validate product images or a desktop session.
@@ -66,7 +70,7 @@ The first Soong invocation combines the four Ruby applications, Composer3,
 allocator, mapper, Vulkan loader and graphics modules with the Android
 dependencies needed by Mesa. Meson then builds RADV and RadeonSI against
 that output. Only after staging the driver libraries does the same product
-run `droid`. The wrapper checks installed APK hashes and requires a nonempty
+run `droid`. The wrapper checks installed APK and serviceability JAR hashes and requires a nonempty
 system image. The board requests EROFS with content-based sizing via
 `PRODUCT_USE_DYNAMIC_PARTITION_SIZE`. Check `BUILDING_SYSTEM_IMAGE` and
 the effective filesystem in the evaluated product. This does not set a

@@ -42,6 +42,9 @@ ifneq ($(wildcard device/sony/ps4/ruby/inputs/*),)
 ifneq ($(shell cd device/sony/ps4/ruby/inputs && sha256sum -c ../17068098.sha256 >/dev/null && echo verified),verified)
 $(error Missing or altered Ruby 17068098 desktop APKs)
 endif
+ifneq ($(shell cd device/sony/ps4/ruby/inputs && sha256sum -c ../17068098-libraries.sha256 >/dev/null && echo verified),verified)
+$(error Missing or altered Ruby 17068098 desktop libraries)
+endif
 $(call soong_config_set,ps4,ruby_build,17068098)
 PRODUCT_PACKAGES += \
     NexusLauncherRelease \
@@ -49,6 +52,9 @@ PRODUCT_PACKAGES += \
     SetupWizardDesktopPrebuilt_cl3b \
     Login \
     privapp-permissions-ps4-ruby-product.xml \
-    privapp-permissions-ps4-ruby-system_ext.xml
+    privapp-permissions-ps4-ruby-system_ext.xml \
+    vendor.google.libraries.desktop.serviceability.xml
+PRODUCT_COPY_FILES += \
+    device/sony/ps4/ruby/inputs/system/framework/vendor.google.libraries.desktop.serviceability.jar:$(TARGET_COPY_OUT_SYSTEM)/framework/vendor.google.libraries.desktop.serviceability.jar
 PRODUCT_PACKAGE_OVERLAYS += device/sony/ps4/ruby/overlay
 endif
