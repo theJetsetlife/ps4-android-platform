@@ -16,6 +16,14 @@ duplicate emissions. Recompute unique source/location/message groups from the
 complete log after the build exits. Do not change active AOSP inputs while
 Ninja is running.
 
+A source/location parse of that snapshot found 5,950 warnings across 5,247
+distinct path/line/message groups; repeated build variants account for many
+occurrences. It found no warning location under `hardware/ps4/` or
+`device/sony/ps4/`. The largest owner is `frameworks/base` (4,300 lines in
+this log), followed by `packages/modules` (563) and `packages/apps` (303).
+This does not make those diagnostics irrelevant: the full inventory and
+owner-specific fixes remain part of post-build cleanup.
+
 The loud `ErrorWhenNew` messages are Metalava documentation/API-surface
 diagnostics. Android 17 r1 Soong source (`build/soong/java/droidstubs.go`)
 configures documentation issues as `warning_error_when_new` for the exportable
@@ -71,6 +79,9 @@ item; do not mark a category resolved because one call site was changed.
 | Mesa formatting and tokenization | Check buffer capacities and concurrency before replacing deprecated formatting or token APIs; validate affected Mesa targets. |
 | Binder service lookup and Parcel strings | Review wait versus nonblocking semantics and the wire format at each call site before migration. |
 | codec2 GraphicBuffer/AHardwareBuffer casts | Trace ownership and ABI across the allocator and codec boundary; use the supported upstream conversion path. |
+| Minigbm native handle layout | `external/minigbm/cros_gralloc/cros_gralloc_helpers.h:59` computes `fds[0]` using `offsetof` on a non-standard-layout C++ handle containing nontrivial members. Preserve the native-handle ABI and variable descriptor count while replacing or isolating this layout calculation; do not silence the warning. The active log emitted this at 30 call sites/variants. |
+| AIDL allocator lookup | `frameworks/native/libs/ui/Gralloc4.cpp:1019` uses deprecated `AServiceManager_getService` only for isolated UIDs. Android 17 r1 Binder source distinguishes the 5-second polling `getService`, nonblocking `checkService`, and blocking `waitForService`; preserve the isolated path's nonblocking behavior and verify process/service ordering before selecting the replacement. Lightrion returned the pinned Gralloc4 and Binder implementations. |
+| Mesa C++ primitive map | `external/mesa3d/src/gallium/drivers/radeonsi/si_state_draw.cpp:610` uses C99 array designators in C++. Verify enum ordering, bounds and invalid-mode behavior before replacing the mapping with a standard C++ form; this source is upstream and the PS4 overlay does not modify it. |
 | Kotlin and Java framework/apps | Check current source-level replacement and compatibility for each affected module; run its focused build/tests. |
 
 The Gralloc4 warning, for example, is in the isolated-process branch of the
