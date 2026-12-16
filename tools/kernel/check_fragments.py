@@ -18,21 +18,36 @@ from typing import Iterable
 
 SET_LINE = re.compile(r"^CONFIG_([A-Za-z0-9_]+)=(.*)$")
 UNSET_LINE = re.compile(r"^# CONFIG_([A-Za-z0-9_]+) is not set$")
+VALUE = re.compile(r'^(?:[ymn]|-?[0-9]+|0[xX][0-9a-fA-F]+|"(?:\\.|[^"\\])*")$')
 
 
 def parse(path: Path) -> tuple[dict[str, str], set[str]]:
     """Return explicitly set values and symbols required to be unset."""
     wanted: dict[str, str] = {}
     unset: set[str] = set()
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
+    for line_number, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         line = raw_line.strip()
         match = SET_LINE.fullmatch(line)
         if match:
+            if not VALUE.fullmatch(match.group(2)):
+                raise ValueError(f"{path}:{line_number}: invalid Kconfig value: {line}")
+            if match.group(1) in unset:
+                raise ValueError(f"{path}:{line_number}: conflicting setting for CONFIG_{match.group(1)}")
+            previous = wanted.get(match.group(1))
+            if previous is not None and previous != match.group(2):
+                raise ValueError(f"{path}:{line_number}: conflicting setting for CONFIG_{match.group(1)}")
             wanted[match.group(1)] = match.group(2)
             continue
         match = UNSET_LINE.fullmatch(line)
         if match:
+            if match.group(1) in wanted:
+                raise ValueError(f"{path}:{line_number}: conflicting setting for CONFIG_{match.group(1)}")
             unset.add(match.group(1))
+            continue
+        if line.startswith("# CONFIG_") or (line and not line.startswith("#")):
+            raise ValueError(f"{path}:{line_number}: invalid Kconfig fragment line: {line}")
+    if not wanted and not unset:
+        raise ValueError(f"{path}: no Kconfig assignments found")
     return wanted, unset
 
 
@@ -66,8 +81,8 @@ def main(argv: list[str] | None = None) -> int:
     fragments = [Path(value) for value in args[1:]]
     try:
         failures = check(resolved_config, fragments)
-    except OSError as error:
-        print(f"cannot read kernel config input: {error}", file=sys.stderr)
+    except (OSError, ValueError) as error:
+        print(f"invalid kernel config input: {error}", file=sys.stderr)
         return 2
     for failure in failures:
         print(f"MISSING {failure}")

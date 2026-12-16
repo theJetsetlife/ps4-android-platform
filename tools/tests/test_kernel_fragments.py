@@ -50,6 +50,30 @@ class KernelFragmentCheckTest(unittest.TestCase):
         second.write_text("CONFIG_DRM_AMDGPU=y\n", encoding="utf-8")
         self.assertEqual(1, len(check(self.config, [self.fragment, second])))
 
+    def test_scripts_config_commands_are_not_silently_ignored(self) -> None:
+        self.config.write_text("CONFIG_ANDROID=y\n", encoding="utf-8")
+        self.fragment.write_text("enable CONFIG_ANDROID\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "invalid Kconfig fragment line"):
+            check(self.config, [self.fragment])
+
+    def test_empty_fragment_is_rejected(self) -> None:
+        self.config.write_text("CONFIG_ANDROID=y\n", encoding="utf-8")
+        self.fragment.write_text("# no settings\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "no Kconfig assignments"):
+            check(self.config, [self.fragment])
+
+    def test_garbage_appended_to_assignment_is_rejected(self) -> None:
+        self.config.write_text("CONFIG_ANDROID=y\n", encoding="utf-8")
+        self.fragment.write_text("CONFIG_ANDROID=y enable CONFIG_ANDROID\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "invalid Kconfig value"):
+            check(self.config, [self.fragment])
+
+    def test_conflicting_entries_are_rejected(self) -> None:
+        self.config.write_text("CONFIG_ANDROID=y\n", encoding="utf-8")
+        self.fragment.write_text("CONFIG_ANDROID=y\n# CONFIG_ANDROID is not set\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "conflicting setting"):
+            check(self.config, [self.fragment])
+
 
 if __name__ == "__main__":
     unittest.main()

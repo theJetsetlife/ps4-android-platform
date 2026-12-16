@@ -93,6 +93,11 @@ After merging PS4 and Android kernel config fragments and running the
 selected tree's `olddefconfig`, compare the resolved `.config` with every
 input fragment:
 
+Inputs must use Kconfig assignment or `# CONFIG_... is not set` syntax. The
+checker rejects empty files, invalid lines and contradictory entries. Legacy
+`scripts/config` command lists such as `ps4-ack.cfg` are not Kconfig fragments;
+translate and review their requirements explicitly before merging or checking.
+
 ```sh
 python3 tools/kernel/check_fragments.py \
   /path/to/kernel/.config \
