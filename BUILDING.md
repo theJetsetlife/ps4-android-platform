@@ -58,8 +58,12 @@ Package checks do not validate product images or a desktop session.
 Stage the canonical board and hardware directories in the same AOSP view.
 Keep the legacy `vendor/boot28/mesa` prebuilts outside that view and mount
 verified Ruby inputs as described above. Reuse the same dedicated `OUT_DIR`.
-After setting the Mesa prerequisites and sourcing the Android environment,
-run from the AOSP root with `PS4_PLATFORM` pointing at the canonical checkout.
+Set the Mesa prerequisites and source the Android environment. Export the
+existing `OUT_DIR` before lunch so `ANDROID_PRODUCT_OUT` points into it.
+Set `PS4_PLATFORM` to this checkout, `PS4_KERNEL_IMAGE` to the selected
+Kbuild `arch/x86/boot/bzImage` and `PS4_KERNEL_SHA256` to its independently
+recorded digest. The wrapper reads the matching `vmlinux` in that Kbuild
+tree. Run from the AOSP root.
 
 ```sh
 lunch ps4_android-cp2a-eng
@@ -69,15 +73,27 @@ lunch ps4_android-cp2a-eng
 The first Soong invocation combines the four Ruby applications, Composer3,
 allocator, mapper, Vulkan loader and graphics modules with the Android
 dependencies needed by Mesa. Meson then builds RADV and RadeonSI against
-that output. Only after staging the driver libraries does the same product
-run `droid`. The wrapper checks installed APK and serviceability JAR hashes and requires a nonempty
-system image. The board requests EROFS with content-based sizing via
-`PRODUCT_USE_DYNAMIC_PARTITION_SIZE`. Check `BUILDING_SYSTEM_IMAGE` and
-the effective filesystem in the evaluated product. This does not set a
-physical partition size or select a PS4 loader. Confirm image freshness, actual partition contents, AVB and
-reproducibility separately. Apply the storage and retention rules in
-`requests.md` §6. This workflow does not supply a qualified kernel or enable
-disabled boot-image targets. Continue native Kbuild under Gate 1.
+that output. The wrapper stages all five drivers, runs their Android ELF
+checks, then runs `droid`. The product inherits Android 17's generic ramdisk
+to include first-stage init. It requests separate v4 boot and init_boot
+images and a content-sized EROFS system image.
+
+The wrapper runs the following checks after `droid`. Run them directly
+after an incremental resume to avoid starting another build. The host
+needs `bsdtar`, GNU `readelf`, `fsck.erofs` and `dump.erofs` with `--cat`.
+
+```sh
+python3 -B "$PS4_PLATFORM/tools/verify_product.py" \
+    "$ANDROID_BUILD_TOP" "$OUT_DIR" "$PS4_KERNEL_SHA256"
+```
+
+This uses AOSP's unpacker to compare the kernel and ramdisk with their
+product inputs and inspect the actual root `/init` in the gzip archive.
+It checks the current nested `/system` layout, including the four locked
+Ruby APKs, serviceability JAR, permission files, five Mesa libraries,
+graphics services, mapper and VINTF fragments. Check image freshness,
+AVB metadata, repeatability, first-stage mounts and the PS4 loader contract
+separately. Preserve the incremental tree and build records.
 
 ## Android CLI and AOSP build boundary
 
@@ -408,10 +424,11 @@ Android libraries before building the product image. The Mesa build uses the
 platform's `external/mesa3d`, AOSP's libdrm and Android platform libraries,
 including `libui` for gralloc mapper 5 and platform `libc++` for ABI
 compatibility. Soong builds the native dependencies and the NDK cross-compiles
-Mesa. The script checks clean Git trees for the manifest and Mesa against
-the pins in `hardware/ps4/graphics/mesa/provenance.py` and checks the effective
-`repo manifest` Mesa revision before Soong and after Meson setup. To check
-only those source inputs, run
+Mesa. The script requires a clean pinned manifest and the pinned Mesa
+revision. It applies the PS4 overlay to a clean Mesa tree and verifies the
+exact resulting diff on every run. It also checks the effective
+`repo manifest` Mesa revision before Soong and after Meson setup. To run
+the same source preparation and checks directly, use
 `python3 hardware/ps4/graphics/mesa/provenance.py "$ANDROID_BUILD_TOP"`.
 Keep Git and repo on PATH. Use a clean staging view without the legacy
 `vendor/boot28/mesa/Android.bp` prebuilts. They install to the same five

@@ -5,23 +5,21 @@ and Pro PlayStation 4 systems. This repository contains the PS4 device
 configuration, hardware services and build tools. The full AOSP source tree
 and proprietary Googlebook Ruby inputs are separate.
 
-**Status — integrated product build in progress.** The ACK 6.18.21 kernel has
-been rebuilt and linked into the product build; the pinned Android 17 Mesa
-overlay compiled RADV, RadeonSI, EGL and GLES. The full `droid` build is still
-pending. The existing build process is compiling Android/Mesa prerequisites
-in the retained output tree; it will run Mesa staging and ELF checks before
-starting `droid`. No completed verification image, PS4 boot, or physical
-console operation is claimed. See the [engineering handoff](docs/HANDOFF.md)
-for evidence and remaining work.
+**Status — integrated product build in progress.** The staged kernel matches
+the ACK 6.18.21 build. Android prerequisites passed in the retained output
+tree. Mesa is rebuilding against the vendor native-window ABI after two ELF
+checks failed. All five driver checks must pass before the full product
+build proceeds. Product images and PS4 boot remain unverified. See the
+[engineering handoff](docs/HANDOFF.md) for evidence and remaining work.
 
 ## Platform status
 
 | Area | Current evidence | Still to verify |
 | --- | --- | --- |
-| Graphics | Android 17 Mesa is pinned at `875160ed32cc5bc32777fa04870a0a57ed38c987` with a hash-checked PS4 overlay. RADV, RadeonSI, EGL and GLES compiled in the current run. Composer3 acquire-fence handling and host regression coverage are present. | Installed artifact verification, GPU capabilities, buffer and fence interoperability, and HDMI output. Vulkan is not forced for HWUI or SurfaceFlinger. |
-| [Ruby Desktop](docs/RUBY-DESKTOP.md) | Input hashes and signatures were checked for build `17068098`. The Android build graph selects four signed apps for setup, login and the launcher. | Installed bytes, permissions, desktop services, native bridge compatibility and runtime behavior. |
+| Graphics | Android 17 Mesa is pinned at `875160ed32cc5bc32777fa04870a0a57ed38c987` with a hash-checked PS4 overlay. RADV, RadeonSI, EGL and GLES compiled in the previous attempt. Composer3 acquire-fence handling and host regression coverage are present. | Installed artifact verification, GPU capabilities, buffer and fence interoperability, and HDMI output. Vulkan is not forced for HWUI or SurfaceFlinger. |
+| [Ruby Desktop](docs/RUBY-DESKTOP.md) | Input hashes and signatures were checked for build `17068098`. All four staged APKs for setup, login and the launcher match the input hashes. | Final image contents, permissions, desktop services, native bridge compatibility and runtime behavior. |
 | [Kernel](docs/BOOT-INTEGRATION.md) | ACK 6.18.21 Kbuild completed with the PS4 IOMMU policy patch; release is `6.18.21-ps4-boot-test+`. The exact kernel artifact is SHA-256 checked before product linkage. Linux 7.3.0 remains a separate experiment. | Kernel configuration/artifact qualification and hardware DMA validation remain incomplete. |
-| Product images | Android v4 `boot.img` and `init_boot.img` generation is enabled for verification; the current prerequisite stage has not reached the product image targets. | Verify image freshness, contents, AVB metadata and reproducibility. The actual PS4 boot chain, partition layout and loader requirements remain unqualified. |
+| Product images | The product requests v4 `boot.img`, `init_boot.img` and EROFS `system.img`. It selects Android 17's generic ramdisk for first-stage init. | Verify image freshness, contents, AVB metadata and reproducibility. The actual PS4 boot chain, partition layout and loader requirements remain unqualified. |
 
 The kernel's Liverpool/Gladius firmware request paths and built-in firmware
 embedding have been checked against the current `bzImage`. Provenance for an
@@ -43,10 +41,10 @@ lunch ps4_android-cp2a-eng
 
 The [integrated build](BUILDING.md#integrated-product-build) builds Android
 dependencies and Ruby modules together, stages the Mesa drivers, links the
-hash-verified ACK kernel, then runs `droid`. It checks installed Ruby inputs
-and requires `boot.img`, `init_boot.img` and `system.img`. Record verification
-results and discard transient generated images as described in
-[requests.md](requests.md).
+hash-verified ACK kernel, then runs `droid`. On success it compares the
+packed kernel, ramdisk and first-stage init against staged inputs, then inspects Ruby and
+graphics files inside the EROFS image. Preserve build outputs for incremental
+work and keep images out of Git as described in [requests.md](requests.md).
 
 Kernel qualification and compilation can proceed independently of Ruby
 integration and Android boot-image packaging. Product image builds are

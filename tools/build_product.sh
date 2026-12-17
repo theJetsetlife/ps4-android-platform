@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run after lunch. Both phases share AOSP's evaluated product and output tree.
 set -euo pipefail
+tools_dir=$(dirname "$(realpath "$0")")
 : "${ANDROID_BUILD_TOP:?Source build/envsetup.sh and run lunch ps4_android-cp2a-eng}"
 : "${ANDROID_PRODUCT_OUT:?Run lunch ps4_android-cp2a-eng}"
 [[ ${TARGET_PRODUCT:-}-${TARGET_RELEASE:-}-${TARGET_BUILD_VARIANT:-} == ps4_android-cp2a-eng ]] || {
@@ -60,7 +61,9 @@ space() {
 space
 trap space EXIT
 
-install -D -m 0644 "$PS4_KERNEL_IMAGE" "$ANDROID_PRODUCT_OUT/kernel"
+if ! cmp -s "$PS4_KERNEL_IMAGE" "$ANDROID_PRODUCT_OUT/kernel"; then
+    install -D -m 0644 "$PS4_KERNEL_IMAGE" "$ANDROID_PRODUCT_OUT/kernel"
+fi
 printf '%s  %s\n' "$PS4_KERNEL_SHA256" "$ANDROID_PRODUCT_OUT/kernel" | sha256sum -c -
 printf 'Linked kernel release: %s\n' "$kernel_release"
 
@@ -74,25 +77,5 @@ hardware/ps4/graphics/mesa/build.sh \
 space
 build/soong/soong_ui.bash --make-mode droid
 
-# Verify original Ruby bytes even when partitions are nested in system.
-for hashes in "$ruby/17068098.sha256" "$ruby/17068098-libraries.sha256"; do
-    while read -r digest relative; do
-        installed=$ANDROID_PRODUCT_OUT/$relative
-        if [[ ! -f $installed ]]; then installed=$ANDROID_PRODUCT_OUT/system/$relative; fi
-        printf '%s  %s\n' "$digest" "$installed" | sha256sum -c -
-    done < "$hashes"
-done
-[[ -s $ANDROID_PRODUCT_OUT/system.img ]] || {
-    echo "No system.img. Check the evaluated product image targets." >&2
-    exit 1
-}
-for image in boot.img init_boot.img system.img; do
-    [[ -s $ANDROID_PRODUCT_OUT/$image ]] || {
-        echo "Missing product verification image: $ANDROID_PRODUCT_OUT/$image" >&2
-        exit 1
-    }
-done
 cmp "$PS4_KERNEL_IMAGE" "$ANDROID_PRODUCT_OUT/kernel"
-sha256sum "$ANDROID_PRODUCT_OUT/boot.img" "$ANDROID_PRODUCT_OUT/init_boot.img" \
-    "$ANDROID_PRODUCT_OUT/system.img"
-echo "Inspect image contents, freshness and AVB separately before product acceptance."
+python3 -B "$tools_dir/verify_product.py" "$ANDROID_BUILD_TOP" "$out" "$PS4_KERNEL_SHA256"
