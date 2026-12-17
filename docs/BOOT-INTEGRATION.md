@@ -97,10 +97,18 @@ support and physical operation remain unverified.
 Android 17 `packages/modules/adb/daemon/main.cpp` initializes USB only when
 the FunctionFS endpoint exists. If adbd starts without USB and has no configured
 TCP port, its source falls back to the default TCP transport. For an eng or
-userdebug build, the same source reads `ro.adb.secure` when deciding whether
-authentication is required. Verify the final image's effective properties and
-adbd startup conditions before connecting it to any network. A network
-interface alone does not establish authenticated ADB or a working USB link.
+userdebug build, `adbd_main()` defaults to unauthenticated access when
+`ro.adb.secure` is absent (ADB revision `9084198a2d4b0f6a0f174260fb42da33485b684d`).
+Soong's `scripts/gen_build_prop.py` supplies it by default only for user
+builds. The PS4 product restores the authentication setting from legacy
+`device/sony/ps4/device.mk` at `cf5b843aa2cf809fde5f481b46f80a1c175fde3d`.
+It imports neither a host key nor the legacy TCP port override.
+
+The verifier checks `ro.adb.secure=1` in the packed system properties and
+rejects a generic ramdisk with `/force_debuggable`. Host authentication and
+daemon privileges are separate. The eng defaults still include `ro.secure=0`
+and `ro.debuggable=1`. Verify the full property set, adbd startup, key
+approval and transport isolation before connecting the product to a network.
 The AOSP example gadget HAL names a DWC3 controller and must not be copied
 as the PS4 controller identity.
 
@@ -110,7 +118,7 @@ as the PS4 controller identity.
 - Ruby recovery source: verified; the 17068098 archive matches its pinned SHA-256, all 11 partition files match the local source-input manifest and checksum file, and GBVENDOR matches its recorded hash. The verification record does not require retention of local image copies.
 - Ruby product import: partial. The [desktop profile](RUBY-DESKTOP.md) defines four conditional APK imports. It does not establish a full Ruby service graph or runtime compatibility.
 - The staged product kernel matches the ACK 6.18.21 Kbuild output. Its resolved configuration passed the project's ACK fragment check. Gate 1 still needs reproducible qualification of the local patches, toolchain and firmware. Keep 7.3.0 separate.
-- The previous ramdisk rule omitted first-stage init. The product now inherits Android 17's `generic_ramdisk.mk`. Confirm the generated archive includes the executable root `/init` and validate the real first-stage mount configuration.
+- The regenerated ramdisk rule now installs `init_first_stage` at `/init`. Verify the actual archive. Normal startup still needs a discoverable first-stage fstab. In Android 17, `system/core/init/first_stage_mount_android.cpp` calls `ReadDefaultFstab()` and selects `first_stage_mount` entries. `system/fs/fs_mgr/libfstab/fstab.cpp` looks up the suffix using `fstab_suffix`, `hardware` or `hardware.platform`. The inspected product graph supplies no PS4 mount table. Establish the loader's boot properties and partition layout before choosing a file name or mount entries.
 - Under Gate 2, [verify the product payloads](../BUILDING.md#integrated-product-build) after the build. The PS4 loader, partition map, first-stage fstab, AVB chain, Ruby services, vendor integration and reproducibility remain open. The historical check below does not qualify a product image.
 
 ## Verification-only evidence (2026-12-15)

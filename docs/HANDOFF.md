@@ -3,7 +3,7 @@
 **Updated:** 2026-12-16
 **Canonical checkout:** `/home/majorxghost/ps4-android-platform`
 **Branch:** `main`
-**Build resume baseline:** `3a23fbe9ddc8ad75d156d55112cd678a56f7a775` (vendor ABI preflight), plus the first-stage product change below.
+**Build resume baseline:** `3a23fbe9ddc8ad75d156d55112cd678a56f7a775` (vendor ABI preflight), plus the product changes below.
 
 Read [`requests.md`](../requests.md), [`AGENTS.md`](../AGENTS.md), the relevant skill, and the subsystem notes before continuing. This handoff records verified state; it is not evidence that an unbuilt feature works.
 
@@ -58,12 +58,20 @@ output path, so some objects recompile even though previous outputs remain.
 Do not edit its state files. The [Mesa warning candidates](../patches/android17/README.md)
 compiled in isolation and are outside the live overlay.
 
-The original Kati ramdisk rule omitted `/init`. An isolated product evaluation
-with Android 17's `generic_ramdisk.mk` added first-stage init and five related
-packages with no removals. The updated product makefile was staged between
-the prerequisite and Mesa phases. Verify the regenerated graph and the
-actual archive. The staged kernel matches the [ACK 6.18.21 artifact](PS4-GPU-FIRMWARE.md)
+The regenerated Kati graph selects Soong's x86-64 `init_first_stage` for
+`ramdisk/init`, one of 12 ramdisk inputs. Check the packed archive after
+`droid`. The AOSP checkout's local `system/core/init/first_stage_init.cpp`
+change adds diagnostics conditional on `/boot28-debug-enable`. That marker
+is absent from the inspected rule. The staged kernel matches the [ACK 6.18.21 artifact](PS4-GPU-FIRMWARE.md)
 and its resolved configuration passed the PS4 ACK fragment check.
+
+During the graphics preflight the PS4 product makefile was updated for
+the queued product build. Its staged SHA-256 is
+`c78b7f2637c2fdc113296ddfd075c1f39b5c1999be7d962c4f1c1f750d266c48`.
+Isolated Soong product queries kept all 693 package entries and added only
+`ro.adb.secure=1` to the queried properties. Android 17's host property
+tools confirmed the change. Check the next product evaluation and packed
+properties before making any [ADB claims](BOOT-INTEGRATION.md).
 
 The verification targets are v4 `boot.img`, `init_boot.img` and EROFS
 `system.img`. The inspected graph had no PS4 first-stage fstab or enabled
@@ -109,6 +117,6 @@ Check space before and after builds and take corrective action if low. Preserve 
 
 ## Verification scope
 
-All 27 host tests passed with the pinned IOMMU source from ACK commit
+All 29 host tests passed with the pinned IOMMU source from ACK commit
 `297a045204af977da9ed0ac4a1241542fa3be9bc` and mocked devices.
 No physical GPU, display or Android runtime claim is made.

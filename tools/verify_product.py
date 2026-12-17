@@ -1,8 +1,10 @@
 """Check the PS4 product's v4 boot payloads and selected files in the EROFS image."""
 
 import argparse
+from datetime import date
 import gzip
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -24,7 +26,17 @@ def check_digest(path, expected):
         raise ValueError(f"SHA-256 mismatch for {path}")
 
 
-def verify_boot(top, product, kernel_sha256):
+def verify_boot_header(name, info, security_patch):
+    if info.boot_magic != "ANDROID!" or info.header_version != 4:
+        raise ValueError(f"Expected Android v4 {name}.img")
+    # Both containers use the same Make version arguments. The header
+    # encodes the patch month, while build.prop keeps the day.
+    if info.os_version != "17.0.0" or info.os_patch_level != security_patch[:7]:
+        raise ValueError(f"Unexpected Android version or patch level in {name}.img: "
+                         f"{info.os_version} {info.os_patch_level}")
+
+
+def verify_boot(top, out, product, kernel_sha256, security_patch):
     # Use the selected Android tree's decoder, including its alignment rules.
     sys.path.insert(0, str(top / "system/tools/mkbootimg"))
     try:
@@ -39,8 +51,7 @@ def verify_boot(top, product, kernel_sha256):
         ):
             directory = Path(tmp) / name
             info = unpack_bootimg(product / f"{name}.img", str(directory))
-            if info.boot_magic != "ANDROID!" or info.header_version != 4:
-                raise ValueError(f"Expected Android v4 {name}.img")
+            verify_boot_header(name, info, security_patch)
             size = (product / source).stat().st_size
             expected = (size, 0) if name == "boot" else (0, size)
             if not size or (info.kernel_size, info.ramdisk_size) != expected:
@@ -53,9 +64,17 @@ def verify_boot(top, product, kernel_sha256):
         init = product / "ramdisk/init"
         if init.is_symlink() or not init.is_file() or not init.stat().st_size:
             raise ValueError(f"Missing regular first-stage init at {init}")
+        built_init = out / ("soong/.intermediates/system/core/init/init_first_stage/"
+                            "android_ramdisk_x86_64/init")
+        subprocess.run(["cmp", built_init, init], check=True)
         with gzip.open(archive, "rb") as stream:
             if stream.read(6) != b"070701":
                 raise ValueError("Expected Android's gzip-compressed newc ramdisk")
+        entries = subprocess.check_output(["bsdtar", "-tf", archive], text=True).splitlines()
+        if any(Path(entry) == Path("force_debuggable") for entry in entries):
+            raise ValueError("Unexpected debug ramdisk marker in init_boot.img")
+        fstabs = [entry for entry in entries if Path(entry).name.startswith("fstab.")]
+        print("Ramdisk fstab candidates:", fstabs or "none")
         listing = subprocess.check_output(
             ["bsdtar", "--numeric-owner", "-tvf", archive, "init"], text=True
         ).splitlines()
@@ -68,11 +87,11 @@ def verify_boot(top, product, kernel_sha256):
         packed = subprocess.check_output(["bsdtar", "-xOf", archive, "init"])
         if packed != init.read_bytes():
             raise ValueError("Packed first-stage init differs from ramdisk/init")
-        elf = subprocess.check_output(["readelf", "-h", "-l", init], text=True,
+        elf = subprocess.check_output(["readelf", "-h", "-l", "-d", init], text=True,
                                       env={**os.environ, "LC_ALL": "C"})
-        if "ELF64" not in elf or "X86-64" not in elf or "INTERP" in elf:
-            raise ValueError("Expected 64-bit x86 first-stage init without a dynamic loader")
-        print("First-stage init matches the packed ramdisk")
+        if "ELF64" not in elf or "X86-64" not in elf or "INTERP" in elf or "(NEEDED)" in elf:
+            raise ValueError("Expected a static 64-bit x86 first-stage init")
+        print("Packed /init matches Soong's static x86_64 init_first_stage")
 
 
 def verify_vulkan_flags(out, cache):
@@ -90,16 +109,33 @@ def verify_vulkan_flags(out, cache):
     print("Vulkan loader presentation flags match cp2a in the system cache")
 
 
-def verify_driver_properties(path):
-    # Android constructs the vendor driver filenames from these properties.
-    lines = path.read_text().splitlines()
-    for key, suffix in (("ro.hardware.vulkan", "radeon"), ("ro.hardware.egl", "mesa")):
-        matches = [line.strip() for line in lines if line.strip().startswith(key + "=")]
-        if matches != [f"{key}={suffix}"]:
+def verify_properties(path, expected):
+    assignments = [line.partition("=") for line in path.read_text().splitlines()]
+    for key, value in expected.items():
+        matches = [rhs.strip() for lhs, sep, rhs in assignments if sep and lhs.strip() == key]
+        if matches != [value]:
             raise ValueError(f"Unexpected {key} in {path}: {matches}")
 
 
-def verify_system(out, product):
+def verify_driver_properties(path):
+    # Android constructs the vendor driver filenames from these properties.
+    verify_properties(path, {"ro.hardware.vulkan": "radeon", "ro.hardware.egl": "mesa"})
+
+
+def verify_system_properties(path, security_patch):
+    verify_properties(path, {
+        "ro.product.system.name": "ps4_android",
+        "ro.product.system.device": "ps4",
+        "ro.system.product.cpu.abilist": "x86_64",
+        "ro.build.version.release": "17",
+        "ro.build.version.sdk": "37",
+        "ro.build.version.security_patch": security_patch,
+        "ro.build.type": "eng",
+        "ro.adb.secure": "1",
+    })
+
+
+def verify_system(out, product, security_patch):
     # This product nests product, system_ext and vendor in /system.
     image = product / "system.img"
     subprocess.run(["fsck.erofs", image], check=True)
@@ -115,6 +151,8 @@ def verify_system(out, product):
             raise ValueError(f"system.img differs from {installed}")
         print(f"system.img matches /system/{relative}")
 
+    compare("build.prop")
+    verify_system_properties(product / "system/build.prop", security_patch)
     compare("etc/aconfig_flags.pb")
     verify_vulkan_flags(out, product / "system/etc/aconfig_flags.pb")
     compare("vendor/build.prop")
@@ -150,8 +188,10 @@ def main():
     args = parser.parse_args()
     out = args.out_dir.resolve()
     product = out / "target/product/ps4"
-    verify_boot(args.android_build_top.resolve(), product, args.kernel_sha256)
-    verify_system(out, product)
+    variables = json.loads((out / "soong/soong.ps4_android.variables").read_text())
+    security_patch = date.fromisoformat(variables.get("Platform_security_patch", "")).isoformat()
+    verify_boot(args.android_build_top.resolve(), out, product, args.kernel_sha256, security_patch)
+    verify_system(out, product, security_patch)
     images = ("boot.img", "init_boot.img", "system.img")
     subprocess.run(["sha256sum", *(product / name for name in images)], check=True)
     print("Payload checks only. Verify freshness, AVB, reproducibility and loader compatibility separately.")

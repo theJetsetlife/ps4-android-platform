@@ -94,13 +94,24 @@ python3 -B "$PS4_PLATFORM/tools/verify_product.py" \
 ```
 
 This uses AOSP's unpacker to compare the kernel and ramdisk with their
-product inputs and inspect the actual root `/init` in the gzip archive.
-It checks the current nested `/system` layout, including the four locked
+product inputs. The verifier checks both v4 headers for Android 17 and
+the patch month from Soong. It compares the archived root `/init` with
+the installed file and Soong's static x86-64 `init_first_stage` binary.
+It lists fstab candidates and rejects the debug ramdisk marker.
+
+The EROFS checks cover the PS4 product identity, API 37, x86-64 ABI,
+eng variant, full security patch date and `ro.adb.secure=1` in
+`/system/build.prop`. They also cover the four locked
 Ruby APKs, serviceability JAR, permission files, five Mesa libraries,
 graphics services, mapper, allocator and DRM libraries, driver properties,
 VINTF fragments and the system Vulkan flag cache. Check image freshness,
 AVB metadata, repeatability, first-stage mounts and the PS4 loader contract
-separately. Preserve the incremental tree and build records.
+separately. Inspect embedded metadata with the pinned AOSP tool, for example
+`python3 -B "$ANDROID_BUILD_TOP/external/avb/avbtool.py" info_image --image "$ANDROID_PRODUCT_OUT/boot.img"`.
+Repeat for `init_boot.img` and `system.img`. Record absent metadata and
+check any separate vbmeta descriptors against the intended trust chain.
+Listing metadata cannot authenticate a signing key or prove enforcement.
+Preserve the incremental tree and build records.
 
 ## Android CLI and AOSP build boundary
 

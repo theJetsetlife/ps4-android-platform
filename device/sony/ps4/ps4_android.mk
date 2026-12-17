@@ -29,6 +29,12 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.egl=mesa \
     ro.hardware.vulkan=radeon
 
+# Android 17 supplies this by default only on user builds. Require host
+# authentication even when adbd selects its fallback network transport.
+ifneq ($(TARGET_BUILD_VARIANT),user)
+PRODUCT_SYSTEM_PROPERTIES += ro.adb.secure=1
+endif
+
 # Size system.img from its contents without assuming a super partition.
 PRODUCT_USE_DYNAMIC_PARTITION_SIZE := true
 

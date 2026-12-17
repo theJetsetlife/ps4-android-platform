@@ -42,8 +42,9 @@ lunch ps4_android-cp2a-eng
 The [integrated build](BUILDING.md#integrated-product-build) builds Android
 dependencies and Ruby modules together, stages the Mesa drivers, links the
 hash-verified ACK kernel, then runs `droid`. On success it compares the
-packed kernel, ramdisk and first-stage init against staged inputs, then inspects Ruby and
-graphics files inside the EROFS image. Preserve build outputs for incremental
+packed kernel, ramdisk and first-stage init against their build inputs.
+It checks Android 17 metadata, ADB authentication settings, Ruby and
+graphics files inside the images. Preserve build outputs for incremental
 work and keep images out of Git as described in [requests.md](requests.md).
 
 Kernel qualification and compilation can proceed independently of Ruby
