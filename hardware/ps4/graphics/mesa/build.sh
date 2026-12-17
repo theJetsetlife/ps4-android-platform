@@ -10,7 +10,16 @@ fi
 
 top=$ANDROID_BUILD_TOP
 provenance=$(dirname "$(realpath "$0")")/provenance.py
-python3 "$provenance" "$top"
+source_options=()
+for target in "$@"; do
+    case "$target" in
+        android.hardware.graphics.allocator-service.minigbm|mapper.minigbm|libminigbm_gralloc)
+            source_options=(--minigbm)
+            break
+            ;;
+    esac
+done
+python3 "$provenance" "$top" "${source_options[@]}"
 out_arg=${OUT_DIR:-out}
 if [[ $out_arg = /* ]]; then out=$out_arg; else out=$top/$out_arg; fi
 work=$out/ps4-mesa
@@ -196,7 +205,7 @@ setup "$work/mesa" "$top/external/mesa3d" \
     -Dopengl=false -Dgles1=enabled -Dgles2=enabled -Dexpat=disabled \
     -Dxmlconfig=disabled -Dzstd=disabled -Dbuild-tests=false
 "$meson" introspect --buildoptions "$work/mesa" |
-    python3 "$provenance" "$top" "$work/configuration.json"
+    python3 "$provenance" "$top" "$work/configuration.json" "${source_options[@]}"
 "$meson" compile -C "$work/mesa" \
     vulkan_radeon gallium_dri EGL_mesa GLESv1_CM GLESv2
 

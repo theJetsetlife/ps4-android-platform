@@ -1,7 +1,10 @@
 import hashlib
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
+import xml.etree.ElementTree as ET
 
 from hardware.ps4.graphics.mesa import provenance as p
 
@@ -42,6 +45,42 @@ class MesaProvenanceTest(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "pinned PS4 Mesa overlay"):
                     p.sources(Path("."))
                 apply.assert_not_called()
+
+    def test_minigbm_manifest_and_head_must_match(self):
+        with self.assertRaisesRegex(SystemExit, "manifest must pin external/minigbm"):
+            p.minigbm_sources(Path("."), ET.fromstring(self.manifest))
+        root = ET.fromstring(
+            f'<manifest><project path="external/minigbm" revision="{p.MINIGBM}"/></manifest>'
+        )
+        with patch.object(p, "output", return_value="other"), self.assertRaises(SystemExit):
+            p.minigbm_sources(Path("."), root)
+
+    def test_minigbm_new_file_is_checked_alongside_tracked_edits(self):
+        root = ET.fromstring(
+            f'<manifest><project path="external/minigbm" revision="{p.MINIGBM}"/></manifest>'
+        )
+        overlay = p.MINIGBM_PS4_PATCH.read_bytes()
+        split = overlay.index(b"diff --git a/dri_gbm.c ")
+        tracked, new = overlay[:split], overlay[split:]
+        with TemporaryDirectory() as directory:
+            top = Path(directory)
+            source = top / "external/minigbm"
+            source.mkdir(parents=True)
+            (source / "dri_gbm.c").touch()
+            for diff, added, other in ((tracked, new, ""), (tracked + b"x", new, ""),
+                                       (tracked, new + b"x", ""), (tracked, new, "\nlocal.c")):
+                status = [p.MINIGBM, " M Android.bp", "dri_gbm.c" + other]
+                with (self.subTest(tracked=len(diff), added=len(added), extra=other),
+                      patch.object(p, "output", side_effect=status),
+                      patch.object(p.subprocess, "check_output", return_value=diff),
+                      patch.object(p.subprocess, "run",
+                                   return_value=SimpleNamespace(returncode=1, stdout=added))):
+                    if diff == tracked and added == new and not other:
+                        self.assertEqual(p.minigbm_sources(top, root)["minigbm_ps4_patch_sha256"],
+                                         hashlib.sha256(overlay).hexdigest())
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "pinned PS4 minigbm"):
+                            p.minigbm_sources(top, root)
 
     def test_drift_rejected(self):
         for replies in (
