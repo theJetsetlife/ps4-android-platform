@@ -1,15 +1,17 @@
 # PS4 GPU firmware and initialization status
 
-**Updated:** 2026-12-16
+**Updated:** 2026-12-17
 **Kernel source:** Android Common Kernel 6.18.21 candidate, local commit
 `297a045204af977da9ed0ac4a1241542fa3be9bc` (`ps4-ack-6.18.21-m2`), with
 uncommitted IOMMU changes and untracked firmware inputs preserved in the
 separate kernel worktree.
 **Mesa:** Android 17 r1 manifest `0f75e1b6c1a74142563cebbc254004c984893892`,
-`external/mesa3d` `875160ed32cc5bc32777fa04870a0a57ed38c987`, product8 overlay SHA-256
-`a3c3218355faeed256ea6e14debbfdf172ec2957bcd4cdf4b323226e3b46846f`.
+`external/mesa3d` `875160ed32cc5bc32777fa04870a0a57ed38c987`, product10 overlay SHA-256
+`c31391f0e4ccdb735d96d8f32e066aa931637e36da3525c266bd6fa325954a22`.
 
-See the [current graphics overlay hashes](../hardware/ps4/graphics/mesa/patches/README.md) for the subsequent warning fixes.
+See the [current overlay and library hashes](../hardware/ps4/graphics/mesa/patches/README.md).
+The earlier product8 overlay hash was
+`a3c3218355faeed256ea6e14debbfdf172ec2957bcd4cdf4b323226e3b46846f`.
 
 This note records source and artifact evidence. It does not establish PS4 GPU
 execution, display output, Vulkan conformance, or equal physical validation on
@@ -133,7 +135,14 @@ init's firmware handler and vendor/system module-loading paths. That path is
 not needed for the built-in AMDGPU setup described above; verify the checked
 out AOSP product before any future modular-driver change.
 
-The Meson build completed and staged x86-64 Android 37 ELF artifacts in the
+Product10 rebuilt RADV, Gallium, EGL and both GLES libraries with NDK r30,
+platform libc++ headers and mapper 5. Android checked all five ELFs.
+The recorded digests match the vendor staging copies on NVMe. The kernel
+hash still matches the [selected artifact](BOOT-INTEGRATION.md#current-gate-status).
+The firmware set has not changed. Test driver initialization independently
+from connector discovery, display timing and Android composition.
+
+The earlier Meson build staged x86-64 Android 37 ELF artifacts in the
 product8 HDD staging directory at `/mnt/boot28/ps4-native-06a5fc8/out/ps4-mesa/prebuilts`:
 `vulkan.radeon.so`, `libgallium_dri.so`, `libEGL_mesa.so`, and both GLES
 libraries. `readelf` reports ELF64 x86-64 and the Vulkan driver links the
@@ -183,7 +192,7 @@ Kernel inputs and output are outside the canonical Git tree:
 The source config sets `CONFIG_DRM_AMDGPU=y`, `CONFIG_DRM_AMDGPU_CIK=y`,
 `CONFIG_DRM_AMD_DC=y`, `CONFIG_FW_LOADER=y`, and the embedded firmware list.
 The kernel compiled and the artifact passed the firmware-table comparison.
-This is **built**, not boot-tested. The source worktree is dirty (`drivers/iommu/amd/iommu.c` modified; `firmware/` untracked); preserve those changes. Product8 passed integrated Mesa compilation and staging. Verify the kernel hash and driver bytes again in the [NVMe product images](../BUILDING.md#nvme-resume).
+The kernel is **built**. The separate worktree retains its local IOMMU changes and untracked firmware. No hardware boot or acceleration result has been established for product10.
 
 Next checks should preserve this build and source state:
 

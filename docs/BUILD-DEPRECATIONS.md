@@ -165,32 +165,23 @@ suppress diagnostics merely to hide them.
 
 ## Remediation queue
 
-All entries remain open. Once the active product build finishes, refresh the
-list and prioritize warnings in PS4-owned code or on a confirmed critical path.
-For upstream-owned code, check the matching AOSP or Mesa revision for an
-existing fix, review behavior and ABI implications, and validate a focused
-change before carrying a patch. Record the commit and test for each resolved
-item; do not mark a category resolved because one call site was changed.
+Use the completed job log to update this table. Keep source diagnostics,
+toolchain diagnostics and generated API warnings separate. Repeated messages
+from different build variants can share a single cause.
 
-| Area | Follow-up |
-| --- | --- |
-| Mesa formatting and tokenization | Check buffer capacities and concurrency before replacing deprecated formatting or token APIs; validate affected Mesa targets. |
-| Binder service lookup and Parcel strings | Review wait versus nonblocking semantics and the wire format at each call site before migration. |
-| codec2 GraphicBuffer/AHardwareBuffer casts | Trace ownership and ABI across the allocator and codec boundary; use the supported upstream conversion path. |
-| Minigbm native handle layout | `external/minigbm/cros_gralloc/cros_gralloc_helpers.h:59` computes `fds[0]` using `offsetof` on a non-standard-layout C++ handle containing nontrivial members. Preserve the native-handle ABI and variable descriptor count while replacing or isolating this layout calculation; do not silence the warning. The active log emitted this at 30 call sites/variants. |
-| AIDL allocator lookup | `frameworks/native/libs/ui/Gralloc4.cpp:1019` uses deprecated `AServiceManager_getService` only for isolated UIDs. Android 17 r1 Binder source distinguishes the 5-second polling `getService`, nonblocking `checkService`, and blocking `waitForService`; preserve the isolated path's nonblocking behavior and verify process/service ordering before selecting the replacement. Lightrion returned the pinned Gralloc4 and Binder implementations. |
-| Mesa C++ primitive map | `external/mesa3d/src/gallium/drivers/radeonsi/si_state_draw.cpp:610` uses C99 array designators in C++. Verify enum ordering, bounds and invalid-mode behavior before replacing the mapping with a standard C++ form; the pinned PS4 overlay changes a separate part of that file. |
-| Kotlin and Java framework/apps | Check current source-level replacement and compatibility for each affected module; run its focused build/tests. |
+| Area | Current evidence | Remaining check |
+| --- | --- | --- |
+| Mesa formatting, tokenization, masks and primitive map | The refreshed overlay compiled and all five libraries passed ELF validation. | Exercise the changed paths on hardware. Keep Meson’s cross-compilation TLS probe notice separate. |
+| Minigbm handle layout, callback order and signed comparisons | The selected allocator and mapper compiled without the original warnings. | Test real allocation, import and rollback. The old HIDL allocator has its own optional patch. |
+| Gralloc4 allocator lookup | Isolated callers now check once. Regular callers wait for registration. | Test absent and delayed allocator startup under both identities. |
+| D8 and R8 | The [pinned QPR2 compiler](../patches/android17/README.md#api-37-compiler-and-java-annotations) removed the API 37 warning on three sample inputs. | Check dependent targets through Soong. The initial product10 invocation uses cp2a tools. |
+| Java annotations | Five isolated classpath tests removed 173 enum diagnostics across 486 byte-identical classes. The Java 21 processor fixture passed positive and negative tests. | Check actual module dependencies and generated indexes in Soong. |
+| Java 11 host tools | With `--release 11`, JSR305 compiled without the system modules warning and retained 35 class files byte for byte. | Check host modules individually for incompatible module flags or use of newer JDK APIs. |
+| Duplicate R8 types | EyeDropper includes ListenableFuture in its input and Guava library. | Trace upstream static and shared dependencies. Avoid a global classpath override. |
+| Binder strings and codec2 casts | The existing wire formats and buffer lifetimes constrain replacements. | Check both ends of each transaction or buffer transfer before changing the API. |
+| AOSP framework, Kotlin, AIDL and Metalava | Upstream diagnostics remain. | Compare the affected source or generator against the pinned platform and run its own tests. |
 
-The Gralloc4 warning, for example, is in the isolated-process branch of the
-pinned local source. `checkService` and `waitForService` have different
-waiting behavior, so the warning alone does not determine a safe replacement.
-
-The [candidate patches](../patches/android17/README.md) cover the minigbm
-and Gralloc4 sites and the four Mesa warning groups. Isolated API 37
-compiles passed for 34 Mesa objects. The running build retains its original
-Mesa overlay. Check the linked libraries and the next product log before
-closing any warnings. A separate isolated compile passed for 15 minigbm and two Gralloc4 objects. Android linking and service behavior remain open.
+### Historical product4 diagnostics
 
 The complete distinct warning lines follow. Counts refer to this snapshot.
 To locate newer diagnostics in the final log, search for `warning:.*deprecat`,

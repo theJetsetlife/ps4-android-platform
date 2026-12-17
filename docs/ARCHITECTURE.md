@@ -8,12 +8,12 @@ Last checked 2026-12-17 against this repository's `main` checkout and Android 17
 | --- | --- | --- |
 | Android product | `device/sony/ps4/AndroidProducts.mk`, `BoardConfig.mk` and `ps4_android.mk` define `ps4_android-cp2a-eng`, x86-64 and desktop product inheritance. The product requests boot, init-boot and EROFS system images for verification; vendor-boot and recovery generation remain disabled. | Product and component build integration exists. Image freshness, installed contents, AVB metadata and reproducibility are pending [product verification](../BUILDING.md#nvme-resume). |
 | Kernel and boot | `BoardConfig.mk` sets `TARGET_NO_KERNEL := false` and `TARGET_NO_BOOTLOADER := true`. `tools/build_product.sh` accepts only a hash-checked ACK 6.18.21 `bzImage` and stages it as the product kernel input. Kernel source and Kbuild outputs remain in a separate checkout. | The product has a kernel artifact handoff and requests verification boot containers. The selected kernel's full qualification, PS4 loader contract, partition mapping, AVB policy and physical boot remain unverified. Liverpool PCI identity, AMDGPU initialization and kernel display behavior also remain unverified. |
-| Native fences and scanout | `hardware/ps4/graphics` provides fence merging, HDMI connector and mode discovery, DRM/KMS presentation, flip event handling, minigbm import and Composer3 client-target helpers. `hardware/ps4/graphics/Android.bp` defines the Soong modules. | Host tests and Android component builds exist for earlier modules. These do not exercise PS4 DRM, display hardware or HDMI link training. |
-| Composer and Android display | `hardware/ps4/composer` defines an AIDL Composer3 V5 service, init service declaration and VINTF fragment. Product configuration selects minigbm. | Service scaffolding is present. SurfaceFlinger startup, allocator interoperability, sustained BufferQueue operation and the Android startup menu have not been verified. |
-| RadeonSI and RADV | `hardware/ps4/graphics/mesa/build.sh` configures Gallium `radeonsi` and Vulkan `amd` from the Android source tree. The product selects Mesa EGL and the RADV Vulkan HAL. | A prior NDK release build used Mesa's Android stub mapper. It is not platform-qualified. The Android 17 prerequisite build passed. Meson selected mapper 5 and Android strict mode. All five staged drivers passed Android's ELF checker and the integrated graphics build. Verify device loading and buffer imports separately. PS4 GPU recognition and execution remain unverified. |
+| Native fences and scanout | PS4 helpers import linear minigbm buffers and submit DRM framebuffers. | Nine host graphics tests passed. PS4 display timing and HDMI link training remain unverified. |
+| Composer and Android display | The AIDL Composer3 V5 service handles client targets, hotplug and DRM teardown. | The service compiled and linked. Verify SurfaceFlinger startup, callback reentry, disconnect, restart and buffer lifetime on the target. |
+| RadeonSI and RADV | Soong builds the platform dependencies. Meson and NDK r30 build the five drivers with platform libc++ headers, mapper 5 and Android strict mode. | Android checked the ELFs and all staged SHA-256 values matched. See the [library record](../hardware/ps4/graphics/mesa/patches/README.md#product10-libraries). |
 | DRM and memory | Android's libdrm, minigbm and Mesa provide intended interfaces. PS4 scanout helpers import minigbm handles and submit KMS buffers. | No PS4 kernel or allocator runtime is in this repository. Buffer modifier, memory-domain, DMA-BUF and synchronization compatibility on Liverpool remain open. |
 | AOSP framework and services | The product inherits Android desktop and system product definitions. HAL contracts come from Android AIDL interfaces in the separate AOSP tree. | No Android framework, SurfaceFlinger, SystemUI, launcher or AOSP service source is vendored here. Preserve desktop behavior and verify interfaces against Android 17 source. |
-| SELinux and VINTF | `device/sony/ps4/sepolicy` defines the Composer service domain and file labels. `hardware/ps4/composer/composer-service.xml` declares Composer3 V5. | The policy is a small bring-up layer. Validate it against Treble policy and `neverallow` rules. Do not add broad sysfs or proc permissions. |
+| SELinux and VINTF | The device manifest targets FCM 202604. Service fragments declare graphics HALs. The product includes vendor and ODM policy under the system image. | The scratch image passed VINTF and packed label checks. AOSP skipped the separate Treble labeling test for the nested vendor layout. |
 | Other PS4 devices | No PS4-specific audio, USB, SATA, Wi-Fi, Bluetooth, storage, controller or peripheral implementation is present in this repository snapshot. | Determine whether Android upstream or another maintained repository supplies each component before calling it missing or replacing it. |
 | CPU and apps | The product uses an x86-64 baseline. PS4 graphics modules target Jaguar `btver2` and disable AVX2, BMI2 and FMA. | No instruction translator or ARM64 app execution layer is present here. Native x86-64 build support does not establish ARM64 application compatibility. |
 | VM and terminal | No PS4 VM or terminal integration module is defined in the local product files. | Use existing Ruby Desktop and platform behavior where present in the wider source tree. Do not replace it without evidence. |
@@ -21,7 +21,27 @@ Last checked 2026-12-17 against this repository's `main` checkout and Android 17
 
 ## Graphics path
 
-The intended path is minigbm allocation and mapper import, Composer3 client-target preparation, PS4 DRM/KMS framebuffer registration, then page flip or synchronous modeset. RADV/Vulkan is the primary accelerated rendering target, including Vulkan-backed Android paths where the pinned Android 17 source and PS4 capabilities permit it. RadeonSI/OpenGL ES remains a complete compatibility implementation for framework and applications that require GLES. Android's BufferQueue, SurfaceFlinger, the Composer HAL, KMS and the physical HDMI path remain separate interfaces that each need validation.
+Rendering and display have separate responsibilities. RADV provides Vulkan
+for the preferred accelerated path. RadeonSI handles GLES through Mesa EGL.
+The driver properties select `vulkan.radeon.so` and the Mesa EGL stack.
+Android retains its normal renderer selection.
+
+| Handoff | What crosses it | What to check |
+| --- | --- | --- |
+| App to SurfaceFlinger | Buffers through BufferQueue, backed by the minigbm allocator and mapper | Import compatibility, format, stride, lifetime and fences |
+| SurfaceFlinger to PS4 Composer3 | A client target with a slot and acquire fence | Preserve the target while a flip is pending and retire displaced slots after completion |
+| Composer3 to DRM/KMS | A DMA-BUF-backed framebuffer for the HDMI mode | Linear layout, matching dimensions, page-flip cookie or synchronous modeset result |
+| DRM/KMS to the sink | A selected timing and scanout buffer | Connector state, link stability, disconnect and rediscovery on each family |
+
+Read the [display integration guide](DISPLAY-INTEGRATION.md) before changing
+ownership or recovery. A legacy page-flip event does not supply an Android
+sync-file present fence. The build disables Mesa GBM. The current PS4 path
+accepts single-plane linear buffers.
+
+The framework HIDL allocator added for the frozen framework matrix provides
+ashmem. Graphics allocation continues through the AIDL minigbm service and
+the stable mapper. The base device manifest sets the compatibility level.
+Each installed graphics service or mapper supplies its own declaration.
 
 Treat the layers independently:
 

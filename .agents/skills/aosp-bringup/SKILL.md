@@ -52,6 +52,11 @@ Run only after the specific runtime test is authorized. Physical deployment/test
 
 ## 5. Validate graphics in layers
 
+Use the [display integration guide](../../../docs/DISPLAY-INTEGRATION.md)
+for buffer retirement and flip ownership. The [staged library record](../../../hardware/ps4/graphics/mesa/patches/README.md#product10-libraries)
+documents the five driver hashes. Record final image verification and
+runtime observations independently.
+
 - **Kernel** — prove DRM registration, the intended GPU family, memory setup, connector and mode state, atomic/legacy modesetting and flip/fence behavior from source and logs.
 - **Native graphics** — prioritize RADV/Vulkan for hardware acceleration and retain RadeonSI/GLES compatibility. Build Mesa, then verify actual target identity, driver API/version/extension reports, Android sharing/presentation requirements, allocator compatibility, formats/modifiers, import/export and fence semantics. Android 17 permits `skiavk` HWUI and a capability-tested Vulkan SurfaceFlinger RenderEngine path; do not force either before validating the driver. Check Android loader aconfig settings as well as RADV when reviewing WSI extensions: `present_mode_fifo_latest_ready_ext2`, `present_id2_khr` and `vk_khr_present_wait2_gpu` gate Android 17 presentation features. Do not add Vulkan feature XML until its reported version, required extensions and dEQP level are verified. Preserve Composer3, DRM/KMS and the Android allocator.
 - **Android graphics** — verify allocator and mapper, Composer service registration, SurfaceFlinger startup, BufferQueue and frame presentation.

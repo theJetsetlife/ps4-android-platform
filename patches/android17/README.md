@@ -1,4 +1,4 @@
-# Android 17 warning-fix candidates
+# Android 17 integration patches
 
 The current [graphics overlays](../../hardware/ps4/graphics/mesa/patches/README.md)
 include the Mesa and minigbm warning fixes. Do not stack the earlier
@@ -52,6 +52,15 @@ with `OUT_DIR=out-ps4` and the PS4 lunch environment already set.
 Use that same wrapper on subsequent build invocations to keep the tool
 inputs consistent. Do not replace built host JARs by hand.
 
+## Graphics validation
+
+The [product10 build](../../docs/HANDOFF.md#current-checkpoint) used the
+refreshed overlays, the framework Gralloc4 source change and the kernel
+extractor fix. Android checked all five freshly linked ELFs. The optional
+HIDL allocator patch is outside the selected AIDL graphics path. The list
+below preserves the earlier review history and should not be applied as a
+second patch series.
+
 ## Historical graphics candidates
 
 | Patch | AOSP project and base revision | Warning and change | Verification still required |
@@ -71,7 +80,8 @@ nine RadeonSI generation variants. The checks promoted the relevant
 `deprecated-declarations` warnings to errors. A source comparison matched
 all 16 primitive mappings against the enum and generated register names.
 The five mask and SDMA objects matched the previous release objects byte
-for byte. Link, product inclusion and runtime tests remain open.
+for byte. Product10 subsequently completed the links. Final image and
+hardware tests remain open.
 
 Minigbm and Gralloc4 were tested in isolation using the product8 Android
 Clang commands from the prerequisite phase, with the live source and
@@ -82,8 +92,8 @@ Fifteen minigbm and two Gralloc4 objects compiled with
 Android Clang r584948b's `llvm-dis` showed identical non-metadata IR for
 all fifteen minigbm objects. For each Gralloc4 object the only non-metadata
 differences were the isolated lookup call and its declaration. The regular
-`waitForService` path remained intact. Keep that candidate separate pending
-Binder startup tests. Product10 incorporates this lookup at the source level.
+`waitForService` path remained intact. Product10 incorporates the isolated lookup
+change. Binder startup timing remains untested.
 
 Host ASan/UBSan checks passed for the PS4 minigbm and client-target tests
 with mocked DRM calls. A separate host exercise of Android 17's

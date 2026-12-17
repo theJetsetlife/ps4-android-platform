@@ -1,9 +1,24 @@
 # Ruby Desktop compatibility on PS4
 
-Product8 staged all four locked APKs. After [NVMe migration](../BUILDING.md#nvme-resume),
-check them in EROFS along with the serviceability JAR, its shared-library
-declaration and both permission files. Service registration, Binder
-compatibility and desktop startup still need separate evidence.
+The [product10 staging check](HANDOFF.md#current-checkpoint) on 17 December
+matched all five locked files. The scratch EROFS image also passed byte
+comparisons for the five files, the shared-library declaration and both
+privileged-permission XML files. Repeat the check against the final image.
+No desktop session has been observed on this build.
+
+| Locked input | Path relative to the packed `/system` |
+| --- | --- |
+| Setup Wizard | `product/priv-app/SetupWizardPrebuilt_cl3b/SetupWizardPrebuilt_cl3b.apk` |
+| Desktop setup | `system_ext/priv-app/SetupWizardDesktopPrebuilt_cl3b/SetupWizardDesktopPrebuilt_cl3b.apk` |
+| Login | `system_ext/priv-app/Login/Login.apk` |
+| Launcher | `system_ext/priv-app/NexusLauncherRelease/NexusLauncherRelease.apk` |
+| Serviceability client | `framework/vendor.google.libraries.desktop.serviceability.jar` |
+
+The [APK lock](../device/sony/ps4/ruby/17068098.sha256) and
+[client library lock](../device/sony/ps4/ruby/17068098-libraries.sha256)
+hold the expected digests. Keep signed inputs outside Git. The JAR supplies
+a client. Registration of the service, Binder compatibility, permission
+grants and user provisioning require separate runtime checks.
 
 ## Build 17068098 / CL3B.260622.301.R2
 

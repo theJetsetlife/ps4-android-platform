@@ -2,7 +2,8 @@
 
 ## NVMe resume
 
-The December 17 product10 job uses a relative output path. The product9
+The [current checkpoint](docs/HANDOFF.md#current-checkpoint) records the
+checkout, hashes and completed stages. Product10 uses a relative output path. The product9
 absolute path caused Siso v1.5.8 to lose header dependencies. The
 [reproduction](tools/siso/deps_abs_vs_rel.sh) and
 [diagnosis](docs/HANDOFF.md#every-build-recompiles-from-zero-root-cause-2026-12-17)
@@ -29,6 +30,36 @@ cache is preserved in `$work/before/ps4-mesa`. The product9 logs remain
 under `$HOME/Documents/Codex/2026-12-15/updated-and-pushed-to-the-canonical/work`.
 On failure, fix the first failed action and resume only the affected
 stage and subsequent stages. Do not clean or run a competing graph.
+
+### Watch the active build
+
+```sh
+tail -n 30 -F "$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/product10.log"
+```
+
+Ctrl+C stops this viewer. The service keeps running. Soong prerequisites,
+Meson, prebuilt ELF validation and `droid` each have their own counters.
+A successful stage can be followed by a new counter starting at zero.
+
+| Where the job stopped | First check | Resume point |
+| --- | --- | --- |
+| Graphics prerequisites or Meson | First failing action and pinned source checks | Correct the source, then use the integrated wrapper. It rebuilds the staged set. |
+| Prebuilt ELF checks | SONAME, vendor dependencies, alignment and the first unresolved import | Complete the Mesa build and verify its record before running `droid`. |
+| Full product | First failed command, output mapping, kernel and Mesa record | With unchanged graphics inputs and a valid record, resume `m droid` inside the mapping. Run the payload verifier afterward. |
+| Payload verification | First mismatched file or property | Recheck existing images directly. Rebuild only what failed and the images that depend on it. |
+
+In a normal host shell, this read-only check uses the physical tree. It
+does not prepare overlays or remove prebuilts.
+
+```sh
+nv="$HOME/Documents/Codex/ps4-native-06a5fc8/out"
+platform="$HOME/ps4-android-platform"
+python3 -B "$platform/hardware/ps4/graphics/mesa/provenance.py" --verify "$nv/ps4-mesa"
+```
+
+Before changing Java tools, check the [compiler candidates](patches/android17/README.md#api-37-compiler-and-java-annotations).
+Product10 began with the original cp2a compiler. A toolchain change can
+invalidate dependent Java and DEX targets.
 
 ## Output directory for every build
 
@@ -165,7 +196,8 @@ the frozen framework compatibility entries used by `vintffm`.
 The wrapper runs the following checks after `droid`. Run them directly
 after an incremental resume to avoid starting another build. The host
 needs `bsdtar`, GNU `readelf`, `fsck.erofs` and `dump.erofs` with `--cat`.
-From a normal shell, pass the physical NVMe tree, as the NVMe job does.
+From a normal shell, pass the physical NVMe tree. Inside the job, the
+same files are available through the relative mapping.
 Never pass `$old` outside the namespace. It names the stale HDD tree.
 
 ```sh
@@ -614,8 +646,8 @@ inside the [output mapping](#output-directory-for-every-build). The
 record covers source, option and artifact checks. It cannot verify
 driver operation. The archived product8 prebuilts predate
 this record format. `--verify` rejects them because their record does
-not match the current minigbm pins. Treat them as unverified until the
-next Mesa build.
+not match the current minigbm pins. The [product10 library record](hardware/ps4/graphics/mesa/patches/README.md#product10-libraries)
+identifies the newer verified staging set.
 GFX6 compute queues are disabled in that snapshot because of a possible hang.
 Android 17's Vulkan loader provides required presentation extensions behind aconfig flags:
 `present_mode_fifo_latest_ready_ext2`, `present_id2_khr`, and
@@ -665,8 +697,9 @@ The script compiles Mesa C++ against the platform Clang's libc++ headers,
 in the order Soong uses for the platform libc++ module. It reads the Clang
 version from `LLVM_PREBUILTS_VERSION`, or else asks Soong for
 `RELEASE_BUILD_CLANG_VERSION` with `soong_ui.bash --dumpvar-mode`. Earlier
-builds used the old `external/libcxx` headers by mistake, so the next
-Mesa build produces libraries that differ from the product8 prebuilts.
+builds used the old `external/libcxx` headers. Product10 compiled against
+the matching platform headers, linked all five libraries and passed the
+Android ELF checks.
 The staged libraries are written under `$OUT_DIR/ps4-mesa/prebuilts` and
 installed by the product's normal build rules. `libgbm_mesa.so` is not
 built. Enabling it currently breaks PS4 scanout; see the

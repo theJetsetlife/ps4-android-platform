@@ -1,6 +1,6 @@
 # PS4 kernel and Android boot integration
 
-This separates independent kernel compilation from Android boot-image packaging. It was source-checked on 2026-12-15 against the canonical PS4 product, the pinned legacy BOOT28 source records, the local Android 17 r1 manifest and Cuttlefish boot configuration. See the [handoff](HANDOFF.md) for the subsequent ACK build, product integration and remaining checks.
+Kernel qualification and Android image packaging have independent checks. The initial 15 December review used the local Android 17 r1 manifest, Cuttlefish configuration and pinned BOOT28 sources. See the [current gate status](#current-gate-status) for product10 and the [handoff](HANDOFF.md) for the active job.
 
 ## Current facts
 
@@ -8,7 +8,7 @@ This separates independent kernel compilation from Android boot-image packaging.
 | --- | --- | --- |
 | Canonical product | `BoardConfig.mk` sets `TARGET_NO_KERNEL := false` and `TARGET_NO_BOOTLOADER := true`. `ps4_android.mk` requests `boot.img` and `init_boot.img` for verification, disables `vendor_boot` and recovery image generation, selects EROFS and content-based system sizing. `tools/build_product.sh` stages the hash-checked ACK `bzImage` as the product kernel input. | Android product container generation is enabled for verification. Header v4, an attached SSD's GPT, and product variables do not establish the PS4 loader's required format, partition mapping, AVB policy or boot success. Image generation does not authorize physical deployment. |
 | Existing SSD boot files | Read-only inspection of the user-provided SSD found a BOOT28 FAT volume with separate `bzImage`, initramfs, boot-argument and VRAM files. Legacy `scripts/assemble-boot28-native.py` at `cf5b843aa2cf809fde5f481b46f80a1c175fde3d` describes that external-loader bundle and rejects kernel versions other than 7.3.0. | This is historical evidence for a separate kernel experiment, not the ACK 6.18.21 Android product. Do not reuse its kernel, boot arguments or image. Identify the current loader's acceptance path and map `boot.img`/`init_boot.img` artifacts before deployment. The old boot arguments also contain settings prohibited by the current platform security requirements. |
-| Ruby Desktop | The canonical product does not import vendor/gb01/ruby/ruby.mk. The documented 17068098 recovery archive and extracted partitions already exist on the local build drive. The legacy product treats Ruby as a compatibility input for desktop functionality, GMS and Chrome. | All four staged APKs match their locks. Check the packed files, serviceability JAR and remaining service dependencies. This is an integration task and a blocker for product acceptance. |
+| Ruby Desktop | The canonical product does not import vendor/gb01/ruby/ruby.mk. The documented 17068098 recovery archive and extracted partitions already exist on the local build drive. The legacy product treats Ruby as a compatibility input for desktop functionality, GMS and Chrome. | All four staged APKs and the serviceability JAR match their locks. Verify the final image and runtime service dependencies. This is an integration task and a blocker for product acceptance. |
 | Older Ruby bundle | The legacy candidate016 image lock is separate from recovery build 17068098; its recorded image hashes must not be applied to the newer files. | Use sources.json and the local 17068098 source-input manifest for the newer recovery. Never mix assets or hashes between releases. |
 | Legacy kernel evidence | The legacy cleanroom HEAD is cf5b843aa2cf809fde5f481b46f80a1c175fde3d. Its latest README selects Android common 6.18.21 and says the 7.3.0 rebase was not adopted. Its source lock pins ACK base 3938c8d97142d5cf31543aa96f864a2cf832dda0 (android17-6.18-2026-06_r52). | The product stages a hash-checked ACK 6.18.21 kernel. Qualify the actual [local source and firmware](PS4-GPU-FIRMWARE.md) independently of the legacy lock. |
 | Kernel config reference | Legacy `googlebook/kernel-config/README.md` says its Android base fix was compared against the `b/android-6.12` config because the pinned 6.18 files were empty placeholders; it adds `CONFIG_INET_DIAG` by hand. AOSP MCP search for Android 17 r1 returned 6.6 x86_64 conditional requirements, and no 6.18 file. | These are useful clues about `netd`/`system_server` needs, not a validated Android 17 / ACK 6.18.21 reference set. Pin and inspect the actual kernel-config source before deciding required symbols or applying the legacy fragment. |
@@ -114,7 +114,24 @@ as the PS4 controller identity.
 
 ## Current gate status
 
-- The [handoff](HANDOFF.md) records the staged product makefile digest. Check all four product artifacts on the [NVMe output](../BUILDING.md#nvme-resume) after packaging. A copied kernel or an old image alone cannot establish freshness.
+The 17 December [product10 checkpoint](HANDOFF.md#current-checkpoint)
+identifies the active makefile and output mapping. The selected kernel
+and the NVMe product input both hash to
+`8d7622db45e9c81b1c7362367f7b0f673661c42763e3b1043b5268e79eb9bd94`.
+
+| Artifact or check | Evidence so far | Required on the completed product |
+| --- | --- | --- |
+| Kernel extraction | Android’s host zstd and [extractor change](../patches/android17/kernel-zstd.patch) recovered 2,098 settings and release `6.18.21-ps4-boot-test+`. | Check the compatibility result and compare the kernel unpacked from `boot.img` with the qualified input. |
+| `boot.img`, `init_boot.img`, `ramdisk.img` | v4 packaging and unpacking passed in scratch with retained inputs. | Verify both headers, patch month, ramdisk contents and the static first-stage `/init`. Reject the debug marker. |
+| `system.img` | A scratch EROFS image used the new 2,720-entry file list. The verifier checked locked files, properties, policy, service labels and manifests. | Check the newly generated image against the completed Mesa record, installed files and Ruby locks. |
+| Init and compatibility | All four VINTF checks passed in scratch. A retained host verifier accepted 73 system, two system_ext and two vendor init files with their property contexts and passwd files. | Confirm current build results and inspect the packed init and compatibility inputs. The separate Treble labeling check skipped this layout. |
+
+The product nests vendor, product and system_ext under system. The base
+manifest targets FCM 202604. Its graphics HAL declarations come from
+service fragments. The framework HIDL allocator supplies ashmem alongside
+the separate AIDL graphics allocator. Validate the device shipping API
+(`37`) and board API (`202604`) in the packed vendor properties.
+
 - Ruby recovery source: verified; the 17068098 archive matches its pinned SHA-256, all 11 partition files match the local source-input manifest and checksum file, and GBVENDOR matches its recorded hash. The verification record does not require retention of local image copies.
 - Ruby product import: partial. The [desktop profile](RUBY-DESKTOP.md) defines four conditional APK imports. It does not establish a full Ruby service graph or runtime compatibility.
 - The staged product kernel matches the ACK 6.18.21 Kbuild output. Its resolved configuration passed the project's ACK fragment check. Gate 1 still needs reproducible qualification of the local patches, toolchain and firmware. Keep 7.3.0 separate.

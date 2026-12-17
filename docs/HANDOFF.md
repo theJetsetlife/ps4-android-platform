@@ -1,23 +1,29 @@
 # PS4 Android engineering handoff
 
-**Updated:** 2026-12-17
-**Canonical checkout:** `/home/majorxghost/ps4-android-platform`
-**Branch:** `main`
-**Product10 checkout:** `4c8c2576215fbf02732eed849e0473604b94dc25` plus local edits.
-The original graphics invocation began at `3a23fbe`. The product changes
-below were staged separately. The full AOSP checkout is
-`/mnt/boot28/cleanroom/android17-full`.
+## Current checkpoint
 
-**First action:** [inspect the NVMe job](../BUILDING.md#nvme-resume).
-Product10 started on 2026-12-17 at 12:24 PST. The live Soong
-process mapped relative `out-ps4` to the retained NVMe directory. Inspect
-the latest job log before continuing. Product9 stopped earlier.
+**17 December 2026 · Android 17 · `ps4_android-cp2a-eng` · x86-64**
 
-The first Soong phase completed 6,957 actions and Meson completed 1,487.
-Soong checked all five new ELFs and the Mesa record verified. The subsequent
-Soong invocations reloaded 3,783 and 3,805 unique header dependency records.
-The full `droid` stage began at 13:33 PST. The [Java warning work](BUILD-DEPRECATIONS.md)
-was tested separately with the live source and output protected.
+[Inspect the NVMe job](../BUILDING.md#nvme-resume) before starting anything.
+At 14:12 PST, the full `droid` phase was running. Product10 began at
+12:24 PST and entered `droid` at 13:33. A percentage belongs to one build
+phase and its action count can change as dependencies resolve.
+
+| Evidence | Result |
+| --- | --- |
+| Platform repository | [Development checkpoint 02954d1](https://github.com/theJetsetlife/ps4-android-platform/commit/02954d157fd40cf652b634da8768085390594adb) on private `main`. The job started on `4c8c257` with local changes. Java candidates were tested separately. |
+| Canonical platform | `/home/majorxghost/ps4-android-platform` |
+| AOSP | `/mnt/boot28/cleanroom/android17-full` with PS4 device and hardware directories synchronized |
+| Product makefile | SHA-256 `04b3473699eda21b37398a70477d3b37badc84850c7ad233b7e1edeb5533e8ba` in both trees |
+| Output | Relative `out-ps4` maps to `$HOME/Documents/Codex/ps4-native-06a5fc8/out` inside the build namespace. The HDD copy is preserved. |
+| Graphics | Soong completed 6,957 prerequisite actions. Meson completed 1,487 steps. All five Android ELF checks passed. The [recorded libraries](../hardware/ps4/graphics/mesa/patches/README.md#product10-libraries) match staging. |
+| Incremental builds | The two later Soong invocations reloaded 3,783 and 3,805 unique dependency records. A clean no-change product run remains unmeasured. |
+| Product inputs | The [ACK kernel](BOOT-INTEGRATION.md#current-gate-status), four [Ruby APKs and JAR](RUBY-DESKTOP.md) match their hashes in the NVMe product tree. |
+| Final acceptance | Await the job exit and fresh image verification. No console was flashed or boot-tested. |
+
+The [warning report](BUILD-DEPRECATIONS.md) separates graphics results,
+upstream warnings and Java tests. Keep the current build inputs stable.
+Follow the [next steps](#immediate-next-work) after the job ends.
 
 ## Product10 pre-flight
 
@@ -43,7 +49,8 @@ was tested separately with the live source and output protected.
   provenance generation. The merged module index parsed with 88,828
   entries. Three Gralloc4 variants were warning-free. The existing
   Android host init verifier from the preserved eng-out tree accepted
-  both graphics service files individually. Full init validation is open.
+  both graphics service files individually. The combined scratch check
+  below also covered framework and system init files.
 - The relative product graph had 208,429 leaf inputs. Only the five
   Mesa files awaiting staging were absent. All 141 Mesa C++ commands
   passed the platform-header check (140 syntax checks and one object).
@@ -78,11 +85,21 @@ Read [`requests.md`](../requests.md), [`AGENTS.md`](../AGENTS.md), the relevant 
 
 The [Ruby compatibility review](RUBY-DESKTOP.md) identifies the four desktop entry APKs, Quickstep callbacks, distinct EC and serviceability parcel layouts and the native bridge profiles. The conditional desktop imports passed host selection and signature checks. Check the staged product graph, permission dependencies and installed bytes before claiming integration.
 
-Android 17's `IComposerCallback.aidl` requires serialized `onHotplugEvent` calls and permits callback reentry. The current Composer registration and event-loop paths can call `deliverHotplug` concurrently after releasing their shared state mutex. This is a source-level contract gap, not evidence that a historical callback storm came from this race. A source fix is now in the checkout (2026-12-17). It adds a dedicated `hotplugMutex_`, taken before `mutex_` and never held under it. Both delivery paths hold it across `onHotplugEvent`, and a sequence number keeps the event thread from re-delivering a state that registration already reported. Device calls made from inside the callback take only `mutex_`, so reentry cannot deadlock. A reentrant `registerCallback` would deadlock, but SurfaceFlinger does not make one. It passes `-fsyntax-only` with the product's expanded Soong flags (clang-r584948b, `-Wall -Wextra -Werror`). Product10 includes the synced fix. Android 17's goldfish HWC3 has the same unserialized pattern (`registerCallback` against `DrmClient::handleHotplug`), so it is not a reference for this contract. Still validate concurrent registration, disconnect, reentry and shutdown before claiming a fix.
+Android 17 requires serialized `onHotplugEvent` delivery and supports
+callback reentry. Product10 compiled the Composer fix. Registration and
+the event loop use `hotplugMutex_` to serialize notifications, release
+the state lock before Binder calls and use `reportedSeq_` to avoid a
+duplicate report. A callback that synchronously calls `registerCallback`
+again can deadlock on the delivery lock. SurfaceFlinger was not observed
+to use that pattern in the reviewed source. Test concurrent registration,
+disconnect, reentry and shutdown. No link to a historical callback storm
+has been established.
 
 The PS4 EC hardware backing was adapted from legacy BOOT28 commit `729daaf76023b60efe95031fb653ee682917b84e` into `device/sony/ps4/ec`. Its fake-sysfs host test passes, including rejection of out-of-range temperatures and a missing LED brightness node without creating a file. It is a standalone library, not a registered or product-selected service. The legacy Binder server still needs review of VINTF stability, method and parcel behavior, service registration, narrowly scoped SELinux policy, and hardware/units before integration; the Java serviceability parcel is a distinct type. Android 17's stability header warns against manually claiming VINTF stability without equivalent versioned interface checks. No hardware behavior or Ruby runtime is validated by the host test.
 
 ## Product build checkpoint
+
+### Earlier builds and migration
 
 The four staged Ruby 17068098 APKs matched their input lock. The product
 also selects the serviceability client JAR and shared-library declaration.
@@ -100,7 +117,8 @@ graphics preflight succeeded in 31m11.75s. Product checks remain open.
 The product8 predecessor of the [minigbm overlay](../hardware/ps4/graphics/mesa/patches/README.md#minigbm)
 reproduces all five files used by product8. The new source check
 passed against that checkout separately. The product8 invocation predates the
-automatic check. Preserve `dri_gbm.c` and the four tracked modifications.
+automatic check. The product10 overlay preserves those five files and
+includes three further gralloc fixes.
 Expect linear allocation without `libgbm_mesa.so`. No tiled path is claimed.
 
 Product8 passed prerequisites and selected strict Android mode and mapper 5.
@@ -117,8 +135,8 @@ change adds diagnostics conditional on `/boot28-debug-enable`. That marker
 is absent from the inspected rule. The staged kernel matches the [ACK 6.18.21 artifact](PS4-GPU-FIRMWARE.md)
 and its resolved configuration passed the PS4 ACK fragment check.
 
-During the graphics preflight the PS4 product makefile was updated for
-the queued product build. Its staged SHA-256 is
+During product8 the PS4 product makefile was updated for the queued build.
+Its historical SHA-256 was
 `c78b7f2637c2fdc113296ddfd075c1f39b5c1999be7d962c4f1c1f750d266c48`.
 Isolated Soong product queries kept all 693 package entries and added only
 `ro.adb.secure=1` to the queried properties. Android 17's host property
@@ -142,7 +160,7 @@ before acceptance. Do not reuse legacy boot arguments.
   `extract_kernel.py` only decompresses gzip, xz, bzip2 and lz4. The
   embedded configuration is present (`CONFIG_IKCONFIG=y`).
 - **Fix in the AOSP checkout `build/make`** (local and uncommitted; the
-  originals are saved outside the tree):
+  originals are saved outside the tree). The [replayable patch](../patches/android17/kernel-zstd.patch) covers both changes.
   - `tools/extract_kernel.py` adds a `zstd -d -c` entry for magic `28 b5 2f fd`.
   - `core/Makefile` passes `zstd:$(HOST_OUT_EXECUTABLES)/zstd` next to `lz4`.
     That is AOSP's own `external/zstd` host binary; it is not on the build
@@ -164,8 +182,8 @@ before acceptance. Do not reuse legacy boot arguments.
 
 ### Every build recompiles from zero: root cause (2026-12-17)
 
-- **Symptom:** every siso run since December 16 starts with
-  `deps_log ... paths=0, deps=0` and recompiles every C/C++ step. The log
+- **Symptom:** the earlier absolute-path Siso builds started with
+  `deps_log ... paths=0, deps=0` and recompiled C/C++ steps. The log
   shows `need failed to load deps: missing deps in depfile/depslog`.
   `.siso_deps` stays at 16 bytes, an empty legacy header, for the whole run.
 - **Cause:** `OUT_DIR=/mnt/boot28/ps4-native-06a5fc8/out` is absolute and
@@ -183,8 +201,10 @@ before acceptance. Do not reuse legacy boot arguments.
   Soong `--config_repo_dir` change.
 - **Fix:** build with a relative `OUT_DIR` inside the checkout. Do not use
   the default `out`, which is the legacy BOOT28 symlink. Bind the NVMe tree
-  at that path. The first build after the switch recompiles everything once,
-  because every command line changes. Later builds are incremental.
+  at `out-ps4`. The switch invalidated earlier absolute-path commands.
+  The [current checkpoint](#current-checkpoint) records dependency reuse
+  across invocations. A first run of a new target can still report missing
+  dependency records for objects that have never used the relative path.
 
 ## Repository review and fixes (2026-12-17)
 
@@ -238,8 +258,7 @@ passed 9 of 9. `composer_target_test` and `client_target_test` passed, also
 under ASan and UBSan. The six changed Composer and graphics C++ sources pass
 `-fsyntax-only` with the product's expanded Soong flags (`-Wall -Wextra
 -Werror`). Reviewers mutation-checked the new tests against the old code.
-The product10 follow-up run passed all 67 tests with the ACK source
-required. The nine host graphics tests also passed.
+See the [verification scope](#verification-scope) for the later run with the ACK source required.
 
 Open items from the review:
 - `adb_debug.prop` and the ramdisk property sources are not checked.
@@ -300,6 +319,8 @@ Check space before and after builds and take corrective action if low. Preserve 
 
 ## Verification scope
 
-All 29 host tests passed with the pinned IOMMU source from ACK commit
-`297a045204af977da9ed0ac4a1241542fa3be9bc` and mocked devices.
-No physical GPU, display or Android runtime claim is made.
+All 67 host tests passed with `PS4_ACK_SOURCE_REQUIRED=1` and the
+hash-checked kernel sources. The IOMMU tests use mocked devices.
+The host graphics suite passed nine of nine. These checks cover source
+and host behavior. Physical GPU, display and Android runtime evidence
+remains open.

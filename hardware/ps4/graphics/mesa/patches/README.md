@@ -1,5 +1,26 @@
 # PS4 graphics overlays for Android 17
 
+## Product10 libraries
+
+On 17 December 2026 the pinned overlays reproduced 36 Mesa files and eight
+minigbm files on their respective bases. Meson completed 1,487 steps with
+Android strict mode and mapper 5. Android checked each prebuilt ELF. The
+offline verifier matched the completed record and the installed staging
+copies matched these SHA-256 values. Recheck the [packed system image](../../../../../BUILDING.md#integrated-product-build)
+after `droid`. These hashes identify this run and can change with build inputs.
+
+| File in `$OUT_DIR/ps4-mesa/prebuilts` | SHA-256 |
+| --- | --- |
+| `libgallium_dri.so` | `80241590ceb6aa08e668fa7f69e096196db5fbcdfb1e4e9b249f9ec9227be967` |
+| `libEGL_mesa.so` | `4141004bdad87cfdbc863a11508d27359a22d97892d9c734afebcf9a4682027a` |
+| `libGLESv1_CM_mesa.so` | `9f93a9aa9e308469aa514b6e584bc633bfae43780029b03557599825e9a5b682` |
+| `libGLESv2_mesa.so` | `f4b90a61d09733f55718cce9aa6485c3adb2f4ebda598c7985c4afb830ad3190` |
+| `vulkan.radeon.so` | `25a307330485a31b2c984dfec0d47f4333836185d73f2e467dd4859d5ab28fef` |
+
+Run `python3 -B hardware/ps4/graphics/mesa/provenance.py --verify "$OUT_DIR/ps4-mesa"`
+from the mapped AOSP checkout to check the existing record without rebuilding.
+The normal build entry point removes old prebuilts before preparing sources.
+
 ## Mesa
 
 `ps4-mesa-android17-875160.patch` is a source overlay for the Android 17 manifest revision `0f75e1b6c1a74142563cebbc254004c984893892`, whose `external/mesa3d` project is pinned at `875160ed32cc5bc32777fa04870a0a57ed38c987`.

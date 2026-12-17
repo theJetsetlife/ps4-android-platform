@@ -19,6 +19,15 @@ This inventory treats the legacy project as an engineering asset library. It is 
 
 The active repository already has a PS4 Android 17 product, Composer3 AIDL service, DRM/KMS scanout, hotplug and connector discovery, minigbm integration, Mesa build support for RadeonSI and RADV, and focused host tests. It has no top-level legacy scripts, PS4 kernel source tree or complete Ruby donor integration. The selected ACK 6.18.21 worktree and its build output stay outside Git. The product requests boot images, but the PS4 loader, partition and AVB contract are unconfirmed. Recovered tools should fill those gaps without duplicating the current graphics stack.
 
+### Product10 decisions
+
+| Earlier input | Canonical disposition |
+| --- | --- |
+| BOOT28 Mesa binaries and local graphics patches | Keep the old tree read-only. Product10 built the five libraries from the [pinned Android 17 sources](../hardware/ps4/graphics/mesa/patches/README.md). The two historical minigbm changes are included in the current overlay. |
+| Absolute output-directory workaround | The [Siso reproduction](../tools/siso/deps_abs_vs_rel.sh) isolated dependency loss on absolute paths. The [relative mapping](../BUILDING.md#output-directory-for-every-build) reuses the NVMe storage without redirecting the BOOT28 symlink. |
+| Legacy host init verifier | Used for a scratch check of 77 packaged init files. It supplies a separate host check and cannot qualify a new image or loader. |
+| Historical boot bundles and candidate016 | Retain as references. Use the [selected kernel](BOOT-INTEGRATION.md#current-gate-status) and [Ruby 17068098 locks](RUBY-DESKTOP.md) for this product. |
+
 ## Legacy tool inventory and disposition
 
 | Toolset and legacy paths | Purpose and dependencies | Current condition | Assessment and destination |
