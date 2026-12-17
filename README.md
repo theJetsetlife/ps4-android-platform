@@ -7,9 +7,9 @@ and proprietary Googlebook Ruby inputs are separate.
 
 **Status — integrated product build in progress.** The staged kernel matches
 the ACK 6.18.21 build. Android prerequisites passed in the retained output
-tree. Mesa is rebuilding against the vendor native-window ABI after two ELF
-checks failed. All five driver checks must pass before the full product
-build proceeds. Product images and PS4 boot remain unverified. See the
+tree. Mesa relinked against the vendor native-window ABI. All five staged
+libraries passed direct Android ELF checks. The integrated build is still
+running. Product images and PS4 boot remain unverified. See the
 [engineering handoff](docs/HANDOFF.md) for evidence and remaining work.
 
 ## Platform status

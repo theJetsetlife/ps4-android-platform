@@ -75,6 +75,30 @@ def verify_boot(top, product, kernel_sha256):
         print("First-stage init matches the packed ramdisk")
 
 
+def verify_vulkan_flags(out, cache):
+    """Check the selected cp2a loader flags, independently of RADV capabilities."""
+    rows = subprocess.check_output([
+        out / "host/linux-x86/bin/aconfig", "dump-cache", "--cache", cache,
+        "--filter=package:com.android.graphics.libvulkan.flags",
+        "--format={name} {state} {permission} {container}",
+    ], text=True).splitlines()
+    for name in ("present_mode_fifo_latest_ready_ext2", "present_id2_khr",
+                 "vk_khr_present_wait2_gpu"):
+        matches = [row for row in rows if row.startswith(name + " ")]
+        if matches != [f"{name} ENABLED READ_ONLY system"]:
+            raise ValueError(f"Unexpected cp2a Vulkan flag {name}: {matches}")
+    print("Vulkan loader presentation flags match cp2a in the system cache")
+
+
+def verify_driver_properties(path):
+    # Android constructs the vendor driver filenames from these properties.
+    lines = path.read_text().splitlines()
+    for key, suffix in (("ro.hardware.vulkan", "radeon"), ("ro.hardware.egl", "mesa")):
+        matches = [line.strip() for line in lines if line.strip().startswith(key + "=")]
+        if matches != [f"{key}={suffix}"]:
+            raise ValueError(f"Unexpected {key} in {path}: {matches}")
+
+
 def verify_system(out, product):
     # This product nests product, system_ext and vendor in /system.
     image = product / "system.img"
@@ -91,6 +115,10 @@ def verify_system(out, product):
             raise ValueError(f"system.img differs from {installed}")
         print(f"system.img matches /system/{relative}")
 
+    compare("etc/aconfig_flags.pb")
+    verify_vulkan_flags(out, product / "system/etc/aconfig_flags.pb")
+    compare("vendor/build.prop")
+    verify_driver_properties(product / "system/vendor/build.prop")
     for lock in ("17068098.sha256", "17068098-libraries.sha256"):
         for line in (RUBY / lock).read_text().splitlines():
             digest, path = line.split()
@@ -101,6 +129,8 @@ def verify_system(out, product):
         compare(f"vendor/lib64/{path}", out / "ps4-mesa/prebuilts" / Path(path).name)
     for path in (
         "bin/init", "lib64/libvulkan.so", "vendor/lib64/hw/mapper.minigbm.so",
+        "vendor/lib64/libminigbm_gralloc.so", "vendor/lib64/libdrm.so",
+        "vendor/lib64/libdrm_amdgpu.so",
         "vendor/bin/hw/android.hardware.graphics.composer3-service.ps4",
         "vendor/bin/hw/android.hardware.graphics.allocator-service.minigbm",
         "vendor/etc/vintf/manifest/composer-service.xml",

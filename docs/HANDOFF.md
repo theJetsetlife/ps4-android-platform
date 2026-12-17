@@ -13,7 +13,7 @@ Read [`requests.md`](../requests.md), [`AGENTS.md`](../AGENTS.md), the relevant 
 - The active graphics design retains Composer3, DRM/KMS and minigbm/Android allocation. RADV/Vulkan is the preferred hardware-accelerated rendering path; RadeonSI/OpenGL ES remains the compatibility path. No parallel Vulkan display or allocation architecture is wanted.
 - The product packages RADV, but product files reviewed so far do not select Vulkan for HWUI or SurfaceFlinger and do not declare Vulkan feature/version XML. Keep that state until the target GPU identity, Android-required API/extensions, buffer/fence interoperability and conformance are verified.
 - The AOSP manifest pins Mesa `external/mesa3d` at `875160ed32cc5bc32777fa04870a0a57ed38c987` (`android17-release`). At that source snapshot, GFX6/GFX7 RADV documents Vulkan 1.3 outside Android strict mode; strict mode caps at 1.1. The build script pins strict mode and checks effective Meson options and mapper 5 source selection. Inspect the actual configuration record for each build. Source capability is not proof of PS4 execution.
-- Android 17 loader gates for FIFO-latest-ready, present-id2 and present-wait2 were identified as `gpu.present_mode_fifo_latest_ready_ext2`, `gpu.present_id2_khr` and `gpu.vk_khr_present_wait2_gpu`. RADV source has corresponding WSI and Android AHardwareBuffer paths, but effective product flags, kernel support, target extension exposure and interoperability remain unverified.
+- Android 17 loader gates for FIFO-latest-ready, present-id2 and present-wait2 were identified as `gpu.present_mode_fifo_latest_ready_ext2`, `gpu.present_id2_khr` and `gpu.vk_khr_present_wait2_gpu`. The staged cp2a system flag cache reports all three enabled and read-only. The product verifier now checks the packed cache and driver properties. PS4 runtime exposure, kernel support and buffer interoperability remain unverified.
 - Runtime Vulkan/GLES behavior, dEQP and physical PS4 tests remain unverified. Do not infer frame pacing, zero-copy behavior or hardware acceleration from source presence.
 - Kernel and Android boot packaging remain independent gates. The active product build is now given the compiled ACK 6.18.21 artifact through the verified kernel handoff; the PS4 loader contract and final image acceptance remain unresolved. Linux 7.3 is a separate experiment and must not be merged into that line by assumption. Ruby Desktop does not gate Kbuild or graphics work. Under [requests.md §7](../requests.md#7-kernel-boot-and-cpu-compatibility), Gate 2 uses actual product image builds for verification during integration.
 
@@ -38,9 +38,17 @@ remains disabled pending an accurate build-time class loader context.
 The service implementation and runtime binding remain open.
 
 The [product7 log](BUILD-DEPRECATIONS.md) ended with 18 unresolved imports
-in RADV and EGL. The vendor variant of `libnativewindow` exports all 16
-distinct symbols. The resumed build links that variant and checks all five
-Mesa libraries before `droid`. Confirm the actual Android ELF results.
+in RADV and EGL. Product8 linked against the vendor native-window ABI.
+All five staged Mesa binaries passed direct Android ELF checks using the
+product graph's inputs. Static export inspection confirmed RADV's `HMI`,
+EGL's `eglGetProcAddress` and both GLES entry sets. The integrated Soong
+preflight and final product checks are separate.
+
+The [minigbm overlay](../hardware/ps4/graphics/mesa/patches/README.md#minigbm)
+reproduces all five files used by the active build. The new source check
+passed against that checkout separately. The live invocation predates the
+automatic check. Preserve `dri_gbm.c` and the four tracked modifications.
+Expect linear allocation without `libgbm_mesa.so`. No tiled path is claimed.
 
 The product8 prerequisite build passed in the existing
 `/mnt/boot28/ps4-native-06a5fc8/out` tree. Mesa reconfiguration confirmed
@@ -101,6 +109,6 @@ Check space before and after builds and take corrective action if low. Preserve 
 
 ## Verification scope
 
-All 23 host tests passed with the pinned IOMMU source from ACK commit
+All 27 host tests passed with the pinned IOMMU source from ACK commit
 `297a045204af977da9ed0ac4a1241542fa3be9bc` and mocked devices.
 No physical GPU, display or Android runtime claim is made.

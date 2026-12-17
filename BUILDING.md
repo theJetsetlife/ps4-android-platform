@@ -73,7 +73,13 @@ lunch ps4_android-cp2a-eng
 The first Soong invocation combines the four Ruby applications, Composer3,
 allocator, mapper, Vulkan loader and graphics modules with the Android
 dependencies needed by Mesa. Meson then builds RADV and RadeonSI against
-that output. The wrapper stages all five drivers, runs their Android ELF
+that output. When the allocator or mapper is selected, the script also
+prepares and checks the [pinned minigbm overlay](hardware/ps4/graphics/mesa/patches/README.md#minigbm)
+before Soong and records its digest in the Mesa configuration. Stage the
+whole graphics directory, including both patches. A standalone Mesa build
+without allocator targets leaves minigbm alone.
+
+The wrapper stages all five drivers, runs their Android ELF
 checks, then runs `droid`. The product inherits Android 17's generic ramdisk
 to include first-stage init. It requests separate v4 boot and init_boot
 images and a content-sized EROFS system image.
@@ -91,7 +97,8 @@ This uses AOSP's unpacker to compare the kernel and ramdisk with their
 product inputs and inspect the actual root `/init` in the gzip archive.
 It checks the current nested `/system` layout, including the four locked
 Ruby APKs, serviceability JAR, permission files, five Mesa libraries,
-graphics services, mapper and VINTF fragments. Check image freshness,
+graphics services, mapper, allocator and DRM libraries, driver properties,
+VINTF fragments and the system Vulkan flag cache. Check image freshness,
 AVB metadata, repeatability, first-stage mounts and the PS4 loader contract
 separately. Preserve the incremental tree and build records.
 
@@ -447,8 +454,10 @@ option checks only. Check the build exit status and staged artifacts separately.
 GFX6 compute queues are disabled in that snapshot because of a possible hang.
 Android 17's Vulkan loader provides required presentation extensions behind aconfig flags:
 `present_mode_fifo_latest_ready_ext2`, `present_id2_khr`, and
-`vk_khr_present_wait2_gpu`. Verify the effective product flags and the
-loader/driver contract before enabling them. RADV source includes Android
+`vk_khr_present_wait2_gpu`. The product verifier compares the image and
+staged `system/etc/aconfig_flags.pb` and runs the product host `aconfig`
+tool to check that cp2a sets all three to enabled and read-only. Verify
+the actual driver and loader behavior separately. RADV source includes Android
 AHardwareBuffer support for Android API 26+, but its comments also require
 kernel support for working exposure. These facts do not establish PS4 runtime
 compatibility or Android 17 Vulkan conformance.

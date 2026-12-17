@@ -6,9 +6,13 @@ The incremental product build stopped after the ELF checker reported
 18 unresolved imports across 16 distinct `LIBNATIVEWINDOW` symbols. The
 first failed checks were `vulkan.radeon` (5) and `libEGL_mesa` (13) at
 119,347 and 119,348 of 133,108 actions. Other jobs printed progress through
-120,088. The final Ninja exit status was 1. The vendor ABI library in the
-retained output tree exports all 16 symbols unversioned. Check the actual
-relinked libraries with Android's checker before closing this failure.
+120,088. The final Ninja exit status was 1.
+
+The vendor library exports all 16 symbols unversioned. In product8, the
+relinked EGL and RADV have no remaining `@LIBNATIVEWINDOW` imports.
+Android's `check_elf_file` passed for all five staged libraries using the
+product graph's SONAMEs, shared-library inputs and 16 KiB alignment check.
+This direct check did not alter build stamps.
 
 The final `work/product7.log` has 184,427 lines and SHA-256
 `dfc0658a2541c467e0a1049c5235795137e9dda9be7a0ee9f88c9d654ca21e6c`.
@@ -110,7 +114,7 @@ The [candidate patches](../patches/android17/README.md) cover the minigbm
 and Gralloc4 sites and the four Mesa warning groups. Isolated API 37
 compiles passed for 34 Mesa objects. The running build retains its original
 Mesa overlay. Check the linked libraries and the next product log before
-closing any warnings. Minigbm and Gralloc4 still need focused builds.
+closing any warnings. A separate isolated compile passed for 15 minigbm and two Gralloc4 objects. Android linking and service behavior remain open.
 
 The complete distinct warning lines follow. Counts refer to this snapshot.
 To locate newer diagnostics in the final log, search for `warning:.*deprecat`,

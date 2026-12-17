@@ -176,7 +176,7 @@ This is **built**, not boot-tested. The source worktree is dirty (`drivers/iommu
 
 Next checks should preserve this build and source state:
 
-1. Complete the current Android product build; inspect final compiler warnings/errors and installed Vulkan/GLES artifacts before removing generated product images per `requests.md` §6.
+1. Complete the current Android product build, inspect final compiler diagnostics and verify installed Vulkan/GLES artifacts. Preserve the outputs per `requests.md` §6.
 2. Recover authoritative provenance and exact Aeolia/Belize/Baikal applicability for the nine differing firmware files. Keep firmware bytes out of Git.
 3. On each hardware family, capture PCI IDs/revisions and read-only AMDGPU probe, firmware-load, IP-block, reset, IOMMU/DMA and KMS/HDMI logs. Capture register snapshots only through a validated read-only procedure and compare with driver expectations; do not write register sequences experimentally.
 4. Run Vulkan enumeration and conformance/runtime tests and equivalent RadeonSI/GLES tests on hardware; validate allocator imports, DMA-BUF, sync fences, Composer3 and SurfaceFlinger independently.
