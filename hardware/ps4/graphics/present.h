@@ -50,7 +50,9 @@ int ps4_select_mode(const struct drm_mode_modeinfo *modes, uint32_t count,
 /* The caller supplies a verified connector/CRTC routing and matching buffer.
  * Initialize display.crtc and zero the remaining state before the first call.
  * Keep this state bound to one connector. Return 1 for a synchronous modeset
- * (retired is zero when no framebuffer is retired), 0 for a queued flip, or negative errno. */
+ * (retired is zero when no framebuffer is retired), 0 for a queued flip, or negative errno.
+ * A flip rejected with -EINVAL falls back to a modeset for that frame only.
+ * Set synchronous to force a modeset on every frame; present never sets it. */
 struct ps4_hdmi {
     struct ps4_display display;
     uint32_t connector;
@@ -90,8 +92,10 @@ int ps4_present_hdmi(struct ps4_hdmi *output, int kms_fd,
  * A malformed batch (-EPROTO) requires connection recovery. */
 int ps4_dispatch_flips(struct ps4_display *display, int fd, uint32_t *retired);
 
-/* Release this output after draining its pending flip. On success the
- * returned framebuffer (if nonzero) can be removed. */
+/* Release this output after draining its pending flip. The CRTC is always
+ * turned off, including one still lit by a previous DRM client before the
+ * first present. On success the returned framebuffer (if nonzero) can be
+ * removed. */
 int ps4_disable_hdmi(struct ps4_hdmi *output, int fd, uint32_t *retired);
 
 /* Dispatch a single event from a caller-owned event loop. */

@@ -1,0 +1,36 @@
+--- a/stable/components/cronet/gn2bp/gen_android_bp.py
++++ b/stable/components/cronet/gn2bp/gen_android_bp.py
+@@ -223,6 +223,13 @@
+             ('defaults', None),
+             ('sdk_version', 'core_current'),
+         ],
++        # Resolve SystemApi.Client on the module SDK stubs during javac.
++        f'{MODULE_PREFIX}base_base_java__unfiltered': [
++            ('libs', {'framework-annotations-lib'}),
++        ],
++        f'{MODULE_PREFIX}net_android_net_java__unfiltered': [
++            ('libs', {'framework-annotations-lib'}),
++        ],
+         f'{MODULE_PREFIX}base_base_java_test_support__testing': [
+             ('errorprone', ('javacflags', {
+                 "-Xep:ReturnValueIgnored:WARN",
+--- a/stable/base/Android.bp
++++ b/stable/base/Android.bp
+@@ -4423,6 +4423,7 @@
+         "androidx.annotation_annotation",
+         "androidx.annotation_annotation-experimental",
+         "error_prone_annotations",
++        "framework-annotations-lib",
+         "stable_cronet_base_activity_state_java__unfiltered",
+         "stable_cronet_base_android_runtime_jni_headers_java__unfiltered",
+         "stable_cronet_base_base_jni_java__unfiltered",
+--- a/stable/Android.bp
++++ b/stable/Android.bp
+@@ -56041,6 +56041,7 @@
+         "androidx.annotation_annotation",
+         "androidx.annotation_annotation-experimental",
+         "error_prone_annotations",
++        "framework-annotations-lib",
+         "stable_cronet_base_activity_state_java__unfiltered",
+         "stable_cronet_base_android_runtime_jni_headers_java__unfiltered",
+         "stable_cronet_base_base_java__unfiltered",

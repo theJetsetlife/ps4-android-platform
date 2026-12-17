@@ -140,10 +140,13 @@ int ps4_open_kms(const char *) {
 
 static uint32_t refreshedConnector = 3;
 static uint32_t pixelClock = 148500;
+static int discoverError;
 
 int ps4_discover_hdmi(int fd, uint32_t width, uint32_t height, ps4_hdmi *output,
                      drm_mode_modeinfo *mode) {
     check(fd == activeFd && width == 1920 && height == 1080);
+    if (discoverError)
+        return discoverError;
     if (!plugState)
         return -ENODEV;
     output->connector = refreshedConnector;
@@ -269,6 +272,50 @@ int main() {
     check(headless.dispatchHotplug(90, firstConnection) == 1 && firstConnection);
     check(headless.output.connector == 3 && headless.config.configId == 5);
     check(!headless.close());
+    {
+        // A sink that is still settling opens headless and is reprobed
+        // without another uevent until discovery gives a definite answer.
+        ps4::ComposerDisplay settling;
+        discoverError = -EAGAIN;
+        check(!settling.open("simulated", 1920, 1080, mapper, slots, 2, 5, 1));
+        check(!settling.output.connector && settling.reprobePending());
+        bool now = false;
+        discoverError = -ENODATA;
+        check(settling.reprobe(now) == -ENODATA && settling.reprobePending() && !now);
+        discoverError = -EBUSY;
+        check(settling.reprobe(now) == -EBUSY && settling.reprobePending() && !now);
+        discoverError = 0;
+        check(settling.reprobe(now) == 1 && now && !settling.reprobePending());
+        check(settling.output.connector == 3 && settling.config.configId == 5);
+        // Connector status "unknown" consumes the uevent but stays pending.
+        plugState = -EAGAIN;
+        bool probed = false;
+        check(settling.dispatchHotplug(90, now, &probed) == -EAGAIN && probed &&
+              settling.reprobePending());
+        // An unrelated uevent neither probes nor clears the pending retry.
+        hotplugResult = 0;
+        check(!settling.dispatchHotplug(90, now, &probed) && !probed &&
+              settling.reprobePending());
+        hotplugResult = 1;
+        plugState = 1;
+        check(!settling.reprobe(now) && !settling.reprobePending());
+        plugState = 0;
+        check(settling.dispatchHotplug(90, now) == 1 && !now);
+        // The connector reports a sink before discovery can see it.
+        plugState = 1;
+        discoverError = -ENODEV;
+        check(settling.reprobe(now) == -EAGAIN && settling.reprobePending() && !now);
+        discoverError = 0;
+        check(settling.reprobe(now) == 1 && now && !settling.reprobePending());
+        // A definite failure is not retried.
+        // The failed open dups its own KMS fd; restore the settling one.
+        const int settlingFd = activeFd;
+        discoverError = -EIO;
+        check(ps4::ComposerDisplay().open("simulated", 1920, 1080, mapper, slots, 2, 5, 1) == -EIO);
+        discoverError = 0;
+        activeFd = settlingFd;
+        check(!settling.close() && !settling.reprobePending());
+    }
     hotplugResult = 0;
     ps4::ComposerDisplay display;
     check(!display.open("simulated", 1920, 1080, mapper, slots, 2, 5, 1));
@@ -406,6 +453,20 @@ int main() {
     ready = 1;
     check(!display.presentWithFence(out, 4, 100, fence, cleanup));
     check(fence.get() >= 0 && !cleanup && !out.framebuffer);
+    {
+        // Nothing staged since the last present keeps the frame on screen:
+        // no flip or modeset, one observed vblank, then a present fence.
+        const int beforeSets = sets, beforeFlips = flips;
+        const uint64_t beforeVsync = queuedVsync;
+        display.invalidateValidation();
+        ndk::ScopedFileDescriptor retained;
+        check(display.presentWithFence(out, 5, 100, retained, cleanup) == -EPIPE &&
+              retained.get() < 0);
+        check(!display.validateClientComposition(4, {}, validation));
+        check(!display.presentWithFence(out, 5, 100, retained, cleanup));
+        check(retained.get() >= 0 && !cleanup && queuedVsync > beforeVsync);
+        check(sets == beforeSets && flips == beforeFlips && !out.framebuffer);
+    }
     close(acquirePipe[1]);
     autoVsync = false;
 
@@ -415,6 +476,14 @@ int main() {
     disableError = 0;
     check(!display.close() && freed == 4);
     check(!display.open("simulated", 1920, 1080, mapper, slots, 2, 5, 1));
+    {
+        // Nothing is scanned out yet, so an empty target has no frame to keep.
+        decltype(out) none;
+        ndk::ScopedFileDescriptor noFence;
+        check(!display.validateClientComposition(4, {}, validation));
+        check(display.presentWithFence(none, 1, 100, noFence, cleanup) == -EINVAL &&
+              noFence.get() < 0);
+    }
     check(display.stageClientTarget(4, command, out) == 1);
     check(!display.validateClientComposition(4, {}, validation));
     check(display.present(out, 1, cleanup) == 1);

@@ -6,7 +6,10 @@ extern "C" {
 #endif
 
 /* Borrow a GEM handle from the allocator on the same DRM file description.
- * The modifier must explicitly describe linear storage. Use DRM FourCC values. */
+ * The modifier must explicitly describe linear storage. Use DRM FourCC values.
+ * If the driver rejects the modifier flag and reports no
+ * DRM_CAP_ADDFB2_MODIFIERS support, the linear buffer is registered with the
+ * implicit layout instead. */
 struct ps4_scanout_buffer {
     uint32_t handle, width, height, pitch, offset, format;
     uint64_t modifier, allocation_bytes;

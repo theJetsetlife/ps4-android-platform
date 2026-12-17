@@ -3,3 +3,5 @@ service vendor.ps4-composer /vendor/bin/hw/android.hardware.graphics.composer3-s
     user system
     group graphics drmrpc
     capabilities SYS_NICE
+    onrestart restart surfaceflinger
+    task_profiles ServiceCapacityLow

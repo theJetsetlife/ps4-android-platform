@@ -1,11 +1,11 @@
 diff --git a/include/pci_ids/radeonsi_pci_ids.h b/include/pci_ids/radeonsi_pci_ids.h
-index 8c4567e8483..49f8ae7513d 100644
+index 8c4567e84839437cbe84d7f2c3f3f102ee01073d..49f8ae7513d0d70c652e46862bb30f9812afec69 100644
 --- a/include/pci_ids/radeonsi_pci_ids.h
 +++ b/include/pci_ids/radeonsi_pci_ids.h
 @@ -122,6 +122,11 @@ CHIPSET(0x985D, KABINI)
  CHIPSET(0x985E, KABINI)
  CHIPSET(0x985F, KABINI)
- 
+
 +CHIPSET(0x9920, LIVERPOOL)
 +CHIPSET(0x9922, LIVERPOOL)
 +CHIPSET(0x9923, LIVERPOOL)
@@ -15,12 +15,12 @@ index 8c4567e8483..49f8ae7513d 100644
  CHIPSET(0x1305, KAVERI)
  CHIPSET(0x1306, KAVERI)
 diff --git a/src/amd/addrlib/src/amdgpu_asic_addr.h b/src/amd/addrlib/src/amdgpu_asic_addr.h
-index 58e4be056d8..24314e10eb5 100644
+index 58e4be056d8f39b212e40adeabf9134c398960a7..24314e10eb5e5a942cd32893ee70c363235442fd 100644
 --- a/src/amd/addrlib/src/amdgpu_asic_addr.h
 +++ b/src/amd/addrlib/src/amdgpu_asic_addr.h
 @@ -62,7 +62,9 @@
  #define AMDGPU_HAWAII_RANGE     0x28, 0x3C //# 40 <= x < 60
- 
+
  #define AMDGPU_SPECTRE_RANGE    0x01, 0x41 //#   1 <= x < 65
 -#define AMDGPU_SPOOKY_RANGE     0x41, 0x81 //#  65 <= x < 129
 +#define AMDGPU_SPOOKY_RANGE     0x41, 0x61 //#  65 <= x < 97
@@ -28,18 +28,33 @@ index 58e4be056d8..24314e10eb5 100644
 +#define AMDGPU_STARSHP_RANGE    0x71, 0x81 //# PS4 Gladius
  #define AMDGPU_KALINDI_RANGE    0x81, 0xA1 //# 129 <= x < 161
  #define AMDGPU_GODAVARI_RANGE   0xA1, 0xFF //# 161 <= x < max
- 
+
 @@ -136,6 +138,8 @@
- 
+
  #define ASICREV_IS_SPECTRE(r)          ASICREV_IS(r, SPECTRE)
  #define ASICREV_IS_SPOOKY(r)           ASICREV_IS(r, SPOOKY)
 +#define ASICREV_IS_STARSHA(r)          ASICREV_IS(r, STARSHA)
 +#define ASICREV_IS_STARSHP(r)          ASICREV_IS(r, STARSHP)
  #define ASICREV_IS_KALINDI(r)          ASICREV_IS(r, KALINDI)
  #define ASICREV_IS_KALINDI_GODAVARI(r) ASICREV_IS(r, GODAVARI)
- 
+
+diff --git a/src/amd/common/ac_debug.c b/src/amd/common/ac_debug.c
+index 835cc9c3b2048739a733072f0ca6c6fed2252e51..d907e01b0326e36dec2018d1450eadd1947d4322 100644
+--- a/src/amd/common/ac_debug.c
++++ b/src/amd/common/ac_debug.c
+@@ -218,8 +218,8 @@ ac_get_umr_waves(const struct radeon_info *info, enum amd_ip_type ring)
+       return NULL;
+
+    char cmd[256];
+-   sprintf(cmd, "umr --by-pci %04x:%02x:%02x.%01x -O bits,halt_waves -go 0 -wa %s -go 1 2>&1", info->pci.domain,
+-           info->pci.bus, info->pci.dev, info->pci.func, info->gfx_level >= GFX10 ? "gfx_0.0.0" : "gfx");
++   snprintf(cmd, sizeof(cmd), "umr --by-pci %04x:%02x:%02x.%01x -O bits,halt_waves -go 0 -wa %s -go 1 2>&1", info->pci.domain,
++            info->pci.bus, info->pci.dev, info->pci.func, info->gfx_level >= GFX10 ? "gfx_0.0.0" : "gfx");
+
+    char line[2048];
+    FILE *p = popen(cmd, "r");
 diff --git a/src/amd/common/ac_gpu_info.c b/src/amd/common/ac_gpu_info.c
-index 928e2ce798e..6ac2a489b17 100644
+index 928e2ce798e69f110393bb6137297328967b474a..1ec364a614a5f5b726321424bdfeae1c09101ed1 100644
 --- a/src/amd/common/ac_gpu_info.c
 +++ b/src/amd/common/ac_gpu_info.c
 @@ -649,6 +649,8 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
@@ -51,6 +66,28 @@ index 928e2ce798e..6ac2a489b17 100644
           identify_chip2(KALINDI, KABINI);
           identify_chip2(GODAVARI, KABINI);
           break;
+@@ -1937,15 +1939,15 @@ void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
+               "codec", "dec", "max_resolution", "enc", "max_resolution");
+       for (unsigned i = 0; i < AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_COUNT; i++) {
+          if (info->dec_caps.codec_info[i].valid)
+-            sprintf(max_res_dec, "%ux%u", info->dec_caps.codec_info[i].max_width,
+-                    info->dec_caps.codec_info[i].max_height);
++            snprintf(max_res_dec, sizeof(max_res_dec), "%ux%u", info->dec_caps.codec_info[i].max_width,
++                     info->dec_caps.codec_info[i].max_height);
+          else
+-            sprintf(max_res_dec, "%s", "-");
++            snprintf(max_res_dec, sizeof(max_res_dec), "%s", "-");
+          if (info->enc_caps.codec_info[i].valid)
+-            sprintf(max_res_enc, "%ux%u", info->enc_caps.codec_info[i].max_width,
+-                    info->enc_caps.codec_info[i].max_height);
++            snprintf(max_res_enc, sizeof(max_res_enc), "%ux%u", info->enc_caps.codec_info[i].max_width,
++                     info->enc_caps.codec_info[i].max_height);
+          else
+-            sprintf(max_res_enc, "%s", "-");
++            snprintf(max_res_enc, sizeof(max_res_enc), "%s", "-");
+          fprintf(f, "    %-8s %-4s %-16s %-4s %-16s\n", codec_str[i],
+                  info->dec_caps.codec_info[i].valid ? "*" : "-", max_res_dec,
+                  info->enc_caps.codec_info[i].valid ? "*" : "-", max_res_enc);
 @@ -2146,6 +2148,8 @@ int ac_get_gs_table_depth(enum amd_gfx_level gfx_level, enum radeon_family famil
     case CHIP_TAHITI:
     case CHIP_PITCAIRN:
@@ -76,8 +113,71 @@ index 928e2ce798e..6ac2a489b17 100644
     /* 4 SEs / 16 RBs */
     case CHIP_HAWAII:
     case CHIP_FIJI:
+diff --git a/src/amd/common/ac_perfcounter.c b/src/amd/common/ac_perfcounter.c
+index ba65b20dcecaa53f5fc8defee56d4a02de3aa607..dad0ca98087e2d71d018eb362d70ddb551eaca34 100644
+--- a/src/amd/common/ac_perfcounter.c
++++ b/src/amd/common/ac_perfcounter.c
+@@ -665,13 +665,13 @@ bool ac_init_block_names(const struct radeon_info *info,
+             }
+
+             if (per_se_groups) {
+-               p += sprintf(p, "%d", j);
++               p += snprintf(p, groupname + block->group_name_stride - p, "%d", j);
+                if (per_instance_groups)
+                   *p++ = '_';
+             }
+
+             if (per_instance_groups)
+-               p += sprintf(p, "%d", k);
++               p += snprintf(p, groupname + block->group_name_stride - p, "%d", k);
+
+             groupname += block->group_name_stride;
+          }
+@@ -688,7 +688,7 @@ bool ac_init_block_names(const struct radeon_info *info,
+    p = block->selector_names;
+    for (i = 0; i < block->num_groups; ++i) {
+       for (j = 0; j < block->b->selectors; ++j) {
+-         sprintf(p, "%s_%04d", groupname, j);
++         snprintf(p, block->selector_name_stride, "%s_%04d", groupname, j);
+          p += block->selector_name_stride;
+       }
+       groupname += block->group_name_stride;
+diff --git a/src/amd/common/ac_rgp.c b/src/amd/common/ac_rgp.c
+index d69d31f7051471883f4e596157222b59206c81aa..d5729c3fbf75755554893df48d62aefc877db6c1 100644
+--- a/src/amd/common/ac_rgp.c
++++ b/src/amd/common/ac_rgp.c
+@@ -163,6 +163,7 @@ static void ac_sqtt_fill_cpu_info(struct sqtt_file_chunk_cpu_info *chunk)
+    uint32_t cpu_clock_speed_total = 0;
+    uint64_t system_ram_size = 0;
+    char line[1024];
++   char *saveptr;
+    FILE *f;
+
+    chunk->header.chunk_id.type = SQTT_FILE_CHUNK_TYPE_CPU_INFO;
+@@ -194,8 +195,8 @@ static void ac_sqtt_fill_cpu_info(struct sqtt_file_chunk_cpu_info *chunk)
+       str = strstr(line, "vendor_id");
+       if (str) {
+          char *ptr = (char *)chunk->vendor_id;
+-         char *v = strtok(str, ":");
+-         v = strtok(NULL, ":");
++         char *v = strtok_r(str, ":", &saveptr);
++         v = strtok_r(NULL, ":", &saveptr);
+          strncpy(ptr, v + 1, sizeof(chunk->vendor_id) - 1);
+          ptr[sizeof(chunk->vendor_id) - 1] = '\0';
+       }
+@@ -204,8 +205,8 @@ static void ac_sqtt_fill_cpu_info(struct sqtt_file_chunk_cpu_info *chunk)
+       str = strstr(line, "model name");
+       if (str) {
+          char *ptr = (char *)chunk->processor_brand;
+-         char *v = strtok(str, ":");
+-         v = strtok(NULL, ":");
++         char *v = strtok_r(str, ":", &saveptr);
++         v = strtok_r(NULL, ":", &saveptr);
+          strncpy(ptr, v + 1, sizeof(chunk->processor_brand) - 1);
+          ptr[sizeof(chunk->processor_brand) - 1] = '\0';
+       }
 diff --git a/src/amd/common/amd_family.c b/src/amd/common/amd_family.c
-index 2162223b1d0..96b36de7f5e 100644
+index 2162223b1d02245e249fdf4fa525d58268e5d04b..96b36de7f5e88517fbf8a643911020fccf80d99d 100644
 --- a/src/amd/common/amd_family.c
 +++ b/src/amd/common/amd_family.c
 @@ -19,6 +19,8 @@ const char *ac_get_family_name(enum radeon_family family)
@@ -99,7 +199,7 @@ index 2162223b1d0..96b36de7f5e 100644
     case CHIP_KABINI:
        return "kabini";
 diff --git a/src/amd/common/amd_family.h b/src/amd/common/amd_family.h
-index 5221b04c96d..9a64bfff58a 100644
+index 5221b04c96d986e1395fb9fe859cd4a97bebb296..9a64bfff58ac18a6c85b2f3dc6853b646bda6b43 100644
 --- a/src/amd/common/amd_family.h
 +++ b/src/amd/common/amd_family.h
 @@ -80,6 +80,9 @@ enum radeon_family
@@ -112,8 +212,21 @@ index 5221b04c96d..9a64bfff58a 100644
     CHIP_KAVERI,
     CHIP_KABINI,
     CHIP_HAWAII,         /* Radeon 290, 390 */
+diff --git a/src/amd/common/nir/ac_nir_meta_cs_clear_copy_buffer.c b/src/amd/common/nir/ac_nir_meta_cs_clear_copy_buffer.c
+index 9b390cb8bae5ca4f6b1b84c0553070ebd7e3ea0c..a1b4d1279d5dc71f615558ca4cf4d27ba4847d68 100644
+--- a/src/amd/common/nir/ac_nir_meta_cs_clear_copy_buffer.c
++++ b/src/amd/common/nir/ac_nir_meta_cs_clear_copy_buffer.c
+@@ -261,7 +261,7 @@ ac_create_clear_copy_buffer_cs(struct ac_cs_clear_copy_buffer_options *options,
+             nir_def *last_dword = nir_channel(&b, value, num_dwords);
+
+             if (num_dwords) {
+-               nir_def *dwords = nir_channels(&b, value, BITFIELD_MASK(num_dwords));
++               nir_def *dwords = nir_channels(&b, value, (nir_component_mask_t)BITFIELD_MASK(num_dwords));
+                nir_store_ssbo(&b, dwords, dst_buf, offset, .access = ACCESS_RESTRICT);
+             }
+
 diff --git a/src/amd/compiler/aco_ir.cpp b/src/amd/compiler/aco_ir.cpp
-index 1b370b39569..d6e4c467574 100644
+index 1b370b39569d8c5bc58dfc2500856f898550827e..d6e4c46757490926cb3f66ac9b662aedf5fbe615 100644
 --- a/src/amd/compiler/aco_ir.cpp
 +++ b/src/amd/compiler/aco_ir.cpp
 @@ -70,6 +70,7 @@ init_program(Program* program, Stage stage, const struct aco_shader_info* info,
@@ -125,7 +238,7 @@ index 1b370b39569..d6e4c467574 100644
     program->lane_mask = program->wave_size == 32 ? s1 : s2;
     program->preserve_s2 = info->vs.preserve_s2;
 diff --git a/src/amd/compiler/aco_ir.h b/src/amd/compiler/aco_ir.h
-index e12c0e7d6bc..efae4d66475 100644
+index e12c0e7d6bc4e086816e568a319d6b31fce5205c..efae4d664751005f12f2ac7e50cb8353ab539b3c 100644
 --- a/src/amd/compiler/aco_ir.h
 +++ b/src/amd/compiler/aco_ir.h
 @@ -2286,6 +2286,7 @@ struct DeviceInfo {
@@ -133,11 +246,69 @@ index e12c0e7d6bc..efae4d66475 100644
     bool has_point_sample_accel = false;
     bool has_gfx6_mrt_export_bug = false;
 +   bool no_flat_global = false;
- 
+
     int32_t scratch_global_offset_min;
     int32_t scratch_global_offset_max;
+diff --git a/src/amd/compiler/aco_print_asm.cpp b/src/amd/compiler/aco_print_asm.cpp
+index 2c040d88c9f9f4ae63f4fb2a593ed2d211d3e0a1..65dd16b2343107f7e2c5bcae4ae8dc5a303184c7 100644
+--- a/src/amd/compiler/aco_print_asm.cpp
++++ b/src/amd/compiler/aco_print_asm.cpp
+@@ -157,8 +157,8 @@ to_clrx_device_name(amd_gfx_level gfx_level, radeon_family family)
+ }
+
+ bool
+-get_branch_target(char** output, const std::vector<referenced_block>& block_offsets,
+-                  char** line_start)
++get_branch_target(char** output, char* output_end,
++                  const std::vector<referenced_block>& block_offsets, char** line_start)
+ {
+    unsigned pos;
+    if (sscanf(*line_start, ".L%d_0", &pos) != 1)
+@@ -168,7 +168,10 @@ get_branch_target(char** output, const std::vector<referenced_block>& block_offs
+
+    for (referenced_block block : block_offsets) {
+       if (block.offset == pos) {
+-         *output += sprintf(*output, "BB%u", block.index);
++         int len = snprintf(*output, output_end - *output, "BB%u", block.index);
++         if (len < 0 || len >= output_end - *output)
++            return false;
++         *output += len;
+          return true;
+       }
+    }
+@@ -203,7 +206,7 @@ print_asm_clrx(Program* program, enum radeon_family family, std::vector<uint32_t
+       }
+    }
+
+-   sprintf(command, "clrxdisasm --gpuType=%s -r %s", gpu_type, path);
++   snprintf(command, sizeof(command), "clrxdisasm --gpuType=%s -r %s", gpu_type, path);
+
+    p = popen(command, "r");
+    if (p) {
+@@ -252,7 +255,7 @@ print_asm_clrx(Program* program, enum radeon_family family, std::vector<uint32_t
+          *(dest++) = '\t';
+          while (*line_start) {
+             if (!strncmp(line_start, ".L", 2) &&
+-                get_branch_target(&dest, block_offsets, &line_start))
++                get_branch_target(&dest, prev_instr + sizeof(prev_instr), block_offsets, &line_start))
+                continue;
+             *(dest++) = *(line_start++);
+          }
+diff --git a/src/amd/compiler/aco_validate.cpp b/src/amd/compiler/aco_validate.cpp
+index 0a4c80dab6e7561c0deab34c21729c634f50a722..7e84c422f1b0bf41f969983c63d09c907cc37212 100644
+--- a/src/amd/compiler/aco_validate.cpp
++++ b/src/amd/compiler/aco_validate.cpp
+@@ -1336,7 +1336,7 @@ ra_fail(Program* program, Location loc, Location loc2, const char* fmt, ...)
+    va_list args;
+    va_start(args, fmt);
+    char msg[1024];
+-   vsprintf(msg, fmt, args);
++   vsnprintf(msg, sizeof(msg), fmt, args);
+    va_end(args);
+
+    char* out;
 diff --git a/src/amd/compiler/instruction_selection/aco_select_nir_intrinsics.cpp b/src/amd/compiler/instruction_selection/aco_select_nir_intrinsics.cpp
-index 977f870d5a7..84bf8842efc 100644
+index 977f870d5a7c05e8e233daede24283f4cc8e0ed4..84bf8842efc62e9c7a5444aad52949b728859592 100644
 --- a/src/amd/compiler/instruction_selection/aco_select_nir_intrinsics.cpp
 +++ b/src/amd/compiler/instruction_selection/aco_select_nir_intrinsics.cpp
 @@ -851,7 +851,8 @@ lower_global_address(isel_context* ctx, Builder& bld, uint32_t offset_in, Temp*
@@ -148,7 +319,7 @@ index 977f870d5a7..84bf8842efc 100644
 +   else if (bld.program->gfx_level >= GFX7 && address.type() == RegType::vgpr &&
 +            !bld.program->dev.no_flat_global)
        format = Format::FLAT;
- 
+
     uint64_t max_const_offset_plus_one =
 @@ -882,7 +883,8 @@ lower_global_address(isel_context* ctx, Builder& bld, uint32_t offset_in, Temp*
        if (offset.id() &&
@@ -167,7 +338,7 @@ index 977f870d5a7..84bf8842efc 100644
 -      assert(bld.program->gfx_level == GFX6 || addr.type() != RegType::vgpr);
 +      assert(bld.program->gfx_level == GFX6 || bld.program->dev.no_flat_global ||
 +             addr.type() != RegType::vgpr);
- 
+
        aco_ptr<Instruction> mubuf{
           create_instruction(op, Format::MUBUF, 3 + 2 * info.disable_wqm, 1)};
 @@ -2480,7 +2483,8 @@ visit_store_global(isel_context* ctx, nir_intrinsic_instr* instr)
@@ -177,9 +348,9 @@ index 977f870d5a7..84bf8842efc 100644
 -         assert(ctx->options->gfx_level == GFX6 || write_address.type() != RegType::vgpr);
 +         assert(ctx->options->gfx_level == GFX6 || ctx->program->dev.no_flat_global ||
 +                write_address.type() != RegType::vgpr);
- 
+
           aco_opcode op = get_buffer_store_op(write_datas[i].bytes());
- 
+
 @@ -2623,7 +2627,8 @@ visit_global_atomic(isel_context* ctx, nir_intrinsic_instr* instr)
        init_disable_wqm(bld, flat->flatlike(), true);
        ctx->block->instructions.emplace_back(std::move(flat));
@@ -187,11 +358,11 @@ index 977f870d5a7..84bf8842efc 100644
 -      assert(ctx->options->gfx_level == GFX6 || addr.type() != RegType::vgpr);
 +      assert(ctx->options->gfx_level == GFX6 || ctx->program->dev.no_flat_global ||
 +             addr.type() != RegType::vgpr);
- 
+
        UNUSED aco_opcode image_op;
        translate_buffer_image_atomic_op(nir_op, &op32, &op64, &image_op);
 diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
-index bc743563570..8d4167a2ef8 100644
+index bc7435635700f54a52c209ae1089b3580bf05768..8d4167a2ef8260630890026eaa11993fe0825c48 100644
 --- a/src/amd/vulkan/radv_cmd_buffer.c
 +++ b/src/amd/vulkan/radv_cmd_buffer.c
 @@ -7070,7 +7070,7 @@ radv_get_ia_multi_vgt_param(struct radv_cmd_buffer *cmd_buffer, bool instanced_d
@@ -202,9 +373,9 @@ index bc743563570..8d4167a2ef8 100644
 +      if (gpu_info->family == CHIP_HAWAII || gpu_info->family == CHIP_GLADIUS) {
           if (instanced_draw || indirect_draw)
              wd_switch_on_eop = true;
- 
+
 @@ -7104,7 +7104,7 @@ radv_get_ia_multi_vgt_param(struct radv_cmd_buffer *cmd_buffer, bool instanced_d
- 
+
        /* Required by Hawaii and, for some special cases, by GFX8. */
        if (ia_switch_on_eoi &&
 -          (gpu_info->family == CHIP_HAWAII ||
@@ -239,26 +410,481 @@ index bc743563570..8d4167a2ef8 100644
 +        gpu_info->family == CHIP_TONGA || gpu_info->family == CHIP_FIJI)) {
        cmd_buffer->state.flush_bits |= RADV_CMD_FLAG_VGT_STREAMOUT_SYNC;
     }
- 
+
+diff --git a/src/amd/vulkan/radv_debug.c b/src/amd/vulkan/radv_debug.c
+index 2ba65db00f1fdbb250f2660a9ce3936b4d97332c..60025c3a1d647f00e24c80bf2d39e9e3f2b76a20 100644
+--- a/src/amd/vulkan/radv_debug.c
++++ b/src/amd/vulkan/radv_debug.c
+@@ -873,8 +873,8 @@ radv_dump_umr_ring(const struct radv_queue *queue, FILE *f)
+    if (ring != AMD_IP_GFX)
+       return;
+
+-   sprintf(cmd, "umr --by-pci %04x:%02x:%02x.%01x -RS %s 2>&1", pdev->bus_info.domain, pdev->bus_info.bus,
+-           pdev->bus_info.dev, pdev->bus_info.func, pdev->info.gfx_level >= GFX10 ? "gfx_0.0.0" : "gfx");
++   snprintf(cmd, sizeof(cmd), "umr --by-pci %04x:%02x:%02x.%01x -RS %s 2>&1", pdev->bus_info.domain, pdev->bus_info.bus,
++            pdev->bus_info.dev, pdev->bus_info.func, pdev->info.gfx_level >= GFX10 ? "gfx_0.0.0" : "gfx");
+    fprintf(f, "\nUMR GFX ring:\n\n");
+    radv_dump_cmd(cmd, f);
+ #endif
 diff --git a/src/amd/vulkan/radv_physical_device.c b/src/amd/vulkan/radv_physical_device.c
-index ff8009caeb3..77661104820 100644
+index ff8009caeb3ebd212770ab705ef4cb73c88f729b..77661104820a55d9d298e598fc6bc971d22ebfb1 100644
 --- a/src/amd/vulkan/radv_physical_device.c
 +++ b/src/amd/vulkan/radv_physical_device.c
 @@ -2479,7 +2479,8 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
- 
+
     pdev->use_fmask = pdev->info.compiler_info.has_fmask && !(instance->debug_flags & RADV_DEBUG_NO_FMASK);
- 
+
 -   pdev->use_hiz = !(instance->debug_flags & RADV_DEBUG_NO_HIZ);
 +   pdev->use_hiz = !(instance->debug_flags & RADV_DEBUG_NO_HIZ) &&
 +                   pdev->info.family != CHIP_LIVERPOOL && pdev->info.family != CHIP_GLADIUS;
- 
+
     if (pdev->info.gfx_level == GFX12) {
        const char *gfx12_hiz_wa_str = instance->drirc.performance.gfx12_hiz_wa;
+diff --git a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_cs.c b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_cs.c
+index fe71bd5192886547b42d78bb620a4986a24e9fb6..56182f36532d616fa76dfd4ebd00923eefc4be7b 100644
+--- a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_cs.c
++++ b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_cs.c
+@@ -1590,8 +1590,9 @@ radv_amdgpu_winsys_cs_annotate(struct ac_cmdbuf *_cs, const char *annotation)
+    struct hash_entry *entry = _mesa_hash_table_search(cs->annotations, _cs->buf + _cs->cdw);
+    if (entry) {
+       char *old_annotation = entry->data;
+-      char *new_annotation = calloc(strlen(old_annotation) + strlen(annotation) + 5, 1);
+-      sprintf(new_annotation, "%s -> %s", old_annotation, annotation);
++      const size_t new_size = strlen(old_annotation) + strlen(annotation) + 5;
++      char *new_annotation = calloc(new_size, 1);
++      snprintf(new_annotation, new_size, "%s -> %s", old_annotation, annotation);
+       free(old_annotation);
+       _mesa_hash_table_insert(cs->annotations, _cs->buf + _cs->cdw, new_annotation);
+    } else {
+diff --git a/src/compiler/glsl/glsl_parser_extras.cpp b/src/compiler/glsl/glsl_parser_extras.cpp
+index 52c2c51b69f7fb1f0ee9f8d4559bce3c6a22fe92..837133f9750f9ddfddff64c0773c9b91323e1b07 100644
+--- a/src/compiler/glsl/glsl_parser_extras.cpp
++++ b/src/compiler/glsl/glsl_parser_extras.cpp
+@@ -901,12 +901,13 @@ void _mesa_glsl_extension::set_flags(_mesa_glsl_parse_state *state,
+  */
+ static const char *find_extension_alias(_mesa_glsl_parse_state *state, const char *name)
+ {
+-   char *exts, *field, *ext_alias = NULL;
++   char *exts, *field, *saveptr = NULL, *ext_alias = NULL;
+
+-   /* Copy alias_shader_extension because strtok() is destructive. */
++   /* Copy alias_shader_extension because strtok_r() is destructive. */
+    exts = strdup(state->alias_shader_extension);
+    if (exts) {
+-      for (field = strtok(exts, ","); field != NULL; field = strtok(NULL, ",")) {
++      for (field = strtok_r(exts, ",", &saveptr); field != NULL;
++           field = strtok_r(NULL, ",", &saveptr)) {
+          if(strncmp(name, field, strlen(name)) == 0) {
+             field = strstr(field, ":");
+             if(field) {
+diff --git a/src/compiler/spirv/vtn_opencl.c b/src/compiler/spirv/vtn_opencl.c
+index bb9ac3c3272a80530d56406258bfb0ee376e18cd..93d705781278efcfbdcde9c98efa9503dee5325b 100644
+--- a/src/compiler/spirv/vtn_opencl.c
++++ b/src/compiler/spirv/vtn_opencl.c
+@@ -3,6 +3,8 @@
+  * SPDX-License-Identifier: MIT
+  */
+
++#include <stdarg.h>
++#include <stdio.h>
+ #include "math.h"
+ #include "nir/nir_builtin_builder.h"
+
+@@ -31,6 +33,26 @@ static int to_llvm_address_space(SpvStorageClass mode)
+ }
+
+
++/* Appends a formatted string at pos, never writing past the end of buf, and
++ * returns the new end position (clamped to the terminating NUL slot). */
++static char *
++vtn_opencl_append(char *buf, size_t size, char *pos, const char *fmt, ...)
++{
++   va_list ap;
++   size_t used = pos - buf;
++   int ret;
++
++   va_start(ap, fmt);
++   ret = vsnprintf(pos, size - used, fmt, ap);
++   va_end(ap);
++
++   if (ret < 0)
++      return pos;
++   if ((size_t)ret >= size - used)
++      return buf + size - 1;
++   return pos + ret;
++}
++
+ static void
+ vtn_opencl_mangle(const char *in_name,
+                   uint32_t const_mask,
+@@ -39,7 +61,8 @@ vtn_opencl_mangle(const char *in_name,
+                   char **outstring)
+ {
+    char local_name[256] = "";
+-   char *args_str = local_name + sprintf(local_name, "_Z%zu%s", strlen(in_name), in_name);
++   char *args_str = vtn_opencl_append(local_name, sizeof(local_name), local_name,
++                                      "_Z%zu%s", strlen(in_name), in_name);
+
+    for (unsigned i = 0; i < ntypes; ++i) {
+       const struct glsl_type *type = src_types[i]->type;
+@@ -48,7 +71,8 @@ vtn_opencl_mangle(const char *in_name,
+          *(args_str++) = 'P';
+          int address_space = to_llvm_address_space(src_types[i]->storage_class);
+          if (address_space > 0)
+-            args_str += sprintf(args_str, "U3AS%d", address_space);
++            args_str = vtn_opencl_append(local_name, sizeof(local_name), args_str,
++                                         "U3AS%d", address_space);
+
+          type = src_types[i]->pointed->type;
+          base_type = src_types[i]->pointed->base_type;
+@@ -74,10 +98,12 @@ vtn_opencl_mangle(const char *in_name,
+          }
+
+          if (substitution) {
+-            args_str += sprintf(args_str, "S_");
++            args_str = vtn_opencl_append(local_name, sizeof(local_name), args_str,
++                                         "S_");
+             continue;
+          } else
+-            args_str += sprintf(args_str, "Dv%d_", num_elements);
++            args_str = vtn_opencl_append(local_name, sizeof(local_name), args_str,
++                                         "Dv%d_", num_elements);
+       }
+
+       const char *suffix = NULL;
+@@ -110,7 +136,8 @@ vtn_opencl_mangle(const char *in_name,
+          break;
+       }
+       }
+-      args_str += sprintf(args_str, "%s", suffix);
++      args_str = vtn_opencl_append(local_name, sizeof(local_name), args_str,
++                                   "%s", suffix);
+    }
+
+    *outstring = strdup(local_name);
+diff --git a/src/gallium/auxiliary/hud/hud_context.c b/src/gallium/auxiliary/hud/hud_context.c
+index cc43d3b8f5c1d2dedd221b1035cdf31c935f341f..e384c768e9cce2b4e840ca6eea1191c9d74c829e 100644
+--- a/src/gallium/auxiliary/hud/hud_context.c
++++ b/src/gallium/auxiliary/hud/hud_context.c
+@@ -248,7 +248,7 @@ get_float_modifier(double d)
+
+ static void
+ number_to_human_readable(double num, enum pipe_driver_query_type type,
+-                         char *out)
++                         char *out, size_t out_size)
+ {
+    static const char *byte_units[] =
+       {" B", " KB", " MB", " GB", " TB", " PB", " EB"};
+@@ -322,9 +322,9 @@ number_to_human_readable(double num, enum pipe_driver_query_type type,
+       d /= divisor;
+       unit++;
+    }
+-   int n = sprintf(out, get_float_modifier(d), d);
+-   if (n > 0)
+-      sprintf(&out[n], "%s", units[unit]);
++   int n = snprintf(out, out_size, get_float_modifier(d), d);
++   if (n > 0 && (size_t)n < out_size)
++      snprintf(&out[n], out_size - n, "%s", units[unit]);
+ }
+
+ static void
+@@ -375,7 +375,7 @@ hud_pane_accumulate_vertices(struct hud_context *hud,
+                    hud->font.glyph_height / 2;
+
+       number_to_human_readable(pane->max_value * i / last_line,
+-                               pane->type, str);
++                               pane->type, str, sizeof(str));
+       hud_draw_string(hud, x, y, "%s", str);
+    }
+
+@@ -385,7 +385,7 @@ hud_pane_accumulate_vertices(struct hud_context *hud,
+       unsigned x = pane->x1 + 2;
+       unsigned y = pane->y2 + 2 + i*hud->font.glyph_height;
+
+-      number_to_human_readable(gr->current_value, pane->type, str);
++      number_to_human_readable(gr->current_value, pane->type, str, sizeof(str));
+       hud_draw_string(hud, x, y, "  %s: %s", gr->name, str);
+       i++;
+    }
+@@ -441,7 +441,7 @@ hud_pane_accumulate_vertices_simple(struct hud_context *hud,
+       unsigned x = pane->x1;
+       unsigned y = pane->y_simple + i*hud->font.glyph_height;
+
+-      number_to_human_readable(gr->current_value, pane->type, str);
++      number_to_human_readable(gr->current_value, pane->type, str, sizeof(str));
+       hud_draw_string(hud, x, y, "%s: %s", gr->name, str);
+       i++;
+    }
+diff --git a/src/gallium/auxiliary/hud/hud_cpu.c b/src/gallium/auxiliary/hud/hud_cpu.c
+index ce66a03d0e8ec7afd3a1e5d5807453e1a2ebbd2b..7f6b7935f3a5613e96db806cb9cd6fc9ba440093 100644
+--- a/src/gallium/auxiliary/hud/hud_cpu.c
++++ b/src/gallium/auxiliary/hud/hud_cpu.c
+@@ -182,7 +182,7 @@ get_cpu_stats(unsigned cpu_index, uint64_t *busy_time, uint64_t *total_time)
+    if (cpu_index == ALL_CPUS)
+       strcpy(cpuname, "cpu");
+    else
+-      sprintf(cpuname, "cpu%u", cpu_index);
++      snprintf(cpuname, sizeof(cpuname), "cpu%u", cpu_index);
+
+    f = fopen("/proc/stat", "r");
+    if (!f)
+@@ -282,7 +282,7 @@ hud_cpu_graph_install(struct hud_pane *pane, unsigned cpu_index)
+    if (cpu_index == ALL_CPUS)
+       strcpy(gr->name, "cpu");
+    else
+-      sprintf(gr->name, "cpu%u", cpu_index);
++      snprintf(gr->name, sizeof(gr->name), "cpu%u", cpu_index);
+
+    gr->query_data = CALLOC_STRUCT(cpu_info);
+    if (!gr->query_data) {
+diff --git a/src/gallium/auxiliary/postprocess/pp_mlaa.c b/src/gallium/auxiliary/postprocess/pp_mlaa.c
+index 645d3cabead46b9db0226341194b048744749057..2ea6b831729edb09f6f05011f357592c412dac9f 100644
+--- a/src/gallium/auxiliary/postprocess/pp_mlaa.c
++++ b/src/gallium/auxiliary/postprocess/pp_mlaa.c
+@@ -239,7 +239,7 @@ pp_jimenezmlaa_init_run(struct pp_queue_t *ppq, unsigned int n,
+
+    pp_debug("mlaa: using %u max search steps\n", val);
+
+-   sprintf(tmp_text, "%s"
++   snprintf(tmp_text, sizeof(blend2fs_1) + sizeof(blend2fs_2) + IMM_SPACE, "%s"
+                 "IMM FLT32 {    %.8f,     0.0000,     0.0000,     0.0000}\n"
+                 "%s\n", blend2fs_1, (float) val, blend2fs_2);
+
+diff --git a/src/gallium/auxiliary/util/u_debug_describe.c b/src/gallium/auxiliary/util/u_debug_describe.c
+index 420657a6558716686765157b9685ff9e9bf82c9d..60343cff8bf1e4311d4b9e082d10c7d55d04821d 100644
+--- a/src/gallium/auxiliary/util/u_debug_describe.c
++++ b/src/gallium/auxiliary/util/u_debug_describe.c
+@@ -35,40 +35,47 @@ debug_describe_reference(char* buf, UNUSED const struct pipe_reference*ptr)
+    strcpy(buf, "pipe_object");
+ }
+
++/* Capacity of the res[] scratch buffers below, and the smallest buffer any
++ * in-tree caller passes to debug_describe_resource().  The header documents
++ * 256 bytes for the other describe functions.
++ */
++#define DEBUG_DESCRIBE_RESOURCE_SIZE 128
++#define DEBUG_DESCRIBE_BUF_SIZE 256
++
+ void
+ debug_describe_resource(char* buf, const struct pipe_resource *ptr)
+ {
+    switch(ptr->target)
+    {
+    case PIPE_BUFFER:
+-      sprintf(buf, "pipe_buffer<%u>", (unsigned)util_format_get_stride(ptr->format, ptr->width0));
++      snprintf(buf, DEBUG_DESCRIBE_RESOURCE_SIZE, "pipe_buffer<%u>", (unsigned)util_format_get_stride(ptr->format, ptr->width0));
+       break;
+    case PIPE_TEXTURE_1D:
+-      sprintf(buf, "pipe_texture1d<%u,%s,%u>", ptr->width0, util_format_short_name(ptr->format), ptr->last_level);
++      snprintf(buf, DEBUG_DESCRIBE_RESOURCE_SIZE, "pipe_texture1d<%u,%s,%u>", ptr->width0, util_format_short_name(ptr->format), ptr->last_level);
+       break;
+    case PIPE_TEXTURE_2D:
+-      sprintf(buf, "pipe_texture2d<%u,%u,%s,%u>", ptr->width0, ptr->height0, util_format_short_name(ptr->format), ptr->last_level);
++      snprintf(buf, DEBUG_DESCRIBE_RESOURCE_SIZE, "pipe_texture2d<%u,%u,%s,%u>", ptr->width0, ptr->height0, util_format_short_name(ptr->format), ptr->last_level);
+       break;
+    case PIPE_TEXTURE_RECT:
+-      sprintf(buf, "pipe_texture_rect<%u,%u,%s>", ptr->width0, ptr->height0, util_format_short_name(ptr->format));
++      snprintf(buf, DEBUG_DESCRIBE_RESOURCE_SIZE, "pipe_texture_rect<%u,%u,%s>", ptr->width0, ptr->height0, util_format_short_name(ptr->format));
+       break;
+    case PIPE_TEXTURE_CUBE:
+-      sprintf(buf, "pipe_texture_cube<%u,%u,%s,%u>", ptr->width0, ptr->height0, util_format_short_name(ptr->format), ptr->last_level);
++      snprintf(buf, DEBUG_DESCRIBE_RESOURCE_SIZE, "pipe_texture_cube<%u,%u,%s,%u>", ptr->width0, ptr->height0, util_format_short_name(ptr->format), ptr->last_level);
+       break;
+    case PIPE_TEXTURE_3D:
+-      sprintf(buf, "pipe_texture3d<%u,%u,%u,%s,%u>", ptr->width0, ptr->height0, ptr->depth0, util_format_short_name(ptr->format), ptr->last_level);
++      snprintf(buf, DEBUG_DESCRIBE_RESOURCE_SIZE, "pipe_texture3d<%u,%u,%u,%s,%u>", ptr->width0, ptr->height0, ptr->depth0, util_format_short_name(ptr->format), ptr->last_level);
+       break;
+    case PIPE_TEXTURE_1D_ARRAY:
+-      sprintf(buf, "pipe_texture_1darray<%u,%u,%s,%u>", ptr->width0, ptr->array_size, util_format_short_name(ptr->format), ptr->last_level);
++      snprintf(buf, DEBUG_DESCRIBE_RESOURCE_SIZE, "pipe_texture_1darray<%u,%u,%s,%u>", ptr->width0, ptr->array_size, util_format_short_name(ptr->format), ptr->last_level);
+       break;
+    case PIPE_TEXTURE_2D_ARRAY:
+-      sprintf(buf, "pipe_texture_2darray<%u,%u,%u,%s,%u>", ptr->width0, ptr->height0, ptr->array_size, util_format_short_name(ptr->format), ptr->last_level);
++      snprintf(buf, DEBUG_DESCRIBE_RESOURCE_SIZE, "pipe_texture_2darray<%u,%u,%u,%s,%u>", ptr->width0, ptr->height0, ptr->array_size, util_format_short_name(ptr->format), ptr->last_level);
+       break;
+    case PIPE_TEXTURE_CUBE_ARRAY:
+-      sprintf(buf, "pipe_texture_cubearray<%u,%u,%u,%s,%u>", ptr->width0, ptr->height0, ptr->array_size, util_format_short_name(ptr->format), ptr->last_level);
++      snprintf(buf, DEBUG_DESCRIBE_RESOURCE_SIZE, "pipe_texture_cubearray<%u,%u,%u,%s,%u>", ptr->width0, ptr->height0, ptr->array_size, util_format_short_name(ptr->format), ptr->last_level);
+       break;
+    default:
+-      sprintf(buf, "pipe_martian_resource<%u>", ptr->target);
++      snprintf(buf, DEBUG_DESCRIBE_RESOURCE_SIZE, "pipe_martian_resource<%u>", ptr->target);
+       break;
+    }
+ }
+@@ -78,7 +85,7 @@ debug_describe_surface(char* buf, const struct pipe_surface *ptr)
+ {
+    char res[128];
+    debug_describe_resource(res, ptr->texture);
+-   sprintf(buf, "pipe_surface<%s,%u,%u,%u>", res, ptr->level, ptr->first_layer, ptr->last_layer);
++   snprintf(buf, DEBUG_DESCRIBE_BUF_SIZE, "pipe_surface<%s,%u,%u,%u>", res, ptr->level, ptr->first_layer, ptr->last_layer);
+ }
+
+ void
+@@ -86,7 +93,7 @@ debug_describe_sampler_view(char* buf, const struct pipe_sampler_view *ptr)
+ {
+    char res[128];
+    debug_describe_resource(res, ptr->texture);
+-   sprintf(buf, "pipe_sampler_view<%s,%s>", res, util_format_short_name(ptr->format));
++   snprintf(buf, DEBUG_DESCRIBE_BUF_SIZE, "pipe_sampler_view<%s,%s>", res, util_format_short_name(ptr->format));
+ }
+
+ void
+@@ -94,7 +101,7 @@ debug_describe_image_view(char* buf, const struct pipe_image_view *ptr)
+ {
+    char res[128];
+    debug_describe_resource(res, ptr->resource);
+-   sprintf(buf, "pipe_image_view<%s,%s>", res,
++   snprintf(buf, DEBUG_DESCRIBE_BUF_SIZE, "pipe_image_view<%s,%s>", res,
+                 util_format_short_name(ptr->format));
+ }
+
+@@ -104,6 +111,6 @@ debug_describe_so_target(char* buf,
+ {
+    char res[128];
+    debug_describe_resource(res, ptr->buffer);
+-   sprintf(buf, "pipe_stream_output_target<%s,%u,%u>", res,
++   snprintf(buf, DEBUG_DESCRIBE_BUF_SIZE, "pipe_stream_output_target<%s,%u,%u>", res,
+                 ptr->buffer_offset, ptr->buffer_size);
+ }
+diff --git a/src/gallium/auxiliary/util/u_simple_shaders.c b/src/gallium/auxiliary/util/u_simple_shaders.c
+index c5337af996cf4714b77ff49ee69dc2ddc7532ce3..ad1388bbc0ce065f13208a3e9ff22347bf06019d 100644
+--- a/src/gallium/auxiliary/util/u_simple_shaders.c
++++ b/src/gallium/auxiliary/util/u_simple_shaders.c
+@@ -392,7 +392,7 @@ util_make_fragment_passthrough_shader(struct pipe_context *pipe,
+    struct tgsi_token tokens[1000];
+    struct pipe_shader_state state = {0};
+
+-   sprintf(text, shader_templ,
++   snprintf(text, sizeof(text), shader_templ,
+            write_all_cbufs ? "PROPERTY FS_COLOR0_WRITES_ALL_CBUFS 1\n" : "",
+            tgsi_semantic_names[input_semantic],
+            tgsi_interpolate_names[input_interpolate]);
+@@ -683,7 +683,7 @@ util_make_fs_blit_msaa_depthstencil(struct pipe_context *pipe,
+             "TXF OUT[1].y, TEMP[0], SAMP[1], %s\n"
+             "END\n";
+
+-      sprintf(text, shader_templ, use_persp ? "PERSPECTIVE" : "LINEAR",
++      snprintf(text, sizeof(text), shader_templ, use_persp ? "PERSPECTIVE" : "LINEAR",
+               type, type,
+               sample_shading ? "DCL SV[0], SAMPLEID\n" : "", type,
+               sample_shading ? "MOV TEMP[0].w, SV[0].xxxx\n" : "",
+@@ -715,7 +715,7 @@ util_make_fs_blit_msaa_depthstencil(struct pipe_context *pipe,
+             "TXF OUT[1].y, TEMP[0], SAMP[1], %s\n"
+             "END\n";
+
+-      sprintf(text, shader_templ, use_persp ? "PERSPECTIVE" : "LINEAR",
++      snprintf(text, sizeof(text), shader_templ, use_persp ? "PERSPECTIVE" : "LINEAR",
+               type, type,
+               sample_shading ? "DCL SV[0], SAMPLEID\n" : "",
+               sample_shading ? "MOV TEMP[0].w, SV[0].xxxx\n" : "",
+@@ -1287,7 +1287,7 @@ util_make_fs_stencil_blit(struct pipe_context *pipe, bool msaa_src, bool has_txq
+          "KILL_IF -TEMP[0].xxxx\n"
+          "END\n";
+
+-      sprintf(text, shader_templ, tgsi_texture_names[tgsi_tex],
++      snprintf(text, sizeof(text), shader_templ, tgsi_texture_names[tgsi_tex],
+               tgsi_texture_names[tgsi_tex], tgsi_texture_names[tgsi_tex]);
+    } else {
+       static const char shader_templ[] =
+@@ -1314,7 +1314,7 @@ util_make_fs_stencil_blit(struct pipe_context *pipe, bool msaa_src, bool has_txq
+          "KILL_IF -TEMP[0].xxxx\n"
+          "END\n";
+
+-      sprintf(text, shader_templ, tgsi_texture_names[tgsi_tex],
++      snprintf(text, sizeof(text), shader_templ, tgsi_texture_names[tgsi_tex],
+               tgsi_texture_names[tgsi_tex]);
+    }
+
+diff --git a/src/gallium/drivers/radeonsi/si_gfx_cs.c b/src/gallium/drivers/radeonsi/si_gfx_cs.c
+index cec992ffd16f0962e68457b70c1cf9799ab9d872..d6c1a3d15a0c3efb03503f1189bf2a2b791680fe 100644
+--- a/src/gallium/drivers/radeonsi/si_gfx_cs.c
++++ b/src/gallium/drivers/radeonsi/si_gfx_cs.c
+@@ -463,7 +463,7 @@ void si_begin_new_gfx_cs(struct si_context *ctx, bool first_cs)
+    bool has_clear_state = ctx->screen->info.has_clear_state;
+    if (has_clear_state) {
+       ctx->framebuffer.dirty_cbufs =
+-            BITFIELD_MASK(ctx->framebuffer.state.nr_cbufs);
++            BITFIELD_MASK(ctx->framebuffer.state.nr_cbufs) & 0xff;
+       /* CLEAR_STATE disables the zbuffer, so only enable it if it's bound. */
+       ctx->framebuffer.dirty_zsbuf = ctx->framebuffer.state.zsbuf.texture != NULL;
+    } else {
+diff --git a/src/gallium/drivers/radeonsi/si_sdma_copy_image.c b/src/gallium/drivers/radeonsi/si_sdma_copy_image.c
+index f44ee38b4e69193d9f0841f93b14c58703a48d55..b30993ccd197fc61ca8c592b8c071b900f92f48c 100644
+--- a/src/gallium/drivers/radeonsi/si_sdma_copy_image.c
++++ b/src/gallium/drivers/radeonsi/si_sdma_copy_image.c
+@@ -210,7 +210,6 @@ bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, str
+          .surf = &ssrc->surface,
+          .va = src_address,
+          .format = ssrc->buffer.b.b.format,
+-         .bpp = bpp,
+          .offset =
+             {
+                .x = 0,
+@@ -226,7 +225,6 @@ bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, str
+          .surf = &sdst->surface,
+          .va = dst_address,
+          .format = sdst->buffer.b.b.format,
+-         .bpp = bpp,
+          .offset =
+             {
+                .x = 0,
 diff --git a/src/gallium/drivers/radeonsi/si_state_draw.cpp b/src/gallium/drivers/radeonsi/si_state_draw.cpp
-index 9410e84b56e..449eaa2c531 100644
+index 9410e84b56e7a0401320c90e10c8a358d0afb015..2f80182b92f44f9c320b5aff4c143c567efdda98 100644
 --- a/src/gallium/drivers/radeonsi/si_state_draw.cpp
 +++ b/src/gallium/drivers/radeonsi/si_state_draw.cpp
-@@ -844,7 +844,8 @@ static unsigned si_get_init_multi_vgt_param(struct si_screen *sscreen, union si_
+@@ -606,25 +606,31 @@ static bool si_update_shaders(struct si_context *sctx)
+ ALWAYS_INLINE
+ static unsigned si_conv_pipe_prim(unsigned mode)
+ {
+-   static const unsigned prim_conv[] = {
+-      [MESA_PRIM_POINTS] = V_008958_DI_PT_POINTLIST,
+-      [MESA_PRIM_LINES] = V_008958_DI_PT_LINELIST,
+-      [MESA_PRIM_LINE_LOOP] = V_008958_DI_PT_LINELOOP,
+-      [MESA_PRIM_LINE_STRIP] = V_008958_DI_PT_LINESTRIP,
+-      [MESA_PRIM_TRIANGLES] = V_008958_DI_PT_TRILIST,
+-      [MESA_PRIM_TRIANGLE_STRIP] = V_008958_DI_PT_TRISTRIP,
+-      [MESA_PRIM_TRIANGLE_FAN] = V_008958_DI_PT_TRIFAN,
+-      [MESA_PRIM_QUADS] = V_008958_DI_PT_QUADLIST,
+-      [MESA_PRIM_QUAD_STRIP] = V_008958_DI_PT_QUADSTRIP,
+-      [MESA_PRIM_POLYGON] = V_008958_DI_PT_POLYGON,
+-      [MESA_PRIM_LINES_ADJACENCY] = V_008958_DI_PT_LINELIST_ADJ,
+-      [MESA_PRIM_LINE_STRIP_ADJACENCY] = V_008958_DI_PT_LINESTRIP_ADJ,
+-      [MESA_PRIM_TRIANGLES_ADJACENCY] = V_008958_DI_PT_TRILIST_ADJ,
+-      [MESA_PRIM_TRIANGLE_STRIP_ADJACENCY] = V_008958_DI_PT_TRISTRIP_ADJ,
+-      [MESA_PRIM_PATCHES] = V_008958_DI_PT_PATCH,
+-      [SI_PRIM_RECTANGLE_LIST] = V_008958_DI_PT_RECTLIST};
+-   assert(mode < ARRAY_SIZE(prim_conv));
+-   return prim_conv[mode];
++   struct prim_table {
++      unsigned v[SI_PRIM_RECTANGLE_LIST + 1];
++   };
++   static constexpr prim_table prim_conv = []() {
++      prim_table t = {};
++      t.v[MESA_PRIM_POINTS] = V_008958_DI_PT_POINTLIST;
++      t.v[MESA_PRIM_LINES] = V_008958_DI_PT_LINELIST;
++      t.v[MESA_PRIM_LINE_LOOP] = V_008958_DI_PT_LINELOOP;
++      t.v[MESA_PRIM_LINE_STRIP] = V_008958_DI_PT_LINESTRIP;
++      t.v[MESA_PRIM_TRIANGLES] = V_008958_DI_PT_TRILIST;
++      t.v[MESA_PRIM_TRIANGLE_STRIP] = V_008958_DI_PT_TRISTRIP;
++      t.v[MESA_PRIM_TRIANGLE_FAN] = V_008958_DI_PT_TRIFAN;
++      t.v[MESA_PRIM_QUADS] = V_008958_DI_PT_QUADLIST;
++      t.v[MESA_PRIM_QUAD_STRIP] = V_008958_DI_PT_QUADSTRIP;
++      t.v[MESA_PRIM_POLYGON] = V_008958_DI_PT_POLYGON;
++      t.v[MESA_PRIM_LINES_ADJACENCY] = V_008958_DI_PT_LINELIST_ADJ;
++      t.v[MESA_PRIM_LINE_STRIP_ADJACENCY] = V_008958_DI_PT_LINESTRIP_ADJ;
++      t.v[MESA_PRIM_TRIANGLES_ADJACENCY] = V_008958_DI_PT_TRILIST_ADJ;
++      t.v[MESA_PRIM_TRIANGLE_STRIP_ADJACENCY] = V_008958_DI_PT_TRISTRIP_ADJ;
++      t.v[MESA_PRIM_PATCHES] = V_008958_DI_PT_PATCH;
++      t.v[SI_PRIM_RECTANGLE_LIST] = V_008958_DI_PT_RECTLIST;
++      return t;
++   }();
++   assert(mode < ARRAY_SIZE(prim_conv.v));
++   return prim_conv.v[mode];
+ }
+
+ template<amd_gfx_level GFX_VERSION>
+@@ -844,7 +850,8 @@ static unsigned si_get_init_multi_vgt_param(struct si_screen *sscreen, union si_
        /* Hawaii hangs if instancing is enabled and WD_SWITCH_ON_EOP is 0.
         * We don't know that for indirect drawing, so treat it as
         * always problematic. */
@@ -266,18 +892,18 @@ index 9410e84b56e..449eaa2c531 100644
 +      if ((sscreen->info.family == CHIP_HAWAII || sscreen->info.family == CHIP_GLADIUS) &&
 +          key->u.uses_instancing)
           wd_switch_on_eop = true;
- 
+
        /* Performance recommendation for 4 SE Gfx7-8 parts if
-@@ -871,7 +872,7 @@ static unsigned si_get_init_multi_vgt_param(struct si_screen *sscreen, union si_
- 
+@@ -871,7 +878,7 @@ static unsigned si_get_init_multi_vgt_param(struct si_screen *sscreen, union si_
+
        /* Required by Hawaii and, for some special cases, by GFX8. */
        if (ia_switch_on_eoi &&
 -          (sscreen->info.family == CHIP_HAWAII ||
 +          (sscreen->info.family == CHIP_HAWAII || sscreen->info.family == CHIP_GLADIUS ||
             (sscreen->info.gfx_level == GFX8 && (key->u.uses_gs || max_primgroup_in_wave != 2))))
           partial_vs_wave = true;
- 
-@@ -1025,7 +1026,8 @@ static unsigned si_get_ia_multi_vgt_param(struct si_context *sctx,
+
+@@ -1025,7 +1032,8 @@ static unsigned si_get_ia_multi_vgt_param(struct si_context *sctx,
         * only applies it to Hawaii. Do what Vulkan does.
         */
        if (GFX_VERSION == GFX7 &&
@@ -287,7 +913,7 @@ index 9410e84b56e..449eaa2c531 100644
            num_instanced_prims_less_than<IS_DRAW_VERTEX_STATE>(indirect, prim, min_vertex_count,
                                                                instance_count, 2, sctx->patch_vertices)) {
           /* The cache flushes should have been emitted already. */
-@@ -1222,6 +1224,10 @@ static void si_emit_ia_multi_vgt_param(struct si_context *sctx,
+@@ -1222,6 +1230,10 @@ static void si_emit_ia_multi_vgt_param(struct si_context *sctx,
                                       AC_TRACKED_IA_MULTI_VGT_PARAM_UCONFIG,
                                       4, ia_multi_vgt_param);
     } else if (GFX_VERSION >= GFX7) {
@@ -298,8 +924,8 @@ index 9410e84b56e..449eaa2c531 100644
        radeon_opt_set_context_reg_idx(R_028AA8_IA_MULTI_VGT_PARAM,
                                       AC_TRACKED_IA_MULTI_VGT_PARAM, 1, ia_multi_vgt_param);
     } else {
-@@ -2578,7 +2584,7 @@ static void si_draw(struct pipe_context *ctx,
- 
+@@ -2578,7 +2590,7 @@ static void si_draw(struct pipe_context *ctx,
+
     /* Workaround for a VGT hang when streamout is enabled.
      * It must be done after drawing. */
 -   if (((GFX_VERSION == GFX7 && sctx->family == CHIP_HAWAII) ||
@@ -308,7 +934,7 @@ index 9410e84b56e..449eaa2c531 100644
         si_get_streamout_enable_state(sctx)) {
        radeon_begin(&sctx->gfx_cs);
 diff --git a/src/gallium/winsys/radeon/drm/radeon_drm_winsys.c b/src/gallium/winsys/radeon/drm/radeon_drm_winsys.c
-index e748eab22f9..eee56c677a4 100644
+index e748eab22f90ac47cecc827455578d725a7e6f09..a69ad8b2d303e740ebb8230d65f42d3246cc4161 100644
 --- a/src/gallium/winsys/radeon/drm/radeon_drm_winsys.c
 +++ b/src/gallium/winsys/radeon/drm/radeon_drm_winsys.c
 @@ -329,6 +329,8 @@ static bool do_winsys_init(struct radeon_drm_winsys *ws)
@@ -341,6 +967,15 @@ index e748eab22f9..eee56c677a4 100644
           ws->info.max_se = 4;
           break;
        }
+@@ -648,7 +654,7 @@ static bool do_winsys_init(struct radeon_drm_winsys *ws)
+
+    for (unsigned se = 0; se < ws->info.max_se; se++) {
+       for (unsigned sa = 0; sa < ws->info.max_sa_per_se; sa++)
+-         ws->info.cu_mask[se][sa] = BITFIELD_MASK(ws->info.max_good_cu_per_sa);
++         ws->info.cu_mask[se][sa] = BITFIELD_MASK(ws->info.max_good_cu_per_sa) & 0xffff;
+    }
+
+    /* The maximum number of scratch waves. The number is only a function of the number of CUs.
 @@ -669,6 +675,8 @@ static bool do_winsys_init(struct radeon_drm_winsys *ws)
     case CHIP_VERDE:
     case CHIP_HAINAN:
@@ -351,7 +986,7 @@ index e748eab22f9..eee56c677a4 100644
        ws->info.l2_cache_size = ws->info.num_tcc_blocks * 128 * 1024;
        break;
 diff --git a/src/gallium/winsys/radeon/drm/radeon_surface.c b/src/gallium/winsys/radeon/drm/radeon_surface.c
-index 50742f6f22a..cf2512510c9 100644
+index 50742f6f22a4e3f51fe3bd9c7a9187b43016d5b0..cf2512510c9a4207a7de10fb8bf2854e90da9119 100644
 --- a/src/gallium/winsys/radeon/drm/radeon_surface.c
 +++ b/src/gallium/winsys/radeon/drm/radeon_surface.c
 @@ -77,6 +77,8 @@ enum radeon_family {
@@ -363,3 +998,168 @@ index 50742f6f22a..cf2512510c9 100644
      CHIP_KAVERI,
      CHIP_KABINI,
      CHIP_HAWAII,
+diff --git a/src/mesa/main/extensions.c b/src/mesa/main/extensions.c
+index ad9617d83789d7636c04cfab2d2d676c9d92f954..c0b856990de81539fcb757f11042845b77987784 100644
+--- a/src/mesa/main/extensions.c
++++ b/src/mesa/main/extensions.c
+@@ -163,6 +163,7 @@ _mesa_one_time_init_extension_overrides(const char *override)
+ {
+    char *env;
+    char *ext;
++   char *saveptr = NULL;
+    size_t offset;
+    unsigned unknown_ext = 0;
+
+@@ -179,7 +180,8 @@ _mesa_one_time_init_extension_overrides(const char *override)
+    if (env == NULL)
+       return;
+
+-   for (ext = strtok(env, " "); ext != NULL; ext = strtok(NULL, " ")) {
++   for (ext = strtok_r(env, " ", &saveptr); ext != NULL;
++        ext = strtok_r(NULL, " ", &saveptr)) {
+       int enable;
+       int i;
+       bool recognized;
+diff --git a/src/mesa/program/prog_print.c b/src/mesa/program/prog_print.c
+index ca2508b6dc0a3dbf086701b8ac59bb0c9a855250..cad334a1f658ac43a4f45198351b0c10bb77c80a 100644
+--- a/src/mesa/program/prog_print.c
++++ b/src/mesa/program/prog_print.c
+@@ -370,38 +370,38 @@ reg_string(gl_register_file f, GLint index, gl_prog_print_mode mode,
+
+    switch (mode) {
+    case PROG_PRINT_DEBUG:
+-      sprintf(str, "%s[%s%d]",
++      snprintf(str, sizeof(str), "%s[%s%d]",
+               _mesa_register_file_name(f), addr, index);
+       break;
+
+    case PROG_PRINT_ARB:
+       switch (f) {
+       case PROGRAM_INPUT:
+-         sprintf(str, "%s", arb_input_attrib_string(index, prog->info.stage));
++         snprintf(str, sizeof(str), "%s", arb_input_attrib_string(index, prog->info.stage));
+          break;
+       case PROGRAM_OUTPUT:
+-         sprintf(str, "%s", arb_output_attrib_string(index, prog->info.stage));
++         snprintf(str, sizeof(str), "%s", arb_output_attrib_string(index, prog->info.stage));
+          break;
+       case PROGRAM_TEMPORARY:
+-         sprintf(str, "temp%d", index);
++         snprintf(str, sizeof(str), "temp%d", index);
+          break;
+       case PROGRAM_CONSTANT: /* extension */
+-         sprintf(str, "constant[%s%d]", addr, index);
++         snprintf(str, sizeof(str), "constant[%s%d]", addr, index);
+          break;
+       case PROGRAM_UNIFORM: /* extension */
+-         sprintf(str, "uniform[%s%d]", addr, index);
++         snprintf(str, sizeof(str), "uniform[%s%d]", addr, index);
+          break;
+       case PROGRAM_STATE_VAR:
+          {
+             struct gl_program_parameter *param
+                = prog->Parameters->Parameters + index;
+             char *state = _mesa_program_state_string(param->StateIndexes);
+-            sprintf(str, "%s", state);
++            snprintf(str, sizeof(str), "%s", state);
+             free(state);
+          }
+          break;
+       case PROGRAM_ADDRESS:
+-         sprintf(str, "A%d", index);
++         snprintf(str, sizeof(str), "A%d", index);
+          break;
+       default:
+          _mesa_problem(NULL, "bad file in reg_string()");
+diff --git a/src/mesa/program/prog_statevars.c b/src/mesa/program/prog_statevars.c
+index 3a3c83ddcb9232c668ec88c12860972abfe85497..d76c383cb7d3e6545ec19820d5a3ace6eaa75fde 100644
+--- a/src/mesa/program/prog_statevars.c
++++ b/src/mesa/program/prog_statevars.c
+@@ -1226,7 +1226,7 @@ static void
+ append_index(char *dst, GLint index, bool structure)
+ {
+    char s[20];
+-   sprintf(s, "[%d]%s", index, structure ? "." : "");
++   snprintf(s, sizeof(s), "[%d]%s", index, structure ? "." : "");
+    append(dst, s);
+ }
+
+@@ -1309,9 +1309,9 @@ _mesa_program_state_string(const gl_state_index16 state[STATE_LENGTH])
+               mat <= STATE_PROGRAM_MATRIX_INVTRANS))
+             append_index(str, index, true);
+          if (firstRow == lastRow)
+-            sprintf(tmp, "row[%d]", firstRow);
++            snprintf(tmp, sizeof(tmp), "row[%d]", firstRow);
+          else
+-            sprintf(tmp, "row[%d..%d]", firstRow, lastRow);
++            snprintf(tmp, sizeof(tmp), "row[%d..%d]", firstRow, lastRow);
+          append(str, tmp);
+       }
+       break;
+@@ -1326,7 +1326,7 @@ _mesa_program_state_string(const gl_state_index16 state[STATE_LENGTH])
+    case STATE_LIGHTPROD_ARRAY_TWOSIDE:
+    case STATE_LIGHT_POSITION_ARRAY:
+    case STATE_LIGHT_POSITION_NORMALIZED_ARRAY:
+-      sprintf(tmp, "[%d..%d]", state[1], state[1] + state[2] - 1);
++      snprintf(tmp, sizeof(tmp), "[%d..%d]", state[1], state[1] + state[2] - 1);
+       append(str, tmp);
+       break;
+    case STATE_MATERIAL:
+diff --git a/src/mesa/state_tracker/st_atom_framebuffer.c b/src/mesa/state_tracker/st_atom_framebuffer.c
+index 08ed3d2b454f028deac4535a93e20892f2a2cf9a..649b29cbf48dd8df9f65f20123588cf1d7322479 100644
+--- a/src/mesa/state_tracker/st_atom_framebuffer.c
++++ b/src/mesa/state_tracker/st_atom_framebuffer.c
+@@ -200,7 +200,7 @@ st_update_framebuffer_state( struct st_context *st )
+       memset(&framebuffer.zsbuf, 0, sizeof(framebuffer.zsbuf));
+    }
+
+-   framebuffer.viewmask = BITFIELD_MASK(num_multiview_layer);
++   framebuffer.viewmask = BITFIELD_MASK(num_multiview_layer) & 0xff;
+
+ #ifndef NDEBUG
+    /* Make sure the resource binding flags were set properly */
+diff --git a/src/util/mesa_cache_db.c b/src/util/mesa_cache_db.c
+index fd06ccb158a9c3b7cc593da58a37f79fb2d584b8..6f23bb05ace31a213c3f59c707f1ca8c56f8c47b 100644
+--- a/src/util/mesa_cache_db.c
++++ b/src/util/mesa_cache_db.c
+@@ -219,7 +219,7 @@ mesa_db_write_header(struct mesa_cache_db_file *db_file,
+
+    rewind(db_file->file);
+
+-   sprintf(header.magic, "MESA_DB");
++   snprintf(header.magic, sizeof(header.magic), "MESA_DB");
+    header.version = MESA_CACHE_DB_VERSION;
+    header.uuid = uuid;
+
+diff --git a/src/vulkan/runtime/rmv/vk_rmv_exporter.c b/src/vulkan/runtime/rmv/vk_rmv_exporter.c
+index 32bca4a66970e9b29d60b64fc01d3446aaab7ba5..516abc60090f547c719a93e3e4c67d26526571eb 100644
+--- a/src/vulkan/runtime/rmv/vk_rmv_exporter.c
++++ b/src/vulkan/runtime/rmv/vk_rmv_exporter.c
+@@ -679,13 +679,14 @@ rmt_fill_chunk_system_info(struct rmt_file_chunk_system_info *chunk)
+
+    while (fgets(line, sizeof(line), f)) {
+       char *str;
++      char *saveptr;
+
+       /* Parse vendor name. */
+       str = strstr(line, "vendor_id");
+       if (str) {
+          char *ptr = (char *)chunk->vendor_id;
+-         char *v = strtok(str, ":");
+-         v = strtok(NULL, ":");
++         char *v = strtok_r(str, ":", &saveptr);
++         v = strtok_r(NULL, ":", &saveptr);
+          strncpy(ptr, v + 1, sizeof(chunk->vendor_id) - 1);
+          ptr[sizeof(chunk->vendor_id) - 1] = '\0';
+       }
+@@ -694,8 +695,8 @@ rmt_fill_chunk_system_info(struct rmt_file_chunk_system_info *chunk)
+       str = strstr(line, "model name");
+       if (str) {
+          char *ptr = (char *)chunk->processor_brand;
+-         char *v = strtok(str, ":");
+-         v = strtok(NULL, ":");
++         char *v = strtok_r(str, ":", &saveptr);
++         v = strtok_r(NULL, ":", &saveptr);
+          strncpy(ptr, v + 1, sizeof(chunk->processor_brand) - 1);
+          ptr[sizeof(chunk->processor_brand) - 1] = '\0';
+       }

@@ -10,6 +10,18 @@ PRODUCT_NAME := ps4_android
 PRODUCT_DEVICE := ps4
 PRODUCT_BRAND := Android
 PRODUCT_MODEL := PS4 Android Platform
+PRODUCT_SHIPPING_API_LEVEL := 37
+DEVICE_MANIFEST_FILE += device/sony/ps4/manifest.xml
+
+# Vendor and ODM share system.img. Include their policy in the image file
+# list and supply the framework services required by frozen VINTF matrices.
+PRODUCT_PACKAGES += \
+    vendor_compatibility_matrix.xml \
+    selinux_policy_nonsystem \
+    selinux_policy_vendor \
+    selinux_policy_odm \
+    hwservicemanager \
+    android.hidl.allocator@1.0-service
 
 PRODUCT_PACKAGES += \
     android.hardware.graphics.composer3-service.ps4 \

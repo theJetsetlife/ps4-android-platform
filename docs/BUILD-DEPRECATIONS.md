@@ -1,5 +1,67 @@
 # Compiler diagnostics: PS4 product builds
 
+## Product10 warning checks, December 17
+
+The live prerequisite and Mesa stages succeeded. All five new libraries
+passed Android's ELF checks. No compiler warning in either stage names
+Mesa, minigbm or the PS4 source. Meson reported that it cannot execute
+its TLS dialect probe while cross-compiling and used the compiler default.
+Three upstream deprecation diagnostics came from sysprop and IGpuService.
+Changing the latter's parcel wire format requires compatibility testing.
+
+### Isolated Java and DEX checks
+
+The [Java patches](../patches/android17/README.md#api-37-compiler-and-java-annotations)
+address the following previous diagnostics. Replaying the applicable
+javac commands with the extra classpath entries removed 173 missing enum
+warnings. The JAR entries matched by content for the two Cronet modules
+(73 and 81 classes), WifiDialog (7), AdServices (36) and NetworkStack
+(289). Jar Jar produced exactly two NetworkStack annotation classes.
+The Java 21 processor test used a constructor, a field, a method with a
+pattern switch, and an ignored implicit member. The classes and generated
+`.uau` index matched. A deliberately wrong signature still failed.
+These tests do not establish platform-wide integration.
+
+The pinned cp2a D8/R8 9.2.12-dev produced 217 API 37 warnings in the
+previous combined log. The same issue reproduced with a single class
+with and without `--android-platform-build`. The cp2a wrappers compiled
+against Android 17 QPR2's 9.5.11-dev. With the new compiler, Conscrypt,
+WebApp stubs and EyeDropper each emitted readable DEX with unchanged class
+lists (76, 4 and 4,572 classes) and no API warning. EyeDropper still
+reports ListenableFuture in the input and Guava library. No diagnostics
+were filtered. EyeDropper DEX size changed by eight bytes. Equal class
+lists cannot establish behavioral equivalence.
+
+### Prior product9 log
+
+The previous combined product9 log contained 10,944 case-insensitive
+`warning:` lines, 9,177 distinct after stripping ANSI escapes and
+surrounding whitespace. This includes restarted actions. Of those lines
+4,855 were located under frameworks/base and 2,512 under packages/apps.
+Do not apply those counts to a fresh build. Preserve diagnostics in
+generated AIDL and proto files and fix their source definitions or
+generators when appropriate.
+The narrower `warning:` count omits 1,990 R8 `Warning in` entries and
+resource `warn:` messages. Counting all three formats and Kotlin `w:`
+yielded 13,426 messages. Duplicate R8 types were concentrated in
+ExtServices-sminus and Photopicker. Preserve these separately when
+comparing compiler revisions.
+
+The [current overlays](../hardware/ps4/graphics/mesa/patches/README.md)
+reproduce all changed files on the pinned projects. Replaying the saved
+commands in scratch produced zero warnings for 34 Mesa objects (26 source
+files), 15 selected minigbm C++ objects and three libui Gralloc4 variants.
+The isolated UID now uses a single `AServiceManager_checkService` lookup.
+Regular callers still wait for service registration. This requires
+runtime timing tests. Gralloc0 also passed the vendor syntax check.
+
+The old HIDL allocator is outside this product's AIDL allocator path.
+A broader syntax check found another signed comparison there. The
+[standalone fix](../patches/android17/minigbm-hidl-allocator-indices.patch)
+uses size_t in both the allocation and rollback loops and passed the
+same check. It is not part of the active build. Keep it separate until
+that allocator is selected or the next overlay refresh is scheduled.
+
 ## Product8 interrupt and product9 continuation
 
 Product8 passed the integrated Mesa stage. The user requested an interrupt

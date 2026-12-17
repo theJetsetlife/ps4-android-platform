@@ -7,6 +7,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -17,6 +20,47 @@ MESA = (
     "hw/vulkan.radeon.so", "libgallium_dri.so", "egl/libEGL_mesa.so",
     "egl/libGLESv1_CM_mesa.so", "egl/libGLESv2_mesa.so",
 )
+# Vendor code mapped into coredomain processes must carry same_process_hal_file,
+# and the two vendor HAL services need their domain entry labels. Checked in the
+# packed system.img, where init and the kernel read them.
+SAME_PROCESS_HAL = (
+    *(f"vendor/lib64/{path}" for path in MESA),
+    "vendor/lib64/hw/mapper.minigbm.so", "vendor/lib64/libdrm.so",
+    "vendor/lib64/libdrm_amdgpu.so", "vendor/lib64/libui.so",
+    "vendor/lib64/libminigbm_gralloc.so", "vendor/lib64/libminigbm_gralloc4_utils.so",
+    "vendor/lib64/libaconfig_storage_read_api_cc.so",
+    *(f"vendor/lib64/android.hardware.graphics.allocator@{major}.0.so" for major in (2, 3, 4)),
+)
+SELINUX_LABELS = {
+    **{path: "u:object_r:same_process_hal_file:s0" for path in SAME_PROCESS_HAL},
+    "vendor/bin/hw/android.hardware.graphics.allocator-service.minigbm":
+        "u:object_r:hal_graphics_allocator_default_exec:s0",
+    "vendor/bin/hw/android.hardware.graphics.composer3-service.ps4":
+        "u:object_r:ps4_composer_exec:s0",
+    "system_ext/bin/hwservicemanager": "u:object_r:hwservicemanager_exec:s0",
+    "system_ext/bin/hw/android.hidl.allocator@1.0-service":
+        "u:object_r:hal_allocator_default_exec:s0",
+}
+# Android 17 init (property_service.cpp) loads these after /system/build.prop,
+# and a later ro.* assignment overrides an earlier one. Paths follow this
+# product's nesting below /system: /vendor, /product and /system_ext are links
+# into /system, /odm, /vendor_dlkm and /odm_dlkm into /vendor.
+LATER_PROPERTY_FILES = (
+    "system_ext/etc/build.prop", "system_ext/default.prop", "system_ext/build.prop",
+    "system_dlkm/etc/build.prop", "vendor/default.prop", "vendor/build.prop",
+    "vendor/vendor_dlkm/etc/build.prop", "vendor/odm_dlkm/etc/build.prop",
+    "vendor/odm/etc/build.prop", "vendor/odm/default.prop", "vendor/odm/build.prop",
+    "product/etc/build.prop", "product/default.prop", "product/build.prop",
+)
+VENDOR_PROPERTY_FILES = LATER_PROPERTY_FILES[LATER_PROPERTY_FILES.index("vendor/build.prop") + 1:]
+
+EROFS_SUPER_OFFSET = 1024
+EROFS_MAGIC = 0xE0F5E1E2
+# EROFS_ALL_FEATURE_INCOMPAT in Android 17's external/erofs-utils. Newer layouts
+# (48-bit, metabox) move inodes and xattrs, so reject anything else.
+EROFS_KNOWN_INCOMPAT = 0x7F
+EROFS_XATTR_INDEX_SECURITY = 6
+EROFS_LONG_PREFIX = 0x80
 
 
 def check_digest(path, expected):
@@ -109,21 +153,55 @@ def verify_vulkan_flags(out, cache):
     print("Vulkan loader presentation flags match cp2a in the system cache")
 
 
+# init's LoadProperties ends lines only at '\n' and trims C-locale isspace().
+C_SPACE = " \t\n\v\f\r"
+
+
+def property_values(text, key):
+    values = []
+    for line in text.split("\n"):
+        lhs, sep, rhs = line.partition("=")
+        if sep and lhs.strip(C_SPACE) == key:
+            values.append(rhs.strip(C_SPACE))
+    return values
+
+
 def verify_properties(path, expected):
-    assignments = [line.partition("=") for line in path.read_text().splitlines()]
+    # Decode without universal newlines so '\r' stays inside a line, as in init.
+    text = path.read_bytes().decode()
     for key, value in expected.items():
-        matches = [rhs.strip() for lhs, sep, rhs in assignments if sep and lhs.strip() == key]
+        matches = property_values(text, key)
         if matches != [value]:
             raise ValueError(f"Unexpected {key} in {path}: {matches}")
 
 
-def verify_driver_properties(path):
-    # Android constructs the vendor driver filenames from these properties.
-    verify_properties(path, {"ro.hardware.vulkan": "radeon", "ro.hardware.egl": "mesa"})
+def verify_no_overrides(files, expected):
+    """Require later-loaded property files to leave the expected values in force.
+
+    files maps a name to the file's text, or None when the file is absent."""
+    for name, text in files.items():
+        if text is None:
+            continue
+        # init follows import lines into files this check does not read.
+        if any(line.split()[:1] == ["import"] for line in text.splitlines()):
+            raise ValueError(f"Unexpected import in {name}")
+        for key, value in expected.items():
+            values = property_values(text, key)
+            if any(other != value for other in values):
+                raise ValueError(f"{name} overrides {key}={value} with {values}")
 
 
-def verify_system_properties(path, security_patch):
-    verify_properties(path, {
+# Check the shipping API separately from the platform SDK in system/build.prop.
+VENDOR_PROPERTIES = {
+    "ro.product.first_api_level": "37",
+    "ro.board.api_level": "202604",
+    "ro.hardware.vulkan": "radeon",
+    "ro.hardware.egl": "mesa",
+}
+
+
+def system_properties(security_patch):
+    return {
         "ro.product.system.name": "ps4_android",
         "ro.product.system.device": "ps4",
         "ro.system.product.cpu.abilist": "x86_64",
@@ -132,7 +210,147 @@ def verify_system_properties(path, security_patch):
         "ro.build.version.security_patch": security_patch,
         "ro.build.type": "eng",
         "ro.adb.secure": "1",
-    })
+    }
+
+
+def verify_vendor_properties(path):
+    verify_properties(path, VENDOR_PROPERTIES)
+
+
+def verify_system_properties(path, security_patch):
+    verify_properties(path, system_properties(security_patch))
+
+
+def erofs_lookup(image, path):
+    """Return dump.erofs inode facts for path, or None when it is cleanly absent."""
+    result = subprocess.run(["dump.erofs", f"--path={path}", image], capture_output=True,
+                            text=True, env={**os.environ, "LC_ALL": "C"}, check=True)
+    errors = [line for line in result.stderr.splitlines() if line.strip()]
+    if not result.stdout.strip():
+        # dump.erofs exits 0 for a missing path. Only accept its plain lookup
+        # miss, and only below a real directory: a non-directory or symlink
+        # component is parsed as a directory block, which usually prints other
+        # errors but depends on the bytes it holds.
+        if errors == [f"<E> erofs: read inode failed @ {path}"]:
+            parent = path.rstrip("/").rpartition("/")[0] or "/"
+            facts = erofs_lookup(image, parent) if parent != path else None
+            if facts is None:
+                return None
+            if facts["type"] != "directory":
+                raise ValueError(f"Cannot resolve {path} in {image}: {parent} is a {facts['type']}")
+            return None
+        raise ValueError(f"Cannot resolve {path} in {image}: {errors}")
+    if errors:
+        raise ValueError(f"dump.erofs reported errors for {path}: {errors}")
+    fields = {}
+    for pattern, key in ((r"^Size: (\d+)\s+On-disk size: \d+\s+(\S.*)$", "size"),
+                         (r"^NID: (\d+)\s", "nid"),
+                         (r"\sXattr size: (\d+)$", "xattr_size")):
+        match = re.search(pattern, result.stdout, re.MULTILINE)
+        if not match:
+            raise ValueError(f"Unexpected dump.erofs output for {path}")
+        fields[key] = int(match.group(1))
+        if key == "size":
+            fields["type"] = match.group(2)
+    return fields
+
+
+def erofs_xattrs(stream, nid):
+    """Decode one inode's xattrs from an Android 17 EROFS image.
+
+    Returns (i_mode, i_size, ibody size, {(name index, name): value})."""
+    def read(offset, size):
+        stream.seek(offset)
+        data = stream.read(size)
+        if len(data) != size:
+            raise ValueError("Truncated EROFS image")
+        return data
+
+    sb = read(EROFS_SUPER_OFFSET, 128)
+    magic, = struct.unpack_from("<I", sb, 0)
+    blkszbits = sb[12]
+    meta_blkaddr, xattr_blkaddr = struct.unpack_from("<II", sb, 40)
+    incompat, = struct.unpack_from("<I", sb, 80)
+    if magic != EROFS_MAGIC or not 9 <= blkszbits <= 16:
+        raise ValueError("Not an EROFS image")
+    if incompat & ~EROFS_KNOWN_INCOMPAT:
+        raise ValueError(f"Unsupported EROFS incompatible features {incompat:#x}")
+
+    base = (meta_blkaddr << blkszbits) + (nid << 5)
+    i_format, icount, i_mode = struct.unpack("<HHH", read(base, 6))
+    if i_format & 1:
+        size, = struct.unpack("<Q", read(base + 8, 8))
+        position = base + 64
+    else:
+        size, = struct.unpack("<I", read(base + 8, 4))
+        position = base + 32
+    if not icount:
+        return i_mode, size, 0, {}
+    ibody = 12 + (icount - 1) * 4
+    end = position + ibody
+
+    xattrs = {}
+
+    def entry(offset, limit):
+        name_len, index, value_size = struct.unpack("<BBH", read(offset, 4))
+        length = 4 + name_len + value_size
+        if offset + length > limit:
+            raise ValueError("Malformed EROFS xattr entry")
+        if index & EROFS_LONG_PREFIX:
+            raise ValueError("Unsupported EROFS long xattr name prefix")
+        body = read(offset + 4, name_len + value_size)
+        key = (index, body[:name_len])
+        if key in xattrs:
+            raise ValueError(f"Duplicate EROFS xattr {key}")
+        xattrs[key] = body[name_len:]
+        return offset + (length + 3) // 4 * 4
+
+    shared_count = read(position + 4, 1)[0]
+    if 12 + shared_count * 4 > ibody:
+        raise ValueError("Malformed EROFS xattr header")
+    shared = struct.unpack(f"<{shared_count}I", read(position + 12, shared_count * 4))
+    for xattr_id in shared:
+        start = (xattr_blkaddr << blkszbits) + xattr_id * 4
+        entry(start, start + 4 + 255 + 65535)
+    offset = position + 12 + shared_count * 4
+    while offset < end:
+        offset = entry(offset, end)
+    return i_mode, size, ibody, xattrs
+
+
+def selinux_label(image, path):
+    """Return the packed security.selinux label of a regular file in system.img."""
+    facts = erofs_lookup(image, path)
+    if facts is None:
+        raise ValueError(f"Missing {path} in {image}")
+    with open(image, "rb") as stream:
+        mode, size, ibody, xattrs = erofs_xattrs(stream, facts["nid"])
+    # Cross-check the decoder against erofs-utils' own view of the inode.
+    if (size, ibody) != (facts["size"], facts["xattr_size"]):
+        raise ValueError(f"EROFS inode decode disagrees with dump.erofs for {path}")
+    if not stat.S_ISREG(mode) or facts["type"] != "regular file":
+        raise ValueError(f"Expected a regular file at {path}")
+    value = xattrs.get((EROFS_XATTR_INDEX_SECURITY, b"selinux"))
+    if value is None:
+        raise ValueError(f"No SELinux label on {path} in {image}")
+    return value.rstrip(b"\0").decode("ascii")
+
+
+def verify_selinux_labels(image):
+    for relative, expected in SELINUX_LABELS.items():
+        label = selinux_label(image, f"/system/{relative}")
+        if label != expected:
+            raise ValueError(f"/system/{relative} is labeled {label}, expected {expected}")
+        print(f"system.img labels /system/{relative} {label}")
+
+
+def packed_text(image, path):
+    facts = erofs_lookup(image, path)
+    if facts is None:
+        return None
+    if facts["type"] != "regular file":
+        raise ValueError(f"Expected a regular file at {path} in {image}")
+    return subprocess.check_output(["dump.erofs", "--cat", f"--path={path}", image]).decode()
 
 
 def verify_system(out, product, security_patch):
@@ -140,9 +358,9 @@ def verify_system(out, product, security_patch):
     image = product / "system.img"
     subprocess.run(["fsck.erofs", image], check=True)
 
-    def compare(relative, source=None):
+    def compare(relative, source=None, *, allow_empty=False):
         installed = product / "system" / relative
-        if not installed.is_file() or not installed.stat().st_size:
+        if not installed.is_file() or (not allow_empty and not installed.stat().st_size):
             raise ValueError(f"Missing or empty {installed}")
         if source is not None:
             subprocess.run(["cmp", source, installed], check=True)
@@ -156,7 +374,17 @@ def verify_system(out, product, security_patch):
     compare("etc/aconfig_flags.pb")
     verify_vulkan_flags(out, product / "system/etc/aconfig_flags.pb")
     compare("vendor/build.prop")
-    verify_driver_properties(product / "system/vendor/build.prop")
+    verify_vendor_properties(product / "system/vendor/build.prop")
+    packed = {f"/system/{path}": packed_text(image, f"/system/{path}")
+              for path in LATER_PROPERTY_FILES}
+    verify_no_overrides(packed, system_properties(security_patch))
+    verify_no_overrides({name: packed[name] for name in packed
+                         if name.removeprefix("/system/") in VENDOR_PROPERTY_FILES},
+                        VENDOR_PROPERTIES)
+    print("Later partition properties keep the system and vendor values")
+    verify_selinux_labels(image)
+    # No ODM-specific labels yet. The generated file must still be packed.
+    compare("vendor/odm/etc/selinux/odm_file_contexts", allow_empty=True)
     for lock in ("17068098.sha256", "17068098-libraries.sha256"):
         for line in (RUBY / lock).read_text().splitlines():
             digest, path = line.split()
@@ -167,10 +395,18 @@ def verify_system(out, product, security_patch):
         compare(f"vendor/lib64/{path}", out / "ps4-mesa/prebuilts" / Path(path).name)
     for path in (
         "bin/init", "lib64/libvulkan.so", "vendor/lib64/hw/mapper.minigbm.so",
-        "vendor/lib64/libminigbm_gralloc.so", "vendor/lib64/libdrm.so",
+        "vendor/lib64/libminigbm_gralloc.so", "vendor/lib64/libminigbm_gralloc4_utils.so",
+        "vendor/lib64/libdrm.so",
         "vendor/lib64/libdrm_amdgpu.so",
         "vendor/bin/hw/android.hardware.graphics.composer3-service.ps4",
         "vendor/bin/hw/android.hardware.graphics.allocator-service.minigbm",
+        "vendor/etc/vintf/manifest.xml", "vendor/etc/vintf/compatibility_matrix.xml",
+        "vendor/etc/selinux/vendor_file_contexts", "vendor/etc/selinux/precompiled_sepolicy",
+        "vendor/etc/init/composer-service.rc", "vendor/etc/init/allocator.rc",
+        "system_ext/bin/hwservicemanager", "system_ext/etc/init/hwservicemanager.rc",
+        "system_ext/bin/hw/android.hidl.allocator@1.0-service",
+        "system_ext/etc/init/android.hidl.allocator@1.0-service.rc",
+        "system_ext/etc/vintf/manifest/android.hidl.allocator@1.0-service.xml",
         "vendor/etc/vintf/manifest/composer-service.xml",
         "vendor/etc/vintf/manifest/allocator.xml", "vendor/etc/vintf/manifest/mapper.minigbm.xml",
         "etc/permissions/vendor.google.libraries.desktop.serviceability.xml",
@@ -190,6 +426,8 @@ def main():
     product = out / "target/product/ps4"
     variables = json.loads((out / "soong/soong.ps4_android.variables").read_text())
     security_patch = date.fromisoformat(variables.get("Platform_security_patch", "")).isoformat()
+    provenance = RUBY.parents[3] / "hardware/ps4/graphics/mesa/provenance.py"
+    subprocess.run([sys.executable, "-B", provenance, "--verify", out / "ps4-mesa"], check=True)
     verify_boot(args.android_build_top.resolve(), out, product, args.kernel_sha256, security_patch)
     verify_system(out, product, security_patch)
     images = ("boot.img", "init_boot.img", "system.img")

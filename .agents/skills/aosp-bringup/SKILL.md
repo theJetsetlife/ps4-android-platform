@@ -9,7 +9,7 @@ Use this workflow for Android framework, HAL, graphics, kernel, security and dev
 
 ## 1. Orient to the project
 
-Check [the existing build job](../../../BUILDING.md#nvme-resume) before starting a module target. Confirm which filesystem backs the build process’s output directory.
+Check [the existing build job](../../../BUILDING.md#nvme-resume) before starting a module target. Confirm which filesystem backs the build process’s output directory. Run every `lunch` and `m` command with `OUT_DIR` set as in [the output mapping](../../../BUILDING.md#output-directory-for-every-build), and only after the NVMe job has ended and no build process runs. The checkout's default `out` links to legacy BOOT28 output. Never build there.
 
 - Confirm the device tree, product and Android version from `device/sony/ps4/AndroidProducts.mk`, `BoardConfig.mk` and `ps4_android.mk`.
 - Confirm the Soong module and its dependencies from the local `Android.bp` files. Inspect unfamiliar properties in the relevant `build/soong` source.
@@ -48,7 +48,7 @@ Run only after the specific runtime test is authorized. Physical deployment/test
 5. Add a device VINTF fragment declaring the exact AIDL HAL version and instance implemented by the service.
 6. Add a dedicated SELinux executable type, domain, HAL server/client attributes and service context. Label only files the service owns. Preserve Treble separation.
 7. Add the module to the product and verify dependency installation. Check the generated VINTF and service registration inputs.
-8. Run a targeted service module build, then `m vintf` and `m selinux_policy`. Resolve validation errors without suppressing policy or compatibility checks.
+8. Run a targeted service module build, then `m check-vintf-all` and `m selinux_policy`. `check-vintf-all` runs the manifest and compatibility-matrix checks from `build/make/core/Makefile`. `m vintf` only builds the `vintf` debug binary and validates nothing. Resolve validation errors without suppressing policy or compatibility checks.
 
 ## 5. Validate graphics in layers
 
@@ -73,7 +73,7 @@ QEMU is an optional secondary check. Physical boot/deployment requires separate 
 ## 7. Build and close the loop
 
 - Use `android info` and `android sdk list` to inspect the installed Android CLI and SDK. This project is Soong-based, so use `lunch ps4_android-cp2a-eng` and focused `m <module>` targets rather than inventing a Gradle build path.
-- Verify SELinux with `m selinux_policy` and VINTF with `m vintf` after changes that affect those systems.
+- Verify SELinux with `m selinux_policy` and VINTF with `m check-vintf-all` after changes that affect those systems. Building `vintf` validates nothing. Use the same explicit `OUT_DIR` for both.
 - Let Soong, Kbuild and Meson own their output directories. Never hand-edit generated files in `out/`.
 - Check exit status, module output, relevant logs and `git diff --check`. Record exact commands and whether the result was implemented, built, boot-tested, virtually validated, physically validated or measured.
 - Update `docs/ARCHITECTURE.md` when a source boundary, status or hardware assumption changes. Call out blockers and unresolved upstream/AOSP mismatches explicitly.

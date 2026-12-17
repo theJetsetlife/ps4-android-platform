@@ -6,16 +6,28 @@
 
 The overlay is based on source-level review of `blue0x1/PS4-Multiboot` revision `5ddf74610c054a4e66ab847cf7ad99c47eb87064` and independently inspected PS4 GPU identifiers and register behavior. That reference repository is GPL-2.0; no reference implementation code is copied verbatim. This patch is a separate, hand-adapted change against the pinned Mesa tree. Its source changes register the PS4 Liverpool/Gladius PCI IDs, select the PS4 GFX7 family details, disable RADV HiZ for those families, select MUBUF addressing instead of FLAT global addressing in ACO, and apply the Gladius multi-VGT register workarounds in RADV and RadeonSI.
 
+The current overlay (SHA-256
+`c31391f0e4ccdb735d96d8f32e066aa931637e36da3525c266bd6fa325954a22`)
+also fixes formatting, tokenizer, mask and initializer warnings in 26 files.
+Generate the three-line-context diff with full blob IDs and
+`git -c diff.suppressBlankEmpty=true diff --full-index HEAD` to match
+`provenance.py`. The product8 binaries predate these edits.
+
 The unexplained RADV meta fast-clear predication hunk in the reference patch was excluded because the reviewed evidence did not establish its failure mechanism. The five staged libraries passed Android ELF inspection and the product8 integrated graphics build. The [NVMe job](../../../../../BUILDING.md#nvme-resume) compares all five prebuilts before resuming the product. GPU execution, display scanout and Android presentation remain unverified.
 
-`provenance.py` applies this exact patch idempotently and records its SHA-256. It refuses to build if the pinned manifest/Mesa revisions differ or if the Mesa working diff is not exactly this overlay.
+`provenance.py` applies this exact patch idempotently and records its SHA-256. It refuses to build if the pinned manifest/Mesa revisions differ or if the Mesa working diff is not exactly this overlay. The comparison fixes every diff option that user or system Git configuration could change, uses full blob IDs and ignores only the `index` header lines, so `core.abbrev` does not affect it. It ignores the user's global attributes file and refuses a repository-local `info/attributes` file with rules, because their clean filters could hide edits. It also refuses checkouts with assume-unchanged or skip-worktree entries, and ignored files other than Python bytecode caches, because `git status` and `git diff` do not report them.
+
+`build.sh` removes the previous libraries and build record when it starts, before the source check. It stages into a new directory and only moves the five libraries into `$OUT_DIR/ps4-mesa/prebuilts` after every step succeeds. After Android's ELF checks it rechecks the sources without reapplying either overlay and writes `configuration.json` with the SHA-256 of each staged library. `provenance.py --verify "$OUT_DIR/ps4-mesa"` rejects missing, stale or extra libraries and records made under other pins or Meson options. Run it before packaging the prebuilts.
 
 ## Minigbm
 
 The same manifest pins `external/minigbm` to `ce79bbee67b3e2ea7abb110e1415e9ceceaa6471`.
 The integrated build uses `ps4-minigbm-android17-ce79bb.patch` (SHA-256
-`c6f1acf8686f9f6c78fa3f3ecb31b110bb4a6f467587339f7bac948f285d9423`).
-It reproduces the allocator sources used by the product8 prerequisite build.
+`f4bc0ddcedabc6bcf4c63452d134c5eaf1a8632eb7571421fddf7432384b1a01`).
+It preserves the five product8 allocator files and adds three gralloc changes.
+The handle size uses the same native header size as the driver. Gralloc0
+initializes callbacks in declaration order. Gralloc4 compares validated
+unsigned dimensions and uses an unsigned plane index.
 
 The read-only [BOOT28 patch set](https://github.com/theJetsetlife/googlebook-android-ps4/tree/cf5b843aa2cf809fde5f481b46f80a1c175fde3d/patches/aosp17)
 provided the two changes below. The consolidated patch was regenerated
@@ -36,9 +48,37 @@ keeps linear combinations and skips tiled registration. PS4 Composer
 currently accepts only single-plane linear scanout. Verify DMA-BUF
 sharing, modifiers, fences and display on each family separately.
 
-Use the integrated build or `provenance.py "$ANDROID_BUILD_TOP" --minigbm`.
-The script checks the effective manifest and source pins before applying
+The product always installs the minigbm allocator and mapper, so
+`build.sh` and `provenance.py "$ANDROID_BUILD_TOP"` check this overlay on
+every run, whichever targets are named. `--minigbm` is still accepted and
+has no further effect. The script checks the effective manifest and source pins before applying
 zero-context hunks to a clean base. These hunks depend on the exact base. It verifies the complete tracked diff
 and the new file independently of Git staging. Do not apply by line number
 to another revision, combine warning candidates with this overlay, or
 overwrite local changes on a failed check.
+
+### Known defects while GBM is enabled
+
+Both defects are in `dri_gbm.c` and stay dormant while `libgbm_mesa.so` is
+absent. `provenance.py` refuses any Meson configuration other than
+`gbm=disabled`, and the build record lists exactly the five libraries above.
+Fix both before you package `libgbm_mesa.so` or change that guard.
+
+- **Scanout breaks.** With the library present, `amdgpu_init` registers
+  `TILE_TYPE_DRI` combinations with `BO_USE_SCANOUT` for the RGBA and XRGB
+  formats, because `dri_query_modifiers` reports none. Client targets are
+  then allocated by `gbm_bo_create`. GFX7 RadeonSI does not use modifiers,
+  so the handle records `DRM_FORMAT_MOD_INVALID` for a possibly tiled
+  layout. PS4 Composer imports only `DRM_FORMAT_MOD_LINEAR` and rejects
+  every client target with `-EOPNOTSUPP`. Keep scanout buffers on the
+  linear path, or force `MESA_GBM_BO_USE_LINEAR` for `BO_USE_SCANOUT` and
+  record `DRM_FORMAT_MOD_LINEAR` only for a buffer known to be linear.
+  Setting `debug.minigbm.amdgpu.linear_only=true` also avoids it.
+- **Plane sizes can wrap.** `import_into_minigbm` computes each plane size
+  as the next offset minus this offset in `uint32_t`, and the last as the
+  DMA-BUF size minus its offset. If GBM returned plane offsets out of
+  order, the handle would record sizes near 4 GiB. Whether Mesa does so for
+  multi-plane AMD DCC layouts is not confirmed. Compute each
+  size from the next larger offset, or the DMA-BUF size, and reject any
+  offset at or beyond the DMA-BUF size. PS4 Composer accepts one plane
+  only, and the PS4 GFX7 families use no DCC planes.

@@ -6,6 +6,9 @@ googlebook/check-kernel-fragments.py in commit
 cf5b843aa2cf809fde5f481b46f80a1c175fde3d. This tool only reads files.
 
 Usage: check_fragments.py RESOLVED_CONFIG FRAGMENT [FRAGMENT ...]
+
+A required-unset entry ("# CONFIG_X is not set" or "CONFIG_X=n") passes only
+when the resolved config records X as not set; an absent X is reported.
 """
 
 from __future__ import annotations
@@ -58,7 +61,7 @@ def parse(path: Path) -> tuple[dict[str, str], set[str]]:
 
 def check(resolved_config: Path, fragments: Iterable[Path]) -> list[str]:
     """Return one diagnostic per setting that differs from the resolved config."""
-    resolved, _ = parse(resolved_config)
+    resolved, resolved_unset = parse(resolved_config)
     failures: list[str] = []
     for fragment in fragments:
         wanted, unset = parse(fragment)
@@ -73,6 +76,16 @@ def check(resolved_config: Path, fragments: Iterable[Path]) -> list[str]:
             if key in resolved:
                 failures.append(
                     f"{label}: CONFIG_{key} must be unset, resolved {resolved[key]}"
+                )
+            elif key not in resolved_unset:
+                # Kconfig records a disabled symbol it writes as "# CONFIG_X
+                # is not set". Absence means a misspelled or renamed symbol,
+                # or one Kconfig did not write (unmet dependencies or no
+                # prompt). Report it: a typo would otherwise pass while the
+                # intended option stays enabled through the base config.
+                failures.append(
+                    f"{label}: CONFIG_{key} must be unset, absent from resolved config "
+                    "(misspelled, renamed or dependency unmet)"
                 )
     return failures
 

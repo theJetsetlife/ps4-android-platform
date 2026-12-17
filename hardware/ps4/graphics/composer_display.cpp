@@ -8,6 +8,13 @@
 #include <unistd.h>
 
 namespace ps4 {
+namespace {
+// Discovery results that can change without a new uevent: connector status
+// "unknown", modes or encoders not yet published, an encoder mid-rebind.
+bool transientDiscovery(int status) {
+    return status == -EAGAIN || status == -ENODATA || status == -EBUSY || status == -EINTR;
+}
+}
 
 int ComposerDisplay::open(const char *node, uint32_t width, uint32_t height,
                           const AIMapper &mapper, ps4_client_target *slots, int32_t count,
@@ -32,10 +39,11 @@ int ComposerDisplay::open(const char *node, uint32_t width, uint32_t height,
         status = describeMode(timing, configId, configGroup, config);
         if (status)
             return status;
-    } else if (status != -ENODEV) {
+    } else if (status != -ENODEV && !transientDiscovery(status)) {
         return status;
     }
 
+    reprobe_ = transientDiscovery(status);
     initialWidth_ = width;
     initialHeight_ = height;
     initialConfigId_ = configId;
@@ -114,6 +122,7 @@ int ComposerDisplay::abandon() {
     cache = {};
     slotCapacity_ = 0;
     connected_ = false;
+    reprobe_ = false;
     card_.clear();
     cache.command_sequence = sequence;
     invalidateValidation();
@@ -297,6 +306,22 @@ int ComposerDisplay::presentWithFence(PreparedTarget &prepared, uint64_t cookie,
         auto ms = ceil<milliseconds>(deadline - steady_clock::now()).count();
         return ms > 0 ? static_cast<int>(ms) : 0;
     };
+    // Composer3 keeps the client target until a new one is set. SurfaceFlinger
+    // presents without setClientTarget when it rendered nothing new, for
+    // example on the transition to zero layers. Keep the scanned-out frame.
+    const bool retained = !prepared.owner && prepared.slot < 0 && !prepared.framebuffer;
+    if (retained) {
+        if (fd_.get() < 0 || !connected_)
+            return -ENODEV;
+        if (cache.event_error)
+            return cache.event_error;
+        if (!powered_)
+            return -EAGAIN;
+        if (validation_ != Validation::Accepted)
+            return -EPIPE;
+        if (!output.display.current || modeChanged_)
+            return -EINVAL;
+    }
     // Check sync-file export before committing a frame to the display.
     int exported = ps4_completed_present_fence(cache.kms_fd);
     if (exported < 0)
@@ -306,7 +331,7 @@ int ComposerDisplay::presentWithFence(PreparedTarget &prepared, uint64_t cookie,
     // Wait before calling the deliberately nonblocking KMS path, using the
     // same deadline as flip/vblank completion so the whole present stays
     // bounded by timeoutMs.
-    if (prepared.acquire.get() >= 0) {
+    if (!retained && prepared.acquire.get() >= 0) {
         pollfd acquire = {prepared.acquire.get(), POLLIN, 0};
         for (;;) {
             const int ms = remaining();
@@ -333,7 +358,8 @@ int ComposerDisplay::presentWithFence(PreparedTarget &prepared, uint64_t cookie,
                 return -EIO;
         }
     }
-    int status = present(prepared, cookie, cleanupError);
+    // A retained frame has no flip event. Observe a vblank like SETCRTC.
+    int status = retained ? 1 : present(prepared, cookie, cleanupError);
     if (status < 0)
         return status;
     if (!status) {
@@ -409,12 +435,31 @@ int ComposerDisplay::probeConnection() const {
     return output.connector ? ps4_probe_connection(fd_.get(), output.connector) : 0;
 }
 
-int ComposerDisplay::dispatchHotplug(int hotplugFd, bool &connected) {
+int ComposerDisplay::dispatchHotplug(int hotplugFd, bool &connected, bool *probed) {
+    if (probed)
+        *probed = false;
     if (fd_.get() < 0)
         return -ENODEV;
     int status = ps4_read_hotplug(hotplugFd, card_.c_str());
     if (status != 1 && status != -ENOBUFS)
         return status;
+    if (probed)
+        *probed = true;
+    return reprobe(connected);
+}
+
+int ComposerDisplay::reprobe(bool &connected) {
+    if (fd_.get() < 0)
+        return -ENODEV;
+    const int status = probeOutput(connected);
+    // The datagram is already consumed. Keep transient failures pending so
+    // the owner can retry without waiting for another uevent.
+    reprobe_ = transientDiscovery(status);
+    return status;
+}
+
+int ComposerDisplay::probeOutput(bool &connected) {
+    int status;
     if (!output.connector) {
         ps4_hdmi discovered = {};
         drm_mode_modeinfo timing = {};
@@ -443,6 +488,10 @@ int ComposerDisplay::dispatchHotplug(int hotplugFd, bool &connected) {
         ps4_hdmi discovered = {};
         drm_mode_modeinfo timing = {};
         status = ps4_discover_hdmi(fd_.get(), initialWidth_, initialHeight_, &discovered, &timing);
+        // The connector reported a sink but discovery saw none: the two
+        // snapshots raced a topology change.
+        if (status == -ENODEV)
+            return -EAGAIN;
         if (status)
             return status;
         if (discovered.connector != output.connector || discovered.display.crtc != output.display.crtc)

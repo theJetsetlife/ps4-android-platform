@@ -1,0 +1,30 @@
+--- a/Android.bp
++++ b/Android.bp
+@@ -102,8 +102,21 @@
+     },
+ }
+
++// net-utils-framework-common relocates CLASS-retained annotations. Make
++// the matching enum available to javac without packaging a second copy.
++java_library {
++    name: "NetworkStackJarjarAnnotations",
++    sdk_version: "core_current",
++    min_sdk_version: "31",
++    static_libs: ["framework-annotations-lib"],
++    jarjar_rules: "jarjar-annotations.txt",
++    installable: false,
++    visibility: ["//visibility:private"],
++}
++
+ android_library {
+     name: "NetworkStackApiStableLib",
++    libs: ["NetworkStackJarjarAnnotations"],
+     defaults: [
+         "NetworkStackReleaseApiLevel",
+         "NetworkStackAndroidLibraryDefaults",
+--- /dev/null
++++ b/jarjar-annotations.txt
+@@ -0,0 +1,3 @@
++keep com.android.internal.annotations.VisibleForTesting
++keep com.android.internal.annotations.VisibleForTesting$**
++rule com.android.internal.annotations.** com.android.net.module.annotation.@1

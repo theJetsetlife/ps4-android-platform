@@ -37,7 +37,7 @@ The Orbis-oriented Mesa notes at [orbis-ports/ps4-mesa-docs](https://github.com/
 - Select `ps4_android-cp2a-eng` in the Android 17 source tree.
 - Use the installed Android CLI for environment discovery, such as `android info` and `android sdk list`. This repository uses Soong and Meson rather than a Gradle project. Use Soong for native AOSP modules and the Mesa script for its cross build.
 - The user-level AOSP RAG MCP is registered at `https://aosp-rag.lightrion.com/mcp/`. Authenticated Android 17 r1 source and version-diff queries were verified. Its credential is held in the private Codex config and must stay out of this repository.
-- Build focused modules with `m <module>`. Relevant modules include `libps4_fences`, `libps4_scanout`, `libps4_composer_target` and `android.hardware.graphics.composer3-service.ps4`.
+- Build focused modules with `m <module>`, with `OUT_DIR` set as in the [output mapping](../BUILDING.md#output-directory-for-every-build). Never build into the checkout's default `out`, which links to legacy BOOT28 output. Relevant modules include `libps4_fences`, `libps4_scanout`, `libps4_composer_target` and `android.hardware.graphics.composer3-service.ps4`.
 - Keep output checks in the owning build system. Never edit generated `out/` files to force a passing build.
 - Physical deployment and testing require separate explicit authorization. This standing policy does not authorize a PS4 test, flash, repartition or storage erase. After authorization, keep initial bring-up limited to the startup-menu milestone; full desktop validation is a later stage. QEMU is authorized as focused secondary verification and cannot establish physical PS4 compatibility.
 

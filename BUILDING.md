@@ -2,57 +2,69 @@
 
 ## NVMe resume
 
-For the December 17 migration, inspect the existing job first. The commands
-below are read-only and apply on the original host.
+The December 17 product10 job uses a relative output path. The product9
+absolute path caused Siso v1.5.8 to lose header dependencies. The
+[reproduction](tools/siso/deps_abs_vs_rel.sh) and
+[diagnosis](docs/HANDOFF.md#every-build-recompiles-from-zero-root-cause-2026-12-17)
+explain the one-time recompilation. The previous HDD output is preserved.
 
 ```bash
-work="$HOME/Documents/Codex/2026-12-15/updated-and-pushed-to-the-canonical/work"
+work="$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work"
 nv="$HOME/Documents/Codex/ps4-native-06a5fc8/out"
-old=/mnt/boot28/ps4-native-06a5fc8/out
-systemctl --user show ps4-product9-nvme.service -p ActiveState -p SubState -p Result -p ExecMainStatus
-journalctl --user -u ps4-product9-nvme.service -n 12 --no-pager
+top=/mnt/boot28/cleanroom/android17-full
+systemctl --user status ps4-product10.service --no-pager
 ps -C rsync,soong_ui,soong_build,ckati,siso,ninja -o pid,ppid,stat,etime,time,comm
-findmnt -T "$nv" -o SOURCE,TARGET
-tail -n 15 -F "$work/product9-nvme.log"
+tail -n 15 "$work/product10.log"
+for pid in $(pgrep -x soong_ui); do
+  stat -Lc '%d:%i %n' "$nv" "/proc/$pid/root$top/out-ps4"
+done
 ```
 
-The transfer runs separately from the user service. The service can be
-active while it waits for rsync. The percentage during copying measures
-transfer progress only. The local `$work/resume-nvme.sh` is specific to
-this attempt, including its process IDs. Do not launch another copy.
+The two device and inode pairs must match. The transient service can
+disappear after exit. Check for `Product10 exit 0` after the last start
+line and review the payload checks. An absent unit alone proves nothing.
+The host-local `product10.sh` runs `tools/build_product.sh` with the
+pinned kernel, NDK r30 and Meson environment. The pre-migration Mesa
+cache is preserved in `$work/before/ps4-mesa`. The product9 logs remain
+under `$HOME/Documents/Codex/2026-12-15/updated-and-pushed-to-the-canonical/work`.
+On failure, fix the first failed action and resume only the affected
+stage and subsequent stages. Do not clean or run a competing graph.
 
-1. The job checks the mirror with an rsync dry run, compares selected Siso
-   state, Ninja log and five Mesa libraries, verifies the kernel digest and
-   product makefile, and checks space. The 24 GiB minimum is a guard in
-   this job. It cannot guarantee the remaining build will fit.
-2. Bubblewrap mounts `$nv` over `$old` privately. The build sees the
-   original absolute `OUT_DIR` to preserve generated paths. Outside the
-   namespace, `$old` is the preserved HDD tree. Do not write to it.
-   Check the logged mount source after the resume message. While Soong
-   runs, confirm the mapping using its actual PID from the process list.
+## Output directory for every build
 
-   ```bash
-   # Set pid to the ps4_android droid Soong PID first.
-   stat -Lc '%d:%i %n' "$nv" "/proc/${pid:?}/root$old" "$old"
-   ```
+Every `lunch` and `m` command in this repository needs an explicit
+`OUT_DIR`. The AOSP checkout's default `out` is a symlink to
+`/mnt/boot28/eng-out`. That is the legacy BOOT28 `gb01_ps4` tree. A build
+there starts a second Soong graph and changes preserved legacy output.
+Never rely on the default `out`.
 
-   The first two device and inode pairs should match and the third should
-   differ. A displayed HDD path alone cannot establish the output device.
-3. The service runs `lunch ps4_android-cp2a-eng` and
-   `build/soong/soong_ui.bash --make-mode droid` against retained artifacts.
-   Siso previously looked up some absolute paths under the source root
-   and lost dependency records. Recompilation is possible even with the
-   same output path. Never manufacture hashes or replace the state files.
-4. After success the job runs the [payload verifier](#integrated-product-build)
-   on `$nv`. Check the final job exit and log. If only verification failed,
-   diagnose that step before invoking any build. For a compile failure,
-   preserve logs, fix the first failing dependency, rebuild the affected
-   target and resume under the same verified mapping. Never launch a
-   competing graph or run a clean target.
+Use the existing empty mount point at `$top/out-ps4` inside a private
+namespace. Leave `OUT_DIR` relative through lunch and compilation.
+Use the physical NVMe directory for host-side verification.
 
-The commands below describe independent setup. For host-side inspection
-after migration, use the physical NVMe directory and its
-`target/product/ps4` subdirectory. The checkout stays on the HDD.
+```bash
+nv="$HOME/Documents/Codex/ps4-native-06a5fc8/out"
+old=/mnt/boot28/ps4-native-06a5fc8/out
+top=/mnt/boot28/cleanroom/android17-full
+if systemctl --user is-active --quiet ps4-product10.service ||
+    pgrep -x 'soong_ui|soong_build|ckati|siso|ninja' >/dev/null ||
+    ps -C rsync -o args= | grep -Fq "$nv"; then
+  echo 'A build or a transfer into the NVMe tree is active. Do not start another.'
+else
+  OUT_DIR=out-ps4 NVME_OUT="$nv" bwrap --bind / / --dev /dev --ro-bind "$old" "$old" --bind "$nv" "$top/out-ps4" --chdir "$top" -- /usr/bin/bash -ec '
+    test "$OUT_DIR" -ef "$NVME_OUT"
+    source build/envsetup.sh
+    lunch ps4_android-cp2a-eng
+    test "$ANDROID_PRODUCT_OUT" -ef "$NVME_OUT/target/product/ps4"
+    m "$@"
+  ' _ selinux_policy
+fi
+```
+
+Replace `selinux_policy` with the targets you need. Pass the physical
+`"$nv"` to host-side tools that run outside the namespace, such as the
+payload verifier. A new, separate build needs its own empty `OUT_DIR` on
+a filesystem with enough space. Export it before `lunch` and record it.
 
 ## Googlebook Ruby source verification
 
@@ -98,7 +110,8 @@ done < <(cat device/sony/ps4/ruby/17068098.sha256 \
 Expose that staging directory read-only at
 `device/sony/ps4/ruby/inputs` in the AOSP build view before lunch. An empty
 input directory preserves the component-only product. Partial or altered
-inputs fail product evaluation. Run `m NexusLauncherRelease Login
+inputs fail product evaluation. Inside the
+[output mapping](#output-directory-for-every-build), run `m NexusLauncherRelease Login
 SetupWizardDesktopPrebuilt_cl3b SetupWizardPrebuilt_cl3b framework-res`
 and compare installed APKs against the same hash list at the actual
 partition roots. Also compare the installed serviceability JAR with
@@ -111,15 +124,19 @@ Package checks do not validate product images or a desktop session.
 
 Stage the canonical board and hardware directories in the same AOSP view.
 Keep the legacy `vendor/boot28/mesa` prebuilts outside that view and mount
-verified Ruby inputs as described above. Reuse the same dedicated `OUT_DIR`.
-Set the Mesa prerequisites and source the Android environment. Export the
-existing `OUT_DIR` before lunch so `ANDROID_PRODUCT_OUT` points into it.
-Set `PS4_PLATFORM` to this checkout, `PS4_KERNEL_IMAGE` to the selected
-Kbuild `arch/x86/boot/bzImage` and `PS4_KERNEL_SHA256` to its independently
-recorded digest. The wrapper reads the matching `vmlinux` in that Kbuild
-tree. Run from the AOSP root.
+verified Ruby inputs as described above. Reuse the existing product tree
+through the [output mapping](#output-directory-for-every-build). Set the
+Mesa prerequisites and source the Android environment inside that
+namespace, so `OUT_DIR` is `out-ps4` and `ANDROID_PRODUCT_OUT` resolves to
+`$nv/target/product/ps4`. Set `PS4_PLATFORM` to this checkout,
+`PS4_KERNEL_IMAGE` to the selected Kbuild `arch/x86/boot/bzImage` and
+`PS4_KERNEL_SHA256` to its independently recorded digest. The wrapper
+reads the kernel release from the hashed `bzImage`'s x86 setup header,
+the `kernel_version` string at the offset stored at 0x20E plus 0x200.
+Run from the AOSP root inside the namespace.
 
 ```sh
+# Inside the output mapping: OUT_DIR=out-ps4, backed by $nv.
 lunch ps4_android-cp2a-eng
 "$PS4_PLATFORM/tools/build_product.sh"
 ```
@@ -127,24 +144,33 @@ lunch ps4_android-cp2a-eng
 The first Soong invocation combines the four Ruby applications, Composer3,
 allocator, mapper, Vulkan loader and graphics modules with the Android
 dependencies needed by Mesa. Meson then builds RADV and RadeonSI against
-that output. When the allocator or mapper is selected, the script also
-prepares and checks the [pinned minigbm overlay](hardware/ps4/graphics/mesa/patches/README.md#minigbm)
-before Soong and records its digest in the Mesa configuration. Stage the
-whole graphics directory, including both patches. A standalone Mesa build
-without allocator targets leaves minigbm alone.
+that output. Every Mesa build also prepares and checks the
+[pinned minigbm overlay](hardware/ps4/graphics/mesa/patches/README.md#minigbm)
+before Soong and records its digest in the Mesa configuration, whatever
+targets follow. The product always installs the minigbm allocator and
+mapper. Stage the whole graphics directory, including both patches.
 
 The wrapper stages all five drivers, runs their Android ELF
-checks, then runs `droid`. The product inherits Android 17's generic ramdisk
+checks, verifies the completed Mesa record, then runs `droid`. The product inherits Android 17's generic ramdisk
 to include first-stage init. It requests separate v4 boot and init_boot
 images and a content-sized EROFS system image.
+
+The verifier rechecks the Mesa record and compares packed vendor VINTF,
+SELinux policy and init files against staging. The device manifest targets
+FCM 202604. The HAL declarations come from the installed service fragments.
+The product includes vendor and ODM policy explicitly because the partitions
+share system.img. The framework allocator and hwservicemanager provide
+the frozen framework compatibility entries used by `vintffm`.
 
 The wrapper runs the following checks after `droid`. Run them directly
 after an incremental resume to avoid starting another build. The host
 needs `bsdtar`, GNU `readelf`, `fsck.erofs` and `dump.erofs` with `--cat`.
+From a normal shell, pass the physical NVMe tree, as the NVMe job does.
+Never pass `$old` outside the namespace. It names the stale HDD tree.
 
 ```sh
 python3 -B "$PS4_PLATFORM/tools/verify_product.py" \
-    "$ANDROID_BUILD_TOP" "$OUT_DIR" "$PS4_KERNEL_SHA256"
+    /mnt/boot28/cleanroom/android17-full "$nv" "$PS4_KERNEL_SHA256"
 ```
 
 This uses AOSP's unpacker to compare the kernel and ramdisk with their
@@ -158,7 +184,17 @@ eng variant, full security patch date and `ro.adb.secure=1` in
 `/system/build.prop`. They also cover the four locked
 Ruby APKs, serviceability JAR, permission files, five Mesa libraries,
 graphics services, mapper, allocator and DRM libraries, driver properties,
-VINTF fragments and the system Vulkan flag cache. Check image freshness,
+shipping API 37, board API 202604, VINTF data, vendor policy, framework
+allocator, hwservicemanager and the system Vulkan flag cache. The verifier reads the
+packed `security.selinux` labels in `system.img`. The same-process HAL
+graphics libraries need `same_process_hal_file`. Both allocators, Composer
+and hwservicemanager need their domain entry types. Property files
+that init loads after `/system/build.prop` may not override
+`ro.adb.secure` or the system identity. Later partitions must preserve
+the shipping and board API levels, `ro.hardware.vulkan` and
+`ro.hardware.egl`. An `import` line in those files fails the check.
+The build wrapper checks the [Mesa record](#mesa-graphics) before
+`droid` and the product verifier checks it again. Check image freshness,
 AVB metadata, repeatability, first-stage mounts and the PS4 loader contract
 separately. Inspect embedded metadata with the pinned AOSP tool, for example
 `python3 -B "$ANDROID_BUILD_TOP/external/avb/avbtool.py" info_image --image "$ANDROID_PRODUCT_OUT/boot.img"`.
@@ -169,7 +205,7 @@ Preserve the incremental tree and build records.
 
 ## Android CLI and AOSP build boundary
 
-The installed Android CLI is version `1.1.17205650`. Its help exposes APK/JAR/AAB analysis, SDK management, device UI and profiling, and generic Gradle/Bazel/custom builds. This repository has Soong `Android.bp` modules and no project `.androidconfig`, so use the pinned AOSP checkout's `source build/envsetup.sh`, `lunch`, and targeted `m <module>` commands for platform modules. Use the CLI for app artifact inspection and device diagnostics when those workflows are in scope; do not add a second Android app/build workflow to replace its existing features.
+The installed Android CLI is version `1.1.17205650`. Its help exposes APK/JAR/AAB analysis, SDK management, device UI and profiling, and generic Gradle/Bazel/custom builds. This repository has Soong `Android.bp` modules and no project `.androidconfig`, so use the pinned AOSP checkout's `source build/envsetup.sh`, `lunch`, and targeted `m <module>` commands for platform modules, always with the [explicit `OUT_DIR`](#output-directory-for-every-build). Use the CLI for app artifact inspection and device diagnostics when those workflows are in scope; do not add a second Android app/build workflow to replace its existing features.
 
 ## Kernel Kconfig fragments
 
@@ -193,11 +229,26 @@ The candidate IOMMU patch has a focused mocked host smoke test. Point
 `PS4_ACK_SOURCE` at the unmodified pinned patch-tree source and run:
 
 ```sh
-PS4_ACK_SOURCE=/path/to/ack/source python3 -m unittest tools.tests.test_kernel_iommu_policy -v
+PS4_ACK_SOURCE=/path/to/ack/source PS4_ACK_SOURCE_REQUIRED=1 \
+  python3 -m unittest tools.tests.test_kernel_iommu_policy -v
 ```
 
-The test applies the patch to a temporary source copy and compiles extracted
-policy functions with mocked devices. It is not a kernel or hardware test.
+Without `PS4_ACK_SOURCE_REQUIRED=1` a missing source skips the test
+instead of failing it. The test applies the patches to a temporary source
+copy and compiles extracted detection and policy functions with mocked
+devices. It is not a kernel or hardware test.
+
+The built kernel appends the loader command line after `CONFIG_CMDLINE`.
+A loader argument such as `amd_iommu=off` or `iommu=pt` would cancel the
+requested isolation. Check the loader's boot-argument file, or a captured
+`/proc/cmdline`, against the resolved `.config`:
+
+```sh
+python3 tools/kernel/check_cmdline.py /path/to/kernel/.config --loader /path/to/bootargs
+python3 tools/kernel/check_cmdline.py /path/to/kernel/.config --proc-cmdline /path/to/cmdline
+```
+
+This reads files only. It cannot show what a loader passes at boot.
 
 ```sh
 python3 tools/kernel/check_fragments.py \
@@ -209,7 +260,8 @@ python3 tools/kernel/check_fragments.py \
 Exit status 1 means a requested setting was dropped or changed. Exit status
 2 means an input could not be read or no fragments were supplied. This
 read-only check does not build or modify the kernel tree. Its automated tests
-use synthetic configs. The selected [ACK build](docs/PS4-GPU-FIRMWARE.md)
+use synthetic configs. Run them, including the command-line checks, with
+`python3 -m unittest tools.tests.test_kernel_fragments -v`. The selected [ACK build](docs/PS4-GPU-FIRMWARE.md)
 also passed the PS4 fragment check. Full source qualification remains open.
 
 ## Graphics fences and scanout
@@ -237,6 +289,19 @@ nm -D --defined-only out/libps4_fences.so
 
 The library targets btver2. The host test uses real file descriptors and a simulated
 merge failure. It cannot verify Linux sync-file ioctls or GPU presentation.
+
+To build and run every host C unit test at once, configure a separate tree
+with the host compiler, not the NDK toolchain. It covers the fence,
+scanout, present, HDMI, events, discovery, EDID, present fence and hotplug
+tests.
+
+```sh
+cmake -S hardware/ps4/graphics -B out/host-tests -DPS4_GRAPHICS_HOST_TESTS=ON \
+  -DLIBDRM_SOURCE="$LIBDRM_SOURCE"
+cmake --build out/host-tests && ctest --test-dir out/host-tests --output-on-failure
+```
+
+The individual commands follow.
 
 ```sh
 d=hardware/ps4/graphics
@@ -267,7 +332,8 @@ out/present_test
 
 In an Android 17 r1 source workspace, place this project's hardware/ps4
 directory at the same relative path. With an x86_64 Android product selected,
-the Soong module targets are `m libps4_fences libps4_scanout`. The platform
+the Soong module targets are `m libps4_fences libps4_scanout`, run in the
+[output mapping](#output-directory-for-every-build). The platform
 build uses the vendor interface of libsync and the libdrm_headers module.
 The standalone CMake build compiles sync.c directly. Only the standalone
 build and an offline platform linkage check have been verified so far.
@@ -275,6 +341,8 @@ build and an offline platform linkage check have been verified so far.
 For HDMI timing selection and synchronous fallback, repeat the presentation
 test command with `tests/hdmi_test.c` in place of `tests/present_test.c`.
 Both tests link the same present.c implementation and intercept all ioctls.
+A flip rejected with `-EINVAL` falls back to a modeset for that frame only.
+The next frame tries an event flip again.
 
 The discovery test simulates DRM enumeration, routing, access errors,
 disconnects and changing resource and timing counts.
@@ -284,6 +352,15 @@ d=hardware/ps4/graphics
 cc -Wall -Wextra -Werror -fsanitize=address,undefined -I"$LIBDRM_SOURCE/include/drm" \
   "$d/present.c" "$d/discovery.c" "$d/tests/discovery_test.c" -Wl,--wrap=ioctl -o out/discovery_test
 out/discovery_test
+```
+
+The EDID test uses the same discovery code with simulated EDID blobs.
+
+```sh
+d=hardware/ps4/graphics
+cc -Wall -Wextra -Werror -fsanitize=address,undefined -I"$LIBDRM_SOURCE/include/drm" \
+  "$d/present.c" "$d/discovery.c" "$d/tests/edid_test.c" -Wl,--wrap=ioctl -o out/edid_test
+out/edid_test
 ```
 
 Repeat the presentation test command with `tests/events_test.c` and
@@ -320,7 +397,8 @@ out/client_target_test
 
 ## Composer3 client-target adapter
 
-Soong target `m libps4_composer_target` uses Composer3 V5. For standalone
+Soong target `m libps4_composer_target` uses Composer3 V5. Build it in the
+[output mapping](#output-directory-for-every-build). For standalone
 compilation use the platform SDK 37 aidl compiler on PATH and set
 FRAMEWORKS_NATIVE to Android 17 r1 frameworks/native at
 `ae266dcb706d083868578cfedce381ef44488a07`. Include common/support and
@@ -352,7 +430,7 @@ abort directly. Upstream NativeHandle.cpp has a signed comparison warning.
 
 ```sh
 d=hardware/ps4/graphics
-for unit in present scanout; do
+for unit in present scanout present_fence; do
   clang -fsanitize=address,undefined -I"$LIBDRM_SOURCE/include/drm" \
     -c "$d/$unit.c" -o "out/${unit}_host.o"
 done
@@ -365,7 +443,8 @@ clang++ -std=c++20 -DNDEBUG -Wall -Wextra -fsanitize=address,undefined \
   -idirafter "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include" \
   -I"$SYSTEM_CORE/libcutils/include" "$d/composer_target.cpp" \
   "$d/tests/composer_target_test.cpp" "$HARDWARE_INTERFACES/common/support/NativeHandle.cpp" \
-  "$d/client_target.cpp" "$d/minigbm.cpp" "$d/composer_display.cpp" out/{present,scanout}_host.o \
+  "$d/client_target.cpp" "$d/minigbm.cpp" "$d/composer_display.cpp" \
+  out/{present,scanout,present_fence}_host.o \
   -Wl,--wrap=ioctl -o out/composer_target_test
 out/composer_target_test
 ```
@@ -422,7 +501,7 @@ and image integration require separate verification.
 Place both `device/sony/ps4` and `hardware/ps4` under an Android 17 r1 source
 root. The development selection is `lunch ps4_android-cp2a-eng`.
 Use `m libps4_fences libps4_scanout libps4_composer_target` for component
-builds. The product packages the two shared graphics libraries. The
+builds, in the [output mapping](#output-directory-for-every-build). The product packages the two shared graphics libraries. The
 Composer3 adapter is a static library for the future service executable.
 
 The board uses upstream x86_64 as its native baseline. PS4 graphics modules
@@ -502,6 +581,8 @@ exact resulting diff on every run. It also checks the effective
 `repo manifest` Mesa revision before Soong and after Meson setup. To run
 the same source preparation and checks directly, use
 `python3 hardware/ps4/graphics/mesa/provenance.py "$ANDROID_BUILD_TOP"`.
+That run checks the minigbm overlay too. The `--minigbm` option is
+accepted for compatibility and has no effect.
 Keep Git and repo on PATH. Use a clean staging view without the legacy
 `vendor/boot28/mesa/Android.bp` prebuilts. They install to the same five
 paths as the canonical Mesa modules. Preserve the legacy tree separately.
@@ -513,9 +594,28 @@ level before adding Vulkan feature XML or enabling HWUI/SurfaceFlinger Vulkan.
 RADV's inspected source supports GFX6/GFX7 at Vulkan 1.3 outside `ANDROID_STRICT`
 and caps strict builds at 1.1. The source's Meson `android-strict` option
 is pinned to true on both setup and reconfiguration. Meson introspection
-must confirm it before compilation. The last verified configuration is
-written to `$OUT_DIR/ps4-mesa/configuration.json`. This records source and
-option checks only. Check the build exit status and staged artifacts separately.
+must confirm it before compilation. The script first writes the record as
+`$OUT_DIR/ps4-mesa/configuration.pending.json`. Only a complete,
+successful `build.sh` run writes `$OUT_DIR/ps4-mesa/configuration.json`.
+That record adds an `artifacts` map with the SHA-256 of each of the five
+staged libraries. Each run first deletes the previous prebuilts and
+record. A run that fails or is interrupted before staging leaves no
+prebuilts. One that stops later, for example in the Soong ELF checks,
+can leave staged prebuilts without `configuration.json`. Either way no
+complete record exists, and `--verify` rejects the libraries. Before
+packaging with `droid`, check the record against the staged libraries:
+
+```sh
+python3 hardware/ps4/graphics/mesa/provenance.py --verify "$nv/ps4-mesa"
+```
+
+Use the physical tree from a normal shell, or `"$OUT_DIR/ps4-mesa"`
+inside the [output mapping](#output-directory-for-every-build). The
+record covers source, option and artifact checks. It cannot verify
+driver operation. The archived product8 prebuilts predate
+this record format. `--verify` rejects them because their record does
+not match the current minigbm pins. Treat them as unverified until the
+next Mesa build.
 GFX6 compute queues are disabled in that snapshot because of a possible hang.
 Android 17's Vulkan loader provides required presentation extensions behind aconfig flags:
 `present_mode_fifo_latest_ready_ext2`, `present_id2_khr`, and
@@ -549,7 +649,8 @@ The CLI exposes these trace categories, but actual PS4 measurements remain
 uncollected until an authorized hardware run. Host/QEMU traces cannot prove PS4
 GPU performance.
 
-After selecting `ps4_android`, set `ANDROID_NDK_HOME` to an NDK with the
+Inside the [output mapping](#output-directory-for-every-build), after
+selecting `ps4_android`, set `ANDROID_NDK_HOME` to an NDK with the
 Android 37 x86_64 toolchain and run
 
 ```sh
@@ -560,8 +661,16 @@ Meson, Ninja, pkg-config, Python with Mako and PyYAML, and patchelf must be
 available. Set `MESON` if the Meson executable is outside PATH. The script
 uses the Android 17 AOSP linker for the platform's LLVM bitcode libraries.
 Set `PS4_MESA_PLATFORM_LD` if the checkout uses a different linker version.
+The script compiles Mesa C++ against the platform Clang's libc++ headers,
+in the order Soong uses for the platform libc++ module. It reads the Clang
+version from `LLVM_PREBUILTS_VERSION`, or else asks Soong for
+`RELEASE_BUILD_CLANG_VERSION` with `soong_ui.bash --dumpvar-mode`. Earlier
+builds used the old `external/libcxx` headers by mistake, so the next
+Mesa build produces libraries that differ from the product8 prebuilts.
 The staged libraries are written under `$OUT_DIR/ps4-mesa/prebuilts` and
-installed by the product's normal build rules.
+installed by the product's normal build rules. `libgbm_mesa.so` is not
+built. Enabling it currently breaks PS4 scanout; see the
+[minigbm notes](hardware/ps4/graphics/mesa/patches/README.md#minigbm).
 
 Compilation and packaging do not establish PS4 GPU operation. The current ACK
 6.18.21 candidate embeds its AMDGPU firmware in the built-in firmware table,

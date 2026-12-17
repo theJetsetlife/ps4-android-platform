@@ -1,5 +1,47 @@
 cmake_minimum_required(VERSION 3.22)
 project(ps4_fences LANGUAGES C CXX)
+
+# Host unit tests for the C sources. They intercept system calls at link
+# time and need no DRM device. Configure with the host compiler:
+#   cmake -S hardware/ps4/graphics -B out/host-tests -DPS4_GRAPHICS_HOST_TESTS=ON \
+#     -DLIBDRM_SOURCE="$LIBDRM_SOURCE"
+#   cmake --build out/host-tests && ctest --test-dir out/host-tests --output-on-failure
+option(PS4_GRAPHICS_HOST_TESTS "Build and register the host C unit tests" OFF)
+if(PS4_GRAPHICS_HOST_TESTS)
+    if(ANDROID)
+        message(FATAL_ERROR "Host tests require the host toolchain")
+    endif()
+    set(LIBDRM_SOURCE "" CACHE PATH "Android external/libdrm checkout")
+    if(NOT EXISTS "${LIBDRM_SOURCE}/include/drm/drm.h")
+        message(FATAL_ERROR "Set LIBDRM_SOURCE to the Android external/libdrm checkout")
+    endif()
+    enable_testing()
+    # -UNDEBUG keeps assert() active in every build type.
+    set(checks -Wall -Wextra -Werror -UNDEBUG)
+    set(sanitizers -fsanitize=address,undefined)
+    function(ps4_host_test name wrap)
+        add_executable(${name} ${ARGN})
+        target_compile_options(${name} PRIVATE ${checks} ${sanitizers})
+        target_include_directories(${name} PRIVATE "${LIBDRM_SOURCE}/include/drm")
+        target_link_options(${name} PRIVATE ${sanitizers} "-Wl,--wrap=${wrap}")
+        add_test(NAME ${name} COMMAND ${name})
+    endfunction()
+    # fence_test uses the host stand-in for <android/sync.h> and real fds.
+    add_executable(fence_test fence.c tests/fence_test.c)
+    target_compile_options(fence_test PRIVATE ${checks})
+    target_include_directories(fence_test PRIVATE tests/include)
+    add_test(NAME fence_test COMMAND fence_test)
+    ps4_host_test(scanout_test ioctl scanout.c tests/scanout_test.c)
+    ps4_host_test(present_test ioctl present.c tests/present_test.c)
+    ps4_host_test(hdmi_test ioctl present.c tests/hdmi_test.c)
+    ps4_host_test(events_test ioctl present.c tests/events_test.c)
+    ps4_host_test(discovery_test ioctl present.c discovery.c tests/discovery_test.c)
+    ps4_host_test(edid_test ioctl present.c discovery.c tests/edid_test.c)
+    ps4_host_test(present_fence_test ioctl present_fence.c tests/present_fence_test.c)
+    ps4_host_test(hotplug_test recvmsg hotplug.c tests/hotplug_test.c)
+    return()
+endif()
+
 if(NOT ANDROID OR NOT ANDROID_ABI STREQUAL "x86_64")
     message(FATAL_ERROR "Select the Android x86_64 toolchain")
 endif()

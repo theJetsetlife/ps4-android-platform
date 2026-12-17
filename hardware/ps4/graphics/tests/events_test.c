@@ -78,4 +78,9 @@ int main(void) {
     failure = 0;
     assert(!ps4_disable_hdmi(&h, 7, &old));
     assert(old == 101 && !h.connector && !d->current && calls == 2);
+    /* A CRTC still lit by fbcon before the first present is turned off. */
+    h = (struct ps4_hdmi){.connector = 3, .display.crtc = 42};
+    old = 17;
+    assert(!ps4_disable_hdmi(&h, 7, &old));
+    assert(!old && !h.connector && !h.display.crtc && calls == 3);
 }

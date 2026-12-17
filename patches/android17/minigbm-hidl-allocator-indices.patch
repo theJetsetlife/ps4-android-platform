@@ -1,0 +1,15 @@
+--- a/cros_gralloc/gralloc4/CrosGralloc4Allocator.cc
++++ b/cros_gralloc/gralloc4/CrosGralloc4Allocator.cc
+@@ -91,10 +91,10 @@
+     handles.resize(count);
+
+     uint32_t stride = 0;
+-    for (int i = 0; i < handles.size(); i++) {
++    for (size_t i = 0; i < handles.size(); i++) {
+         Error err = allocate(description, &stride, &(handles[i]));
+         if (err != Error::NONE) {
+-            for (int j = 0; j < i; j++) {
++            for (size_t j = 0; j < i; j++) {
+                 mDriver->release(handles[j].getNativeHandle());
+             }
+             handles.resize(0);

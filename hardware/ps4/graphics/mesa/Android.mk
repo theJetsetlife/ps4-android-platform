@@ -1,6 +1,8 @@
 LOCAL_PATH := $(call my-dir)
 
-# build.sh stages the Mesa Android libraries under OUT_DIR.
+# build.sh stages the Mesa Android libraries under OUT_DIR and records their
+# SHA-256 in OUT_DIR/ps4-mesa/configuration.json after a complete run. Check
+# them with `provenance.py --verify` before packaging; see patches/README.md.
 
 include $(CLEAR_VARS)
 LOCAL_MODULE := libgallium_dri

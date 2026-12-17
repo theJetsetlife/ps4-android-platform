@@ -146,14 +146,14 @@ int ps4_present_hdmi(struct ps4_hdmi *output, int fd,
     if (status)
         return status;
 
-    int fallback = 0;
     if (d->current && !mode_changed && !output->synchronous) {
         status = submit_flip(d, fd, fb, cookie);
         if (status != -EINVAL)
             return status;
-        /* Some legacy DCE paths reject event flips. Remember the synchronous
-         * path only when the same framebuffer can actually be displayed. */
-        fallback = 1;
+        /* DRM also returns -EINVAL for per-frame reasons, such as a flip that
+         * changes the framebuffer format or a failed atomic check. Fall back
+         * to a modeset for this frame only and try an event flip again next
+         * time, so one transient rejection does not disable flips. */
     }
     struct drm_mode_crtc request = {
         .set_connectors_ptr = (uintptr_t)&output->connector,
@@ -165,8 +165,6 @@ int ps4_present_hdmi(struct ps4_hdmi *output, int fd,
     *retired = d->current == fb ? 0 : d->current;
     d->current = fb;
     d->last_cookie = cookie;
-    if (fallback)
-        output->synchronous = 1;
     return 1;
 }
 
@@ -234,11 +232,12 @@ int ps4_disable_hdmi(struct ps4_hdmi *output, int fd, uint32_t *retired) {
         return -EINVAL;
     if (output->display.pending)
         return -EBUSY;
-    if (output->display.current) {
-        struct drm_mode_crtc request = {.crtc_id = output->display.crtc};
-        if (ioctl(fd, DRM_IOCTL_MODE_SETCRTC, &request) < 0)
-            return -errno;
-    }
+    /* Discovery can route to a CRTC that another client (fbcon or a boot
+     * splash) left lit, before this output presented anything. Always turn
+     * the CRTC off. This is idempotent for a CRTC that is already off. */
+    struct drm_mode_crtc request = {.crtc_id = output->display.crtc};
+    if (ioctl(fd, DRM_IOCTL_MODE_SETCRTC, &request) < 0)
+        return -errno;
     *retired = output->display.current;
     *output = (struct ps4_hdmi){0};
     return 0;

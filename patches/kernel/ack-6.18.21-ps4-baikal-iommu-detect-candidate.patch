@@ -1,0 +1,48 @@
+Candidate (unbuilt, not validated on PS4 hardware): let amd_iommu_detect()
+and AMD IOMMU initialization proceed on Baikal when amd_iommu=force_isolation
+is requested, take over any translation left enabled by the previous OS
+instead of preserving it, and log when isolation was requested but no AMD
+IOMMU was detected. Without force_isolation the legacy Baikal bypass is kept.
+Apply on top of ack-6.18.21-ps4-iommu-force-isolation.patch; see
+docs/BOOT-INTEGRATION.md.
+
+--- a/drivers/iommu/amd/init.c
++++ b/drivers/iommu/amd/init.c
+@@ -1960,7 +1960,7 @@
+ 
+ 	init_translation_status(iommu);
+ 	if (translation_pre_enabled(iommu) && !is_kdump_kernel()) {
+-		if (ps4_is_baikal()) {
++		if (ps4_is_baikal() && !amd_iommu_force_isolation) {
+ 			pr_info("PS4 Baikal: IOMMU:%d pre-enabled, preserving state\n",
+ 				iommu->index);
+ 		} else {
+@@ -3263,7 +3263,8 @@
+ 	}
+ 
+ 	/* Disable any previously enabled IOMMUs */
+-	if (amd_iommu_pre_enabled && ps4_is_baikal())
++	if (amd_iommu_pre_enabled && ps4_is_baikal() &&
++	    !amd_iommu_force_isolation)
+ 		pr_info("PS4 Baikal: preserving pre-enabled IOMMU\n");
+ 	else if (!is_kdump_kernel() || amd_iommu_disabled)
+ 		disable_iommus();
+@@ -3605,7 +3606,8 @@
+ {
+ 	int ret;
+ 
+-	if (ps4_is_baikal())
++	/* Baikal keeps its legacy bypass unless isolation is requested. */
++	if (ps4_is_baikal() && !amd_iommu_force_isolation)
+ 		goto disable_snp;
+ 
+ 	if (no_iommu || (iommu_detected && !gart_iommu_aperture))
+@@ -3624,6 +3626,8 @@
+ 	return;
+ 
+ disable_snp:
++	if (amd_iommu_force_isolation && ps4sb_status() >= 0)
++		pr_err("PS4: amd_iommu=force_isolation requested but AMD IOMMU not detected; DMA is not isolated\n");
+ 	if (cc_platform_has(CC_ATTR_HOST_SEV_SNP))
+ 		cc_platform_clear(CC_ATTR_HOST_SEV_SNP);
+ }

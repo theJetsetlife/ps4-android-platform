@@ -3,13 +3,28 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <log/log.h>
 #include <poll.h>
+#include <thread>
 #include <unistd.h>
 
 namespace ps4 {
 namespace {
 ndk::ScopedAStatus ok() { return ndk::ScopedAStatus::ok(); }
 ndk::ScopedAStatus error(int code) { return ndk::ScopedAStatus::fromServiceSpecificError(code); }
+
+using Clock = std::chrono::steady_clock;
+using std::chrono::milliseconds;
+// Retry a transient HDMI probe: first after kReprobeFirst, then doubling up
+// to kReprobeMax. Startup retries for at most kStartupReprobe so the first
+// registerCallback can already report the sink. The event loop stops timer
+// retries kReprobeWindow after open or the last hotplug datagram and then
+// waits for the next uevent: each probe is a forced connector detect (EDID
+// read) under mutex_, which must not stall presents indefinitely.
+constexpr milliseconds kReprobeFirst{50};
+constexpr milliseconds kReprobeMax{1000};
+constexpr milliseconds kStartupReprobe{2000};
+constexpr milliseconds kReprobeWindow{30000};
 }
 
 ndk::ScopedAStatus ComposerClient::createLayer(int64_t in_display, int32_t in_bufferSlotCount, int64_t* _aidl_return) {
@@ -28,8 +43,11 @@ ndk::ScopedAStatus ComposerClient::createVirtualDisplay(int32_t, int32_t, g::Pix
 
 ndk::ScopedAStatus ComposerClient::destroyLayer(int64_t in_display, int64_t in_layer) {
     std::lock_guard lock(mutex_);
-    if (!hasDisplay(in_display)) return error(c::IComposerClient::EX_BAD_DISPLAY);
-    if (!layers_.erase(in_layer)) return error(c::IComposerClient::EX_BAD_LAYER);
+    // A disconnect clears layers_. Still erase a known layer if one remains,
+    // so no entry can outlive its owner across a reconnect.
+    if (in_display != kDisplay) return error(c::IComposerClient::EX_BAD_DISPLAY);
+    if (!layers_.erase(in_layer))
+        return error(connected_ ? c::IComposerClient::EX_BAD_LAYER : c::IComposerClient::EX_BAD_DISPLAY);
     display_.invalidateValidation();
     return ok();
 }
@@ -194,11 +212,13 @@ ndk::ScopedAStatus ComposerClient::getDisplayDecorationSupport(int64_t display, 
 
 ndk::ScopedAStatus ComposerClient::registerCallback(const std::shared_ptr<c::IComposerCallback>& in_callback) {
     if (!in_callback) return error(c::IComposerClient::EX_BAD_PARAMETER);
+    std::lock_guard delivery(hotplugMutex_);
     bool connected;
     {
         std::lock_guard lock(mutex_);
         callback_ = in_callback;
         connected = connected_;
+        reportedSeq_ = hotplugSeq_;
     }
     if (connected) deliverHotplug(*in_callback, kDisplay, true);
     return ok();
@@ -358,6 +378,16 @@ int ComposerClient::initialize() {
     status = display_.open("/dev/dri/card0", 0, 0, *mapper_.get(), slots_.data(),
                            slots_.size(), 0, 0);
     if (status) return status;
+    // A sink that is still settling opens headless. Give it a short, bounded
+    // time here so registerCallback can report it; the event loop keeps
+    // retrying afterwards. No other thread uses the display yet.
+    const auto giveUp = Clock::now() + kStartupReprobe;
+    for (auto delay = kReprobeFirst; display_.reprobePending() && Clock::now() < giveUp;
+         delay = std::min(delay * 2, kReprobeMax)) {
+        std::this_thread::sleep_for(std::min<Clock::duration>(delay, giveUp - Clock::now()));
+        bool connected = false;
+        display_.reprobe(connected);
+    }
     connected_ = display_.output.connector != 0;
     events_ = std::thread(&ComposerClient::eventLoop, this);
     return 0;
@@ -370,34 +400,97 @@ ComposerClient::~ComposerClient() {
     if (hotplugFd_ >= 0) ::close(hotplugFd_);
 }
 
+uint64_t ComposerClient::applyHotplug(bool connected) {
+    connected_ = connected;
+    if (!connected) {
+        vsync_ = false;
+        // destroyLayer cannot reach these once SurfaceFlinger sees the
+        // disconnect, and it creates new layers after a reconnect. Drop the
+        // old layers, the staged target and the validation result.
+        layers_.clear();
+        target_ = PreparedTarget{};
+        display_.invalidateValidation();
+    }
+    return ++hotplugSeq_;
+}
+
 void ComposerClient::eventLoop() {
+    auto reprobeDelay = kReprobeFirst;
+    auto reprobeAt = Clock::now();
+    auto reprobeUntil = reprobeAt + kReprobeWindow;
     while (!stopping_) {
         pollfd fds[] = {{display_.cache.kms_fd, POLLIN, 0}, {hotplugFd_, POLLIN, 0}};
         int ready = poll(fds, 2, 20);
         if (ready < 0 && errno == EINTR) continue;
         std::shared_ptr<c::IComposerCallback> callback;
         bool changed = false, connected = false;
+        uint64_t seq = 0;
         int64_t timestamp = 0;
         int32_t period = 0;
+        int broken = 0;
         {
             std::lock_guard lock(mutex_);
             if (ready > 0 && (fds[0].revents & POLLIN)) {
                 int cleanup = 0;
                 display_.dispatch(cleanup);
             }
-            if (ready > 0 && (fds[1].revents & POLLIN)) {
-                int result = display_.dispatchHotplug(hotplugFd_, connected);
-                if (result == 1) {
-                    connected_ = connected;
-                    changed = true;
-                    if (!connected) vsync_ = false;
-                }
+            // A transient probe error consumed its uevent. Retry on a timer
+            // until the probe gives a definite answer or kReprobeWindow ends.
+            const auto now = Clock::now();
+            bool probed = false;
+            int result = 0;
+            // POLLERR reports a netlink overflow (ENOBUFS). Reading clears it
+            // and dispatchHotplug reprobes, so the loop does not spin on it.
+            // The socket also carries unrelated uevents. Only a datagram that
+            // caused a probe may restart the window or postpone the timer.
+            if (ready > 0 && (fds[1].revents & (POLLIN | POLLERR))) {
+                result = display_.dispatchHotplug(hotplugFd_, connected, &probed);
+                if (probed)
+                    reprobeUntil = now + kReprobeWindow;
+            }
+            if (!probed && display_.reprobePending() && now >= reprobeAt && now < reprobeUntil) {
+                result = display_.reprobe(connected);
+                probed = true;
+            }
+            if (result == 1) {
+                seq = applyHotplug(connected);
+                changed = true;
+            }
+            if (!display_.reprobePending()) {
+                reprobeDelay = kReprobeFirst;
+            } else if (probed) {
+                reprobeAt = now + reprobeDelay;
+                reprobeDelay = std::min(reprobeDelay * 2, kReprobeMax);
             }
             display_.serviceVsync(vsync_, timestamp);
             period = display_.config.vsyncPeriod;
             callback = callback_;
+            // Both errors are sticky and need a new DRM connection. An unread
+            // event would also keep kms_fd readable and spin this loop.
+            broken = display_.cache.event_error ? display_.cache.event_error
+                                                : display_.cache.connection_error;
+            // An error or hangup on the KMS fd without readable events would
+            // also wake poll on every iteration.
+            if (!broken && ready > 0 && (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) &&
+                !(fds[0].revents & POLLIN))
+                broken = -EIO;
         }
-        if (callback && changed) deliverHotplug(*callback, kDisplay, connected);
+        // Restart the service: init then restarts SurfaceFlinger (onrestart),
+        // which creates a client on a fresh DRM connection.
+        LOG_ALWAYS_FATAL_IF(broken, "PS4 composer DRM connection failed (%d); restarting", broken);
+        if (changed) {
+            // registerCallback may have reported this state already; deliver
+            // each newer event once, in order, to the current callback.
+            std::lock_guard delivery(hotplugMutex_);
+            {
+                std::lock_guard lock(mutex_);
+                callback = callback_;
+            }
+            if (callback && seq > reportedSeq_) {
+                reportedSeq_ = seq;
+                deliverHotplug(*callback, kDisplay, connected);
+            }
+        }
         if (callback && timestamp > 0 && period > 0)
             deliverVsync(timestamp, *callback, kDisplay, period);
     }
@@ -461,7 +554,8 @@ int ComposerClient::execute(const c::DisplayCommand &command, int32_t index,
         c::PresentFence fence;
         fence.display = command.display;
         int cleanup = 0;
-        int status = display_.presentWithFence(target_, ++cookie_, 1000, fence.fence, cleanup);
+        int status = display_.presentWithFence(target_, ++cookie_, kPresentTimeoutMs,
+                                               fence.fence, cleanup);
         if (status) return fail(status == -EPIPE ? int(c::IComposerClient::EX_NOT_VALIDATED)
                                                : int(c::IComposerClient::EX_NO_RESOURCES));
         results.push_back(Payload::make<Payload::Tag::presentFence>(std::move(fence)));

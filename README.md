@@ -5,11 +5,10 @@ and Pro PlayStation 4 systems. This repository contains the PS4 device
 configuration, hardware services and build tools. The full AOSP source tree
 and proprietary Googlebook Ruby inputs are separate.
 
-**2026-12-17 checkpoint — NVMe migration.** The ACK kernel was staged and
-the integrated Mesa checks passed. The HDD product run was interrupted
-by request. The NVMe transfer and automatic resume were queued before
-image verification. Check the [live job](BUILDING.md#nvme-resume) before
-starting anything. Android images and physical boot remain unverified.
+**2026-12-17 checkpoint.** Product10 uses relative `out-ps4` on NVMe.
+The scratch run passed kernel extraction, VINTF and image packaging with
+retained inputs. Check the [live job](BUILDING.md#nvme-resume) for fresh
+Mesa and product results. Physical boot remains unverified.
 
 Start with the [engineering handoff](docs/HANDOFF.md). Claude sessions
 should also read [CLAUDE.md](CLAUDE.md).
@@ -20,7 +19,7 @@ should also read [CLAUDE.md](CLAUDE.md).
 | --- | --- | --- |
 | Graphics | Android 17 Mesa is pinned at `875160ed32cc5bc32777fa04870a0a57ed38c987` with a hash-checked PS4 overlay. RADV, RadeonSI, EGL and GLES passed the integrated graphics build. Composer3 acquire-fence handling and host regression coverage are present. | Installed artifact verification, GPU capabilities, buffer and fence interoperability, and HDMI output. Vulkan is not forced for HWUI or SurfaceFlinger. |
 | [Ruby Desktop](docs/RUBY-DESKTOP.md) | Input hashes and signatures were checked for build `17068098`. All four staged APKs for setup, login and the launcher match the input hashes. | Final image contents, permissions, desktop services, native bridge compatibility and runtime behavior. |
-| [Kernel](docs/BOOT-INTEGRATION.md) | ACK 6.18.21 Kbuild completed with the PS4 IOMMU policy patch; release is `6.18.21-ps4-boot-test+`. The exact kernel artifact is SHA-256 checked before product linkage. Linux 7.3.0 remains a separate experiment. | Kernel configuration/artifact qualification and hardware DMA validation remain incomplete. |
+| [Kernel](docs/BOOT-INTEGRATION.md) | ACK 6.18.21 Kbuild completed with the PS4 IOMMU policy patch; release is `6.18.21-ps4-boot-test+`. The patch has no effect on Baikal, where the pinned tree skips AMD IOMMU detection. An unbuilt Baikal detection candidate is recorded in [boot integration](docs/BOOT-INTEGRATION.md). The exact kernel artifact is SHA-256 checked before product linkage. `tools/kernel/check_cmdline.py` checks that loader arguments keep the built-in isolation. Linux 7.3.0 remains a separate experiment. | Kernel configuration/artifact qualification and hardware DMA validation remain incomplete. |
 | Product images | The product requests v4 `boot.img`, `init_boot.img` and EROFS `system.img`. It selects Android 17's generic ramdisk for first-stage init. | Verify image freshness, contents, AVB metadata and reproducibility. The actual PS4 boot chain, partition layout and loader requirements remain unqualified. |
 
 The kernel's Liverpool/Gladius firmware request paths and built-in firmware
@@ -33,8 +32,10 @@ mapping, and runtime operation on Aeolia, Belize and Baikal remain open. See
 
 For a separate build after the current job has ended, follow [BUILDING.md](BUILDING.md) to prepare the Android 17 checkout,
 Mesa toolchain, verified Ruby inputs and dedicated output directory.
-With the Android environment sourced and `PS4_PLATFORM` pointing to this
-repository, run from the AOSP root:
+Never build into the checkout's default `out`. It links to the legacy
+BOOT28 output. Use the [output mapping](BUILDING.md#output-directory-for-every-build)
+so `OUT_DIR` is set before `lunch`. With the Android environment sourced
+and `PS4_PLATFORM` pointing to this repository, run from the AOSP root:
 
 ```sh
 lunch ps4_android-cp2a-eng
@@ -64,8 +65,11 @@ The x86-64 Jaguar fence library merges display synchronization fences.
 It borrows input descriptors and transfers ownership of the result to the caller.
 
 The scanout library registers single-plane linear XRGB8888, ARGB8888, XBGR8888 or ABGR8888
-buffers on a DRM device supporting explicit framebuffer modifiers. The allocator
-owns the GEM handle. The caller must retire the framebuffer before removal.
+buffers through DRM ADDFB2. It requests the explicit linear modifier first.
+If the driver rejects that with `-EINVAL` and reports
+`DRM_CAP_ADDFB2_MODIFIERS=0`, the library registers the linear buffer with
+the implicit layout. The fallback is host-tested only and remains unconfirmed
+on PS4 hardware. The allocator owns the GEM handle. The caller must retire the framebuffer before removal.
 The legacy KMS path uses the primary plane.
 
 For DMA-BUF import, serialize calls to `ps4_import_framebuffer` on a dedicated
@@ -86,14 +90,16 @@ handle device teardown and hotplug. No present fence is synthesized.
 At startup call `ps4_discover_hdmi` on the KMS master with the target size.
 It probes HDMI-A, reuses the bound CRTC or selects an idle compatible one,
 and returns a progressive timing. Retry discovery on `-EAGAIN` after a
-topology change. Drain pending flips and tear down the old display before
+topology change. The Composer3 service also retries `-EAGAIN`, `-ENODATA`,
+`-EBUSY` and `-EINTR` on a backoff without waiting for a new uevent. Drain pending flips and tear down the old display before
 rediscovery. Keep the connection-wide event cookie increasing across probes.
 Supply a framebuffer of the selected size. The selector prefers a
 progressive sink-preferred mode, then the highest refresh rate at that size.
 Call `ps4_present_hdmi` with the same timing until a mode change. A return of
 1 means SETCRTC completed synchronously. A return of 0 requires a matching
-flip event. If a same-mode event flip returns EINVAL, the library tries
-SETCRTC and remembers that path only after success. Hardware validation remains pending.
+flip event. If a same-mode event flip returns EINVAL, the library uses
+SETCRTC for that frame only and tries an event flip again on the next
+frame. Hardware validation remains pending.
 
 On a dedicated flip-event connection, call `ps4_dispatch_flips` from the
 display thread when the fd becomes readable. It consumes one batch and
@@ -145,9 +151,12 @@ for display validation, color handling, damage, scheduling and present fences.
 
 The legacy client target must match the HDMI mode dimensions. Rebuild the
 scanout library and its consumers together when updating the import and
-slot structures. A sole DRM reader can use `ps4::waitForTarget` with a
-positive timeout and the submitted cookie outside composer locks. Timeout
-keeps the flip pending. Continue dispatching late events before releasing
+slot structures. Call `ps4::waitForTarget` with a positive timeout and the
+submitted cookie only from the one thread that touches the cache, output and
+KMS fd. A caller that shares them with other threads keeps its lock held
+while it waits. `ComposerClient::executeCommands` does this, so vsync and
+hotplug processing and other users of that lock wait up to the timeout,
+1000 ms in the service. Timeout keeps the flip pending. Continue dispatching late events before releasing
 buffers. The legacy flip event provides no Android sync-file present fence.
 
 If a DRM connection must be abandoned after an event error, stop its event

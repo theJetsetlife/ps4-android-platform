@@ -13,7 +13,10 @@ int MapperLibrary::loadDeclaredAllocator() {
     const std::string instance = std::string(IAllocator::descriptor) + "/default";
     if (!AServiceManager_isDeclared(instance.c_str()))
         return -ENOENT;
-    ndk::SpAIBinder binder(AServiceManager_checkService(instance.c_str()));
+    // The instance is declared, so init will register it. Wait for it like
+    // Gralloc5's waitForAllocator(): at boot the composer client can be
+    // created before the allocator calls addService.
+    ndk::SpAIBinder binder(AServiceManager_waitForService(instance.c_str()));
     if (!binder.get())
         return -EAGAIN;
     auto allocator = IAllocator::fromBinder(binder);

@@ -3,15 +3,60 @@
 **Updated:** 2026-12-17
 **Canonical checkout:** `/home/majorxghost/ps4-android-platform`
 **Branch:** `main`
-**Code baseline:** `fcdbe32f8b9ee624add2efdd191e1e6d73235d75`.
+**Product10 checkout:** `4c8c2576215fbf02732eed849e0473604b94dc25` plus local edits.
 The original graphics invocation began at `3a23fbe`. The product changes
 below were staged separately. The full AOSP checkout is
 `/mnt/boot28/cleanroom/android17-full`.
 
 **First action:** [inspect the NVMe job](../BUILDING.md#nvme-resume).
-At 01:11 PST rsync was copying and the user service was waiting. No
-compiler was running. Recheck live state before acting. The service
-already owns the restart and verification. Do not start a second build.
+Product10 started on 2026-12-17 at 12:24 PST. The live Soong
+process mapped relative `out-ps4` to the retained NVMe directory. Inspect
+the latest job log before continuing. Product9 stopped earlier.
+
+The first Soong phase completed 6,957 actions and Meson completed 1,487.
+Soong checked all five new ELFs and the Mesa record verified. The subsequent
+Soong invocations reloaded 3,783 and 3,805 unique header dependency records.
+The full `droid` stage began at 13:33 PST. The [Java warning work](BUILD-DEPRECATIONS.md)
+was tested separately with the live source and output protected.
+
+## Product10 pre-flight
+
+- Recreated both [overlays](../hardware/ps4/graphics/mesa/patches/README.md)
+  from the pinned sources. Reapplication reproduced all 36 Mesa and 8
+  minigbm files. Synced hardware and device trees passed source checks.
+  The isolated-UID Gralloc4 lookup in frameworks/native now checks once
+  instead of polling. Test service timing separately.
+- Replayed saved commands in scratch storage. All 34 Mesa and 15 minigbm
+  object commands passed without diagnostics. All 51 graphics steps
+  (including checks on the old Mesa ELFs), 38 APEX policy tests, the
+  vendor context check and host SELinux tests passed. The old graph's
+  Treble labeling stamp only records a skip for the nested vendor layout.
+- Reproduced missing vendor manifest and frozen framework allocator errors.
+  With the Android 17 device manifest, compatibility matrix and allocator
+  fragment assembled in scratch, all four VINTF checks passed. Android's
+  zstd extracted 2098 settings and kernel release 6.18.21-ps4-boot-test+.
+  Added vendor and ODM policy packages after finding the old image file
+  list omitted them despite staged files being present.
+- Replayed all 51 missing host zstd compilations, nine other native host
+  links, 26 Go links, both Metalava stub generations, six current API
+  comparisons, boot JAR package validation, release configuration and
+  provenance generation. The merged module index parsed with 88,828
+  entries. Three Gralloc4 variants were warning-free. The existing
+  Android host init verifier from the preserved eng-out tree accepted
+  both graphics service files individually. Full init validation is open.
+- The relative product graph had 208,429 leaf inputs. Only the five
+  Mesa files awaiting staging were absent. All 141 Mesa C++ commands
+  passed the platform-header check (140 syntax checks and one object).
+  All eight mapper imports matched the retained vendor libui.
+- Replayed the new graph in scratch. Both framework services compiled,
+  linked and installed. All four VINTF checks passed. The 2,720-entry
+  system image passed the expanded payload checks including shipping
+  API 37, board API 202604, both service labels and policy files. The
+  preserved host init verifier accepted all 77 packed init files with
+  their passwd and property contexts. This rehearsal used retained Mesa
+  binaries. The earlier v4 boot and init_boot rehearsal also used retained
+  inputs. Verify fresh images and the completed Mesa record separately.
+  No physical test was run.
 
 Read [`requests.md`](../requests.md), [`AGENTS.md`](../AGENTS.md), the relevant skill, and the subsystem notes before continuing. This handoff records verified state; it is not evidence that an unbuilt feature works.
 
@@ -33,7 +78,7 @@ Read [`requests.md`](../requests.md), [`AGENTS.md`](../AGENTS.md), the relevant 
 
 The [Ruby compatibility review](RUBY-DESKTOP.md) identifies the four desktop entry APKs, Quickstep callbacks, distinct EC and serviceability parcel layouts and the native bridge profiles. The conditional desktop imports passed host selection and signature checks. Check the staged product graph, permission dependencies and installed bytes before claiming integration.
 
-Android 17's `IComposerCallback.aidl` requires serialized `onHotplugEvent` calls and permits callback reentry. The current Composer registration and event-loop paths can call `deliverHotplug` concurrently after releasing their shared state mutex. This is a source-level contract gap, not evidence that a historical callback storm came from this race. Review a serialized, ordered callback design without holding the display-state mutex over Binder, and validate concurrent registration, disconnect, reentry and shutdown before claiming a fix.
+Android 17's `IComposerCallback.aidl` requires serialized `onHotplugEvent` calls and permits callback reentry. The current Composer registration and event-loop paths can call `deliverHotplug` concurrently after releasing their shared state mutex. This is a source-level contract gap, not evidence that a historical callback storm came from this race. A source fix is now in the checkout (2026-12-17). It adds a dedicated `hotplugMutex_`, taken before `mutex_` and never held under it. Both delivery paths hold it across `onHotplugEvent`, and a sequence number keeps the event thread from re-delivering a state that registration already reported. Device calls made from inside the callback take only `mutex_`, so reentry cannot deadlock. A reentrant `registerCallback` would deadlock, but SurfaceFlinger does not make one. It passes `-fsyntax-only` with the product's expanded Soong flags (clang-r584948b, `-Wall -Wextra -Werror`). Product10 includes the synced fix. Android 17's goldfish HWC3 has the same unserialized pattern (`registerCallback` against `DrmClient::handleHotplug`), so it is not a reference for this contract. Still validate concurrent registration, disconnect, reentry and shutdown before claiming a fix.
 
 The PS4 EC hardware backing was adapted from legacy BOOT28 commit `729daaf76023b60efe95031fb653ee682917b84e` into `device/sony/ps4/ec`. Its fake-sysfs host test passes, including rejection of out-of-range temperatures and a missing LED brightness node without creating a file. It is a standalone library, not a registered or product-selected service. The legacy Binder server still needs review of VINTF stability, method and parcel behavior, service registration, narrowly scoped SELinux policy, and hardware/units before integration; the Java serviceability parcel is a distinct type. Android 17's stability header warns against manually claiming VINTF stability without equivalent versioned interface checks. No hardware behavior or Ruby runtime is validated by the host test.
 
@@ -52,7 +97,7 @@ product graph's inputs. Static export inspection confirmed RADV's `HMI`,
 EGL's `eglGetProcAddress` and both GLES entry sets. The integrated Soong
 graphics preflight succeeded in 31m11.75s. Product checks remain open.
 
-The [minigbm overlay](../hardware/ps4/graphics/mesa/patches/README.md#minigbm)
+The product8 predecessor of the [minigbm overlay](../hardware/ps4/graphics/mesa/patches/README.md#minigbm)
 reproduces all five files used by product8. The new source check
 passed against that checkout separately. The product8 invocation predates the
 automatic check. Preserve `dri_gbm.c` and the four tracked modifications.
@@ -63,7 +108,7 @@ The user stopped the HDD `droid` run at 22:14 PST on December 16 to move
 outputs to NVMe. Preserve `work/product8.log` and the HDD tree. The first
 copy ended before the target directory and kernel arrived. Product9 resumed
 the transfer. Check its mirror verification before trusting any copied file.
-The [warning candidates](../patches/android17/README.md) remain separate.
+See the [warning patch history](../patches/android17/README.md) for subsequent edits.
 
 The regenerated Kati graph selects Soong's x86-64 `init_first_stage` for
 `ramdisk/init`, one of 12 ramdisk inputs. Check the packed archive after
@@ -85,9 +130,136 @@ The verification targets are v4 `boot.img`, `init_boot.img` and EROFS
 board AVB configuration. Determine the real loader, mount and trust chain
 before acceptance. Do not reuse legacy boot arguments.
 
+### Product9 failure and resume (2026-12-17)
+
+- **Command:** `ps4-product9-nvme.service` ran `work/droid-nvme.sh`.
+- **Result:** `NVMe job exit 1` at 11:29:48 PST after 8h59m, with 127367
+  steps done, 1 failed and 3010 remaining. No images were written.
+- **Failed action:** `check_vintf_all_intermediates/kernel_configs.txt`.
+  `extract_kernel.py` reported that it could not extract the kernel configs
+  or release.
+- **Cause:** the ACK 6.18.21 bzImage uses `CONFIG_KERNEL_ZSTD=y`. Android 17's
+  `extract_kernel.py` only decompresses gzip, xz, bzip2 and lz4. The
+  embedded configuration is present (`CONFIG_IKCONFIG=y`).
+- **Fix in the AOSP checkout `build/make`** (local and uncommitted; the
+  originals are saved outside the tree):
+  - `tools/extract_kernel.py` adds a `zstd -d -c` entry for magic `28 b5 2f fd`.
+  - `core/Makefile` passes `zstd:$(HOST_OUT_EXECUTABLES)/zstd` next to `lz4`.
+    That is AOSP's own `external/zstd` host binary; it is not on the build
+    `PATH` allowlist.
+  - The pre-existing local `core/config.mk` change is untouched.
+  - Run against the staged kernel, the patched script extracts 2098 config
+    lines and release `6.18.21-ps4-boot-test+`. The config shows
+    `CONFIG_IOMMU_DEFAULT_DMA_STRICT=y`.
+- **Sync:** the repository's `hardware/ps4/composer`, `hardware/ps4/graphics`
+  and `device/sony/ps4/sepolicy` were synced into the AOSP checkout. A
+  backup of the previous copies is at
+  `~/ps4-sync-backups/aosp-ps4-before-sync-2026-12-17.tgz`.
+  `ps4_android.mk` was unchanged and matched.
+- **Resume:** started at 11:32 PST as `ps4-product9-nvme-resume.service`,
+  running the same script against the same NVMe output. Nothing was cleaned
+  or reset.
+- **Stopped:** the resume was stopped at 11:54:51 PST on the user's request,
+  at 1405/137105 steps, after it began recompiling everything.
+
+### Every build recompiles from zero: root cause (2026-12-17)
+
+- **Symptom:** every siso run since December 16 starts with
+  `deps_log ... paths=0, deps=0` and recompiles every C/C++ step. The log
+  shows `need failed to load deps: missing deps in depfile/depslog`.
+  `.siso_deps` stays at 16 bytes, an empty legacy header, for the whole run.
+- **Cause:** `OUT_DIR=/mnt/boot28/ps4-native-06a5fc8/out` is absolute and
+  outside the source tree, so every ninja output path is absolute. Siso
+  v1.5.8 (`prebuilts/siso`) records no header dependencies for absolute
+  output paths.
+- **Reproduction:** [`tools/siso/deps_abs_vs_rel.sh`](../tools/siso/deps_abs_vs_rel.sh) is a two-file toy build, run under the
+  exact nsjail flags soong_ui uses.
+  - With absolute output paths, every rebuild recompiles 2 of 2 files and
+    the deps log stays at 16 bytes.
+  - With relative paths, a no-change build runs 0 steps, a header edit
+    rebuilds 2, and the deps log grows.
+- **Ruled out:** nsjail, bwrap, the separate output mount, `remote: true`
+  in the siso step config, failed runs, the recompact path, and the local
+  Soong `--config_repo_dir` change.
+- **Fix:** build with a relative `OUT_DIR` inside the checkout. Do not use
+  the default `out`, which is the legacy BOOT28 symlink. Bind the NVMe tree
+  at that path. The first build after the switch recompiles everything once,
+  because every command line changes. Later builds are incremental.
+
+## Repository review and fixes (2026-12-17)
+
+A whole-repository review covered seven areas. Each finding was then
+checked by a separate reviewer: 19 were confirmed, 16 judged plausible
+and 4 refuted. All 35 confirmed and plausible findings were addressed in
+the working tree. A separate reviewer then checked each group's diff.
+None of this is in the product9 build, which compiles the AOSP tree's
+own copy of `hardware/ps4` and `device/sony/ps4`.
+
+- **SELinux:** `file_contexts` entries now match `/(vendor|system/vendor)`,
+  because vendor is nested in `system.img`. The vendor DT_NEEDED closure of
+  Mesa EGL/GLES/Vulkan and `mapper.minigbm.so` is labeled
+  `same_process_hal_file`. The minigbm allocator service is labeled
+  `hal_graphics_allocator_default_exec`. `checkfc` accepted the file against
+  the product's `precompiled_sepolicy`. `verify_product.py` now reads the
+  packed labels from `system.img` and fails closed.
+- **Composer:** `onrestart restart surfaceflinger`; bounded reprobe after
+  transient HDMI discovery errors; startup without a display; a retained
+  present when no client target is staged; a fatal restart after sticky
+  DRM event errors; createClient waits for the previous client's DRM
+  release; per-display state is cleared on disconnect; the allocator
+  lookup waits for registration. Hotplug delivery stays serialized
+  through `hotplugMutex_`.
+- **KMS:** an `-EINVAL` page flip falls back for one frame only;
+  `ps4_disable_hdmi` always disables; ADDFB2 drops the modifier flag only
+  for LINEAR when `DRM_CAP_ADDFB2_MODIFIERS` reports 0; `edid_test` runs.
+- **Mesa/minigbm:** `build.sh` always checks the minigbm overlay, uses
+  the platform libc++ headers, removes stale output and writes the build
+  record last. `provenance.py` sees hidden index flags, ignored files and
+  global attributes. At review time the Mesa and minigbm overlay patches and their pins
+  were unchanged. Dormant GBM and plane-order defects are guarded and
+  documented instead. The archived product8 record predates the minigbm fields.
+  Both overlays were refreshed after review. The new product10 record
+  passed `provenance.py --verify` for all five compiled libraries.
+- **Kernel:** `check_fragments.py` rejects absent not-set symbols;
+  `tools/kernel/check_cmdline.py` checks loader lines for arguments that
+  disable isolation, including bootconfig. The Baikal
+  `amd_iommu_detect()` bypass is addressed by the separate, unbuilt
+  candidate `patches/kernel/ack-6.18.21-ps4-baikal-iommu-detect-candidate.patch`.
+  The built patch and the kernel artifact are unchanged.
+- **Product tools:** the kernel release comes from the packaged bzImage
+  header, and `ro.*` overrides are checked across all loaded build.prop
+  files.
+
+Checks after the review fixes: `python3 -B -m unittest discover -s tools/tests -t .`
+ran 67 tests OK (2 skipped; the IOMMU model needs `PS4_ACK_SOURCE` and
+passes 22 tests with it). The CMake host graphics suite
+(`-DPS4_GRAPHICS_HOST_TESTS=ON -DLIBDRM_SOURCE=<AOSP>/external/libdrm`)
+passed 9 of 9. `composer_target_test` and `client_target_test` passed, also
+under ASan and UBSan. The six changed Composer and graphics C++ sources pass
+`-fsyntax-only` with the product's expanded Soong flags (`-Wall -Wextra
+-Werror`). Reviewers mutation-checked the new tests against the old code.
+The product10 follow-up run passed all 67 tests with the ACK source
+required. The nine host graphics tests also passed.
+
+Open items from the review:
+- `adb_debug.prop` and the ramdisk property sources are not checked.
+- Derived `ro.product.*` identity properties are not checked.
+- The implicit-layout ADDFB2 fallback has not been confirmed on hardware.
+- No host harness exists for `ComposerClient` or the service. Reprobe
+  timing, fatal restart and createClient teardown need runtime tests.
+  The service compiled and linked in the product10 prerequisite stage.
+- The Baikal IOMMU candidate patch is unbuilt and needs Baikal evidence
+  before it enters a product kernel. Capture the real loader command line
+  and run `check_cmdline.py` against it.
+- Next action: follow the product10 rebuild with these
+  changes copied into the AOSP tree's `device/sony/ps4` and `hardware/ps4`,
+  then run `verify_product.py` to check the packed SELinux labels.
+- In-process KMS reopen is not implemented; the service restarts instead.
+- The Baikal candidate needs IVRS and firmware evidence before it is built.
+
 ## Immediate next work
 
-1. **Follow product9 through verification.** Use the [job instructions](../BUILDING.md#nvme-resume).
+1. **Follow product10 through verification.** Use the [job instructions](../BUILDING.md#nvme-resume).
    Check the full log for errors and warnings. Host fixtures rejected
    stale init, wrong boot versions and patch dates, a debug marker, modified
    RADV and altered Ruby inputs. No real product images have passed these

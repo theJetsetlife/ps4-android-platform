@@ -1,13 +1,62 @@
 # Android 17 warning-fix candidates
 
-The changes below are candidates for review against Android 17. The [NVMe resume](../../BUILDING.md#nvme-resume)
-retains the product8 overlay. These candidates are not staged. Do not edit the live
-source during a build. Mesa provenance requires an exact patch match, so
-review and integrate accepted changes into the canonical overlay before
-staging them for a subsequent build. Preserve the same output tree.
+The current [graphics overlays](../../hardware/ps4/graphics/mesa/patches/README.md)
+include the Mesa and minigbm warning fixes. Do not stack the earlier
+candidate patches below on top of them. The isolated UID Gralloc4 change is
+applied separately in the Android 17 `frameworks/native` checkout. The
+historical tests below describe the candidates, not the current product.
+
+The Android 17 `build/make` checkout at `5ce6f787337d0223710bf7d4a16dbe6d2a35f777`
+needs [kernel zstd extraction](kernel-zstd.patch) for ACK 6.18.21. This
+uses Android's host zstd target as an explicit build dependency.
+
+## API 37 compiler and Java annotations
+
+Product10 started with the original cp2a Java toolchain. The following
+fixes passed isolated tests while the job ran. Do not edit its inputs
+during the build. Apply each patch only at its indicated AOSP project
+root, after checking the revision and running `git apply --check`.
+
+| Project | Pinned commit | Patch |
+| --- | --- | --- |
+| external/cronet | `e184145f12ee023d07372bd6db33341b671cee27` | [Cronet](cronet-annotation-classpath.patch) |
+| packages/modules/Wifi | `67beff9acf0e91046d2a9a36a68cb06ef263d1f1` | [WifiDialog](wifi-annotation-classpath.patch) |
+| packages/modules/AdServices | `4bf3dbecdfbe7a8d7b1f9721aae72565bed1dedd` | [AdServices](adservices-annotation-classpath.patch) |
+| packages/modules/NetworkStack | `928a826ae4887ce0e5d3c7209870e238cacbf548` | [NetworkStack](networkstack-annotation-classpath.patch) |
+| tools/platform-compat | `19ce1c9d406cec9feaf76618e7d772113883d73f` | [Java 21 processor](unsupportedappusage-java21.patch) |
+
+These five module classpaths need compile-time annotation definitions.
+Cronet's generator now adds the dependencies to the two affected targets.
+The generator's postprocessor and formatter reproduced the two changed
+library lists. NetworkStack needs the relocated VisibleForTesting class
+and enum, so its helper uses Jar Jar to retain and rename just those two
+classes. The helper is a compile-time dependency. The annotation processor
+uses Java 21, matching its Soong target and the adjacent ChangeIdProcessor.
+See [diagnostics](../../docs/BUILD-DEPRECATIONS.md) for the test scope.
+
+For the API 37 D8/R8 warning, keep `--min-api 37`. The
+[compiler wrapper](../../tools/with_android17_r8.sh) checks both Git
+revisions and the SHA-256 pins of the compiler, map and SPDX metadata.
+It mounts those files read-only in a private namespace. The cp2a Java
+wrappers and platform libraries stay in use. Obtain
+[AOSP prebuilts/r8](https://android.googlesource.com/platform/prebuilts/r8/+/7966fc3f199dd167c1a7acc9ea5fa62241e58b7a)
+in separate storage with commit `7966fc3f199dd167c1a7acc9ea5fa62241e58b7a`.
+Invoke from the AOSP root within the [NVMe mapping](../../BUILDING.md#nvme-resume)
+with `OUT_DIR=out-ps4` and the PS4 lunch environment already set.
+
+```sh
+"$PS4_PLATFORM/tools/with_android17_r8.sh" "$R8_QPR2" \
+    build/soong/soong_ui.bash --make-mode d8 r8
+```
+
+Use that same wrapper on subsequent build invocations to keep the tool
+inputs consistent. Do not replace built host JARs by hand.
+
+## Historical graphics candidates
 
 | Patch | AOSP project and base revision | Warning and change | Verification still required |
 | --- | --- | --- | --- |
+| `minigbm-hidl-allocator-indices.patch` | minigbm `ce79bbee67b3e2ea7abb110e1415e9ceceaa6471` | Uses size_t for HIDL allocator iteration and rollback. Separate from the PS4 AIDL product overlay. | Link the HIDL service and test partial allocation rollback if selected. |
 | `minigbm-handle-data-size.patch` | `external/minigbm` `ce79bbee67b3e2ea7abb110e1415e9ceceaa6471` | Replaces `offsetof` on the non-standard-layout `cros_gralloc_handle` with the same `sizeof(handle) - sizeof(native_handle_t)` size calculation already used by `cros_gralloc_driver.cc`. | Link the mapper and allocator and check Android buffer imports. |
 | `frameworks-gralloc4-check-service.patch` | `frameworks/native` `ae266dcb706d083868578cfedce381ef44488a07` | Uses `AServiceManager_checkService` in Gralloc4's isolated-UID branch. Android 17 r1 Binder docs define this as immediate/nonblocking; regular callers retain `waitForService`. | Check service startup with both caller types, especially absent or late services. The isolated path no longer polls for five seconds. |
 | `mesa-radeonsi-cxx-primitive-map.patch` | `external/mesa3d` `875160ed32cc5bc32777fa04870a0a57ed38c987` | Replaces the C99-indexed array in C++ with an explicit switch preserving all 16 primitive-to-register mappings and the bounds assertion. This location is outside the PS4 overlay hunk in the dirty source file. | Link RadeonSI and test draws and invalid input handling. |
@@ -34,7 +83,7 @@ Android Clang r584948b's `llvm-dis` showed identical non-metadata IR for
 all fifteen minigbm objects. For each Gralloc4 object the only non-metadata
 differences were the isolated lookup call and its declaration. The regular
 `waitForService` path remained intact. Keep that candidate separate pending
-Binder startup tests. No candidate is in the running build.
+Binder startup tests. Product10 incorporates this lookup at the source level.
 
 Host ASan/UBSan checks passed for the PS4 minigbm and client-target tests
 with mocked DRM calls. A separate host exercise of Android 17's

@@ -98,12 +98,20 @@ int main(void) {
     assert(!h.synchronous && h.display.current == 10 && !old);
     set_error = 0;
     assert(ps4_present_hdmi(&h, 3, m, 0, 11, -1, 2, &old) == 1);
-    assert(h.synchronous && old == 10 && flips == 3);
+    assert(!h.synchronous && old == 10 && flips == 3 && sets == 3);
+    /* A rejected flip falls back for one frame only. The next frame tries
+     * an event flip again. */
     assert(ps4_present_hdmi(&h, 3, m, 0, 12, -1, 3, &old) == 1);
-    assert(old == 11 && flips == 3);
-    h.synchronous = flip_error = 0;
+    assert(!h.synchronous && old == 11 && flips == 4 && sets == 4);
+    /* A caller-forced synchronous output never submits a flip. */
+    h.synchronous = 1;
+    flip_error = 0;
+    assert(ps4_present_hdmi(&h, 3, m, 0, 12, -1, 4, &old) == 1);
+    assert(!old && flips == 4 && sets == 5);
+    h.synchronous = 0;
+    h.display.last_cookie = 3; /* Reuse the original cookie sequence. */
     assert(ps4_present_hdmi(&h, 3, m, 1, 13, -1, 4, &old) == 1);
-    assert(old == 12 && flips == 3);
+    assert(old == 12 && flips == 4);
     assert(!ps4_present_hdmi(&h, 3, m, 0, 14, -1, 5, &old));
     assert(h.display.pending == 14 && h.display.current == 13);
     assert(ps4_present_hdmi(&h, 3, m, 1, 15, -1, 6, &old) == -EBUSY);
@@ -118,5 +126,8 @@ int main(void) {
     assert(!old && h.display.current == 14 && !h.display.pending);
     flip_error = EINVAL;
     assert(ps4_present_hdmi(&h, 3, m, 0, 14, -1, 7, &old) == 1);
-    assert(!old && h.display.current == 14 && h.synchronous);
+    assert(!old && h.display.current == 14 && !h.synchronous);
+    flip_error = 0;
+    assert(!ps4_present_hdmi(&h, 3, m, 0, 15, -1, 8, &old));
+    assert(h.display.pending == 15 && h.display.current == 14);
 }

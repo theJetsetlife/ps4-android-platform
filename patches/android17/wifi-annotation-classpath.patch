@@ -1,0 +1,10 @@
+--- a/WifiDialog/Android.bp
++++ b/WifiDialog/Android.bp
+@@ -23,6 +23,7 @@
+     certificate: ":com.android.wifi.dialog.certificate",
+
+     libs: [
++        "framework-annotations-lib",
+         "framework-bluetooth.stubs.module_lib",
+         "framework-telecom.stubs.module_lib",
+         "framework-wifi.impl",

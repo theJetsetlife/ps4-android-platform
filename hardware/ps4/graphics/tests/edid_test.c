@@ -35,7 +35,7 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
         assert(op == DRM_IOCTL_MODE_GETPROPBLOB);
         struct drm_mode_get_blob *b = arg;
         assert(b->blob_id == 12);
-        b->length = 128;
+        b->length = scenario == 2 ? 100 : 128;
         if (b->data) memset((void *)(uintptr_t)b->data, 0x5a, b->length);
     }
     return 0;
@@ -48,6 +48,8 @@ int main(void) {
     assert(ps4_read_edid(9, 3, data, 64, &size) == -ENOSPC && !size);
     scenario = 1; calls = 0;
     assert(ps4_read_edid(9, 3, data, sizeof(data), &size) == -EAGAIN && calls == 2);
+    scenario = 2;
+    assert(ps4_read_edid(9, 3, data, sizeof(data), &size) == -ENODATA && !size);
     scenario = 0;
     assert(!ps4_read_edid(9, 3, data, sizeof(data), &size));
     assert(size == 128 && data[0] == 0x5a && data[127] == 0x5a);

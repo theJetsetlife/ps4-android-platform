@@ -26,19 +26,26 @@ actual_kernel_sha256=$(sha256sum "$PS4_KERNEL_IMAGE" | cut -d ' ' -f 1)
     exit 1
 }
 # Android 17's extractor does not handle this zstd-compressed x86 bzImage.
-# Read the Linux banner from Kbuild's sibling vmlinux in the same output tree.
-kernel_release=$(python3 -c '
-from pathlib import Path
-import re, sys
-image = Path(sys.argv[1])
-if len(image.parents) < 4:
-    raise SystemExit("unexpected Kbuild bzImage path")
-vmlinux = image.parents[3] / "vmlinux"
-if not vmlinux.is_file():
-    raise SystemExit(f"missing Kbuild vmlinux for {image}")
-match = re.search(rb"Linux version ([0-9]+\.[0-9]+\.[0-9]+[^\x00 ]*)", vmlinux.read_bytes())
+# Read the release from the hashed bzImage itself: the x86 boot protocol's
+# setup header stores an uncompressed kernel_version string, pointed to by the
+# 16-bit field at 0x20E relative to 0x200 (Documentation/arch/x86/boot.rst).
+kernel_release=$(python3 -I -c '
+import re, struct, sys
+image = open(sys.argv[1], "rb").read()
+if len(image) < 0x210 or image[0x1FE:0x200] != b"\x55\xaa" or image[0x202:0x206] != b"HdrS":
+    raise SystemExit("PS4_KERNEL_IMAGE is not an x86 bzImage")
+if struct.unpack_from("<H", image, 0x206)[0] < 0x200:
+    raise SystemExit("bzImage boot protocol is too old to carry kernel_version")
+pointer = struct.unpack_from("<H", image, 0x20E)[0]
+if not pointer:
+    raise SystemExit("bzImage has no kernel_version string")
+start = pointer + 0x200
+end = image.find(b"\0", start, start + 512)
+if end < 0:
+    raise SystemExit("unterminated bzImage kernel_version string")
+match = re.fullmatch(rb"([0-9]+\.[0-9]+\.[0-9]+[^\x00 ]*) .*", image[start:end], re.DOTALL)
 if not match:
-    raise SystemExit(f"no Linux version banner in {vmlinux}")
+    raise SystemExit("unexpected bzImage kernel_version string")
 print(match.group(1).decode())
 ' "$PS4_KERNEL_IMAGE")
 [[ $kernel_release == 6.18.21* ]] || {
@@ -74,6 +81,7 @@ hardware/ps4/graphics/mesa/build.sh \
     android.hardware.graphics.composer3-service.ps4 \
     android.hardware.graphics.allocator-service.minigbm mapper.minigbm libvulkan \
     NexusLauncherRelease Login SetupWizardPrebuilt_cl3b SetupWizardDesktopPrebuilt_cl3b
+python3 -B hardware/ps4/graphics/mesa/provenance.py --verify "$out/ps4-mesa"
 space
 build/soong/soong_ui.bash --make-mode droid
 

@@ -15,6 +15,7 @@ cc_binary {
         "libbinder_ndk",
         "libcutils",
         "libdl",
+        "liblog",
         "libps4_scanout",
     ],
     header_libs: ["libdrm_headers", "libimapper_stablec"],

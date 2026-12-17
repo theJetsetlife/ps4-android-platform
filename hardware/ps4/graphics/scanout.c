@@ -21,6 +21,28 @@ static int validate_layout(const struct ps4_scanout_buffer *b) {
     return 0;
 }
 
+static int add_framebuffer(int fd, const struct ps4_scanout_buffer *b,
+                           uint32_t flags, uint32_t *framebuffer) {
+    struct drm_mode_fb_cmd2 request = {
+        .width = b->width, .height = b->height, .pixel_format = b->format,
+        .handles = {b->handle}, .pitches = {b->pitch}, .offsets = {b->offset},
+        .flags = flags,
+        .modifier = {flags & DRM_MODE_FB_MODIFIERS ? b->modifier : 0},
+    };
+    if (ioctl(fd, DRM_IOCTL_MODE_ADDFB2, &request) < 0)
+        return -errno;
+    *framebuffer = request.fb_id;
+    return 0;
+}
+
+/* Return 1 or 0 for the reported capability, or negative errno. */
+static int modifiers_supported(int fd) {
+    struct drm_get_cap cap = {.capability = DRM_CAP_ADDFB2_MODIFIERS};
+    if (ioctl(fd, DRM_IOCTL_GET_CAP, &cap) < 0)
+        return -errno;
+    return cap.value != 0;
+}
+
 int ps4_register_framebuffer(int fd, const struct ps4_scanout_buffer *b,
                              uint32_t *framebuffer) {
     if (fd < 0 || !b || !framebuffer || !b->handle)
@@ -28,15 +50,15 @@ int ps4_register_framebuffer(int fd, const struct ps4_scanout_buffer *b,
     int status = validate_layout(b);
     if (status)
         return status;
-    struct drm_mode_fb_cmd2 request = {
-        .width = b->width, .height = b->height, .pixel_format = b->format,
-        .handles = {b->handle}, .pitches = {b->pitch}, .offsets = {b->offset},
-        .flags = DRM_MODE_FB_MODIFIERS, .modifier = {b->modifier},
-    };
-    if (ioctl(fd, DRM_IOCTL_MODE_ADDFB2, &request) < 0)
-        return -errno;
-    *framebuffer = request.fb_id;
-    return 0;
+    status = add_framebuffer(fd, b, DRM_MODE_FB_MODIFIERS, framebuffer);
+    /* Drivers that set fb_modifiers_not_supported (amdgpu legacy DCE and DC
+     * before GFX9) reject the modifier flag with -EINVAL. Only then, and only
+     * when the driver reports no modifier support, register a linear buffer
+     * with the implicit layout. Non-linear modifiers are rejected above. */
+    if (status == -EINVAL && b->modifier == DRM_FORMAT_MOD_LINEAR &&
+        modifiers_supported(fd) == 0)
+        status = add_framebuffer(fd, b, 0, framebuffer);
+    return status;
 }
 
 int ps4_remove_framebuffer(int fd, uint32_t framebuffer) {

@@ -22,6 +22,7 @@ If a new explicit user instruction changes the baseline, follow the latest instr
 - Model board, init, VINTF and AIDL HAL integration on the matching Android 17 implementation in `device/google/cuttlefish` and `hardware/interfaces`. Adapt contracts to PS4 hardware rather than copying another device's behavior.
 - Keep Treble boundaries and SELinux enforcing. Never grant broad `sysfs` or `proc` access. Label only required device paths, using specific `/sys/devices/...` entries in `genfs_contexts`.
 - Do not edit generated files in `out/`. Use Soong, Kbuild, Meson or the installed Android CLI for the artifact it owns. Prefer targeted module builds such as `m <module>` over full-tree builds.
+- Set `OUT_DIR` explicitly before `lunch`, as in [the output mapping](BUILDING.md#output-directory-for-every-build). The AOSP checkout's default `out` links to the legacy BOOT28 `eng-out` tree. Never build there. Start `m` only after the NVMe job has ended and no `soong_ui`, `siso` or `ninja` process runs.
 
 ## PS4 platform boundaries
 

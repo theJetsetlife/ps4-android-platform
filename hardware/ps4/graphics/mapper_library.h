@@ -14,7 +14,9 @@ public:
 
     // Use the suffix returned by the graphics allocator.
     int load(const char *suffix);
-    // Discover the default allocator without blocking the display thread.
+    // Load the mapper named by the declared default allocator. Blocks until
+    // that allocator registers, so call it from a Binder thread or startup,
+    // never from the display thread. Returns -ENOENT when none is declared.
     int loadDeclaredAllocator();
     const AIMapper *get() const { return mapper_; }
 

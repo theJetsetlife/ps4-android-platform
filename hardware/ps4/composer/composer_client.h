@@ -5,6 +5,7 @@
 #include "../graphics/mapper_library.h"
 #include <array>
 #include <atomic>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -17,6 +18,10 @@ namespace drm = aidl::android::hardware::drm;
 
 class ComposerClient final : public c::BnComposerClient {
 public:
+    // onClosed runs after the destructor has released the DRM master, the
+    // hotplug socket and the mapper, so a successor client can open them.
+    explicit ComposerClient(std::function<void()> onClosed = {})
+        : closed_{std::move(onClosed)} {}
     ~ComposerClient() override;
     int initialize();
     ndk::ScopedAStatus createLayer(int64_t in_display, int32_t in_bufferSlotCount, int64_t* _aidl_return) override;
@@ -71,11 +76,27 @@ public:
     ndk::ScopedAStatus getLuts(int64_t in_display, const std::vector<c::Buffer>& in_buffers, std::vector<c::Luts>* _aidl_return) override;
     ndk::ScopedAStatus getDisplayKnownVsyncSample(int64_t in_display, c::VsyncSample* _aidl_return) override;
 private:
+    struct ClosedNotifier {
+        std::function<void()> notify;
+        ~ClosedNotifier() { if (notify) notify(); }
+    };
     static constexpr int64_t kDisplay = 0;
     bool hasDisplay(int64_t id) const { return id == kDisplay && connected_; }
     void eventLoop();
+    // Apply a probed connection change under mutex_. Returns the sequence
+    // number to deliver through the serialized hotplug path.
+    uint64_t applyHotplug(bool connected);
     int execute(const c::DisplayCommand &command, int32_t index,
                 std::vector<c::CommandResultPayload> &results);
+    // Declared first so it is destroyed last, after every other member.
+    ClosedNotifier closed_;
+    // Serializes onHotplugEvent delivery (IComposerCallback contract). Lock
+    // order: hotplugMutex_ before mutex_; never hold mutex_ across Binder.
+    // mutex_ is held across the whole of executeCommands, including the
+    // acquire-fence, flip and vblank waits in presentWithFence (bounded by
+    // kPresentTimeoutMs). Vsync and hotplug processing in the event thread
+    // and every other display call wait behind a present for that long.
+    std::mutex hotplugMutex_;
     std::mutex mutex_;
     MapperLibrary mapper_;
     ComposerDisplay display_;
@@ -86,10 +107,13 @@ private:
     std::thread events_;
     std::atomic<bool> stopping_ = false;
     bool connected_ = false;
+    uint64_t hotplugSeq_ = 0;     // guarded by mutex_
+    uint64_t reportedSeq_ = 0;    // guarded by hotplugMutex_
     bool vsync_ = false;
     int hotplugFd_ = -1;
     int64_t nextLayer_ = 1;
     uint64_t cookie_ = 0;
+    static constexpr int kPresentTimeoutMs = 1000;
 };
 
 }

@@ -58,8 +58,11 @@ int deliverVsync(int64_t timestampNs,
 int deliverHotplug(aidl::android::hardware::graphics::composer3::IComposerCallback &callback,
                    int64_t displayId, bool connected);
 
-// Optional synchronous path on the sole DRM reader. Never hold a composer
-// lock while waiting. A timeout leaves both buffers owned by the display.
+// Optional synchronous path on the sole DRM reader. The waiting thread must
+// be the only one touching the cache, output and KMS fd until it returns, so
+// a caller that shares them keeps its lock held. Everything else that needs
+// that lock then waits for up to timeoutMs. A timeout leaves both buffers
+// owned by the display.
 int waitForTarget(ps4_target_cache &cache, ps4_hdmi &output, uint64_t cookie,
                   int timeoutMs, int &cleanupError);
 }

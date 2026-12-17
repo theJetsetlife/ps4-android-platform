@@ -31,6 +31,51 @@ index be84519520ea69b1b4a94f74a1e9457e7de2091c..6d091e63d3dd2e301de56bdabfde4a07
 +	if (!priv->dri)
 +		return 0;
 +
+diff --git a/cros_gralloc/cros_gralloc_helpers.h b/cros_gralloc/cros_gralloc_helpers.h
+index ba024d795ad5ec62d42e183ab3f15d53bfc04e8c..3940e2ac218e682a26cdefe8d359ddbaac39084b 100644
+--- a/cros_gralloc/cros_gralloc_helpers.h
++++ b/cros_gralloc/cros_gralloc_helpers.h
+@@ -57,0 +58,2 @@ constexpr uint32_t cros_gralloc_magic = 0xABCDDCBA;
++// fds[] directly follows the packed native_handle_t base, so the base size is
++// the offset of fds[0]; offsetof on this non-standard-layout type is ill-formed.
+@@ -59 +61 @@ constexpr uint32_t handle_data_size =
+-    ((sizeof(struct cros_gralloc_handle) - offsetof(cros_gralloc_handle, fds[0])) / sizeof(int));
++    ((sizeof(struct cros_gralloc_handle) - sizeof(native_handle_t)) / sizeof(int));
+diff --git a/cros_gralloc/gralloc0/gralloc0.cc b/cros_gralloc/gralloc0/gralloc0.cc
+index 8f97b2121150179e1218341d5fa52dc9e6407e8e..28c56f8c1e7c4d03d0d412f31ddec5d9e7b65da7 100644
+--- a/cros_gralloc/gralloc0/gralloc0.cc
++++ b/cros_gralloc/gralloc0/gralloc0.cc
+@@ -562,2 +562,2 @@ struct gralloc0_module HAL_MODULE_INFO_SYM = {
+-                .validateBufferSize = NULL,
+-                .getTransportSize = NULL,
++		.getTransportSize = NULL,
++		.validateBufferSize = NULL,
+diff --git a/cros_gralloc/gralloc4/CrosGralloc4Mapper.cc b/cros_gralloc/gralloc4/CrosGralloc4Mapper.cc
+index 56b92d3d5910d4e7553de31c7a247ad98e273302..2692041a70f283f445a149ba8381700580b28c3b 100644
+--- a/cros_gralloc/gralloc4/CrosGralloc4Mapper.cc
++++ b/cros_gralloc/gralloc4/CrosGralloc4Mapper.cc
+@@ -267,2 +267,6 @@ Return<void> CrosGralloc4Mapper::lock(void* rawBuffer, uint64_t cpuUsage, const
+-    if (region.width > crosHandle->width) {
+-        ALOGE("Failed to lock. Invalid region: width greater than buffer width (%d vs %d).",
++    struct rectangle rect = {static_cast<uint32_t>(region.left), static_cast<uint32_t>(region.top),
++                             static_cast<uint32_t>(region.width),
++                             static_cast<uint32_t>(region.height)};
++
++    if (rect.width > crosHandle->width) {
++        ALOGE("Failed to lock. Invalid region: width greater than buffer width (%d vs %u).",
+@@ -274,2 +278,2 @@ Return<void> CrosGralloc4Mapper::lock(void* rawBuffer, uint64_t cpuUsage, const
+-    if (region.height > crosHandle->height) {
+-        ALOGE("Failed to lock. Invalid region: height greater than buffer height (%d vs %d).",
++    if (rect.height > crosHandle->height) {
++        ALOGE("Failed to lock. Invalid region: height greater than buffer height (%d vs %u).",
+@@ -281,4 +284,0 @@ Return<void> CrosGralloc4Mapper::lock(void* rawBuffer, uint64_t cpuUsage, const
+-    struct rectangle rect = {static_cast<uint32_t>(region.left), static_cast<uint32_t>(region.top),
+-                             static_cast<uint32_t>(region.width),
+-                             static_cast<uint32_t>(region.height)};
+-
+@@ -584 +584 @@ Return<void> CrosGralloc4Mapper::get(const cros_gralloc_buffer* crosBuffer,
+-        for (auto plane = 0; plane < num_planes; plane++) {
++        for (uint32_t plane = 0; plane < num_planes; plane++) {
 diff --git a/drv.c b/drv.c
 index b74ed99ff96c9548e10672aa996016409143628e..ad4282fbe30cc33cb5594a75abcdfe70a48b3050 100644
 --- a/drv.c

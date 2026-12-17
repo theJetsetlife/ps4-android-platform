@@ -10,19 +10,17 @@ fi
 
 top=$ANDROID_BUILD_TOP
 provenance=$(dirname "$(realpath "$0")")/provenance.py
-source_options=()
-for target in "$@"; do
-    case "$target" in
-        android.hardware.graphics.allocator-service.minigbm|mapper.minigbm|libminigbm_gralloc)
-            source_options=(--minigbm)
-            break
-            ;;
-    esac
-done
-python3 "$provenance" "$top" "${source_options[@]}"
 out_arg=${OUT_DIR:-out}
 if [[ $out_arg = /* ]]; then out=$out_arg; else out=$top/$out_arg; fi
 work=$out/ps4-mesa
+# Drop the previous libraries and build record first. A failed or
+# interrupted run, including a failed source check after a pin change,
+# must not leave earlier output for Android.mk to install.
+rm -rf "$work/prebuilts" "$work/prebuilts.new"
+rm -f "$work/configuration.json" "$work/configuration.pending.json"
+# The product always installs the minigbm allocator and mapper, so every run
+# checks the pinned Mesa and minigbm overlays, whatever targets follow.
+python3 "$provenance" "$top"
 toolchain=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64
 meson=${MESON:-meson}
 for tool in "$meson" ninja pkg-config patchelf python3; do
@@ -56,14 +54,28 @@ mkdir -p "$work" "$work/deps/lib/pkgconfig"
 # Platform static libraries may contain LLVM bitcode. Link them with the
 # matching AOSP linker, which can also link the NDK-generated objects. Use
 # Android's platform libc++ headers and runtime so Mesa's mapper calls share
-# the same C++ ABI as libui.
-platform_ld=${PS4_MESA_PLATFORM_LD:-$top/prebuilts/clang/host/linux-x86/clang-r584948b/bin/ld.lld}
+# the same C++ ABI as libui. Select the Clang release Soong uses for the
+# product (LLVM_PREBUILTS_VERSION, else RELEASE_BUILD_CLANG_VERSION) and
+# mirror its header order for the platform libc++ module: the target
+# __config_site first, then that release's libc++ headers. The LLVM 8 copy
+# under external/ does not match the libc++.so runtime and must not be used.
+clang_version=${LLVM_PREBUILTS_VERSION:-$(cd "$top" && build/soong/soong_ui.bash --dumpvar-mode RELEASE_BUILD_CLANG_VERSION)}
+[[ $clang_version =~ ^clang-r[0-9]+[a-z]*$ ]] || {
+    echo "Could not determine the product Clang release (got '$clang_version')." >&2
+    exit 1
+}
+# Soong takes its tools from LLVM_PREBUILTS_BASE, but the libc++ module (and
+# its exported headers) always comes from the prebuilts/clang/host/linux-x86
+# project, whatever that base is.
+clang_dir=${LLVM_PREBUILTS_BASE:-$top/prebuilts/clang/host}/linux-x86/$clang_version
+[[ $clang_dir = /* ]] || clang_dir=$top/$clang_dir
+libcxx_dir=$top/prebuilts/clang/host/linux-x86/$clang_version
+platform_ld=${PS4_MESA_PLATFORM_LD:-$clang_dir/bin/ld.lld}
 [[ -x $platform_ld ]] || { echo "Set PS4_MESA_PLATFORM_LD to the AOSP linker." >&2; exit 1; }
-libcxx_headers=$top/prebuilts/clang/host/linux-x86/clang-r584948b/android_libc++/platform/x86_64/include/c++/v1
-libcxx_includes=$top/external/libcxx/include
-libcxxabi_includes=$top/external/libcxxabi/include
+libcxx_config_site=$libcxx_dir/android_libc++/platform/x86_64/include/c++/v1
+libcxx_headers=$libcxx_dir/include/c++/v1
 libcxx_runtime=$out/soong/.intermediates/prebuilts/clang/host/linux-x86/libc++/android_vendor_x86_64_shared/libc++.so
-[[ -d $libcxx_headers && -d $libcxx_includes && -f $libcxx_runtime ]] || {
+[[ -f $libcxx_config_site/__config_site && -f $libcxx_headers/__config && -f $libcxx_runtime ]] || {
     echo "The Android 17 platform libc++ headers or runtime are missing." >&2
     exit 1
 }
@@ -72,9 +84,8 @@ export PS4_MESA_TOP=$top PS4_MESA_TOOLCHAIN=$toolchain PS4_MESA_WORK=$work
 export PS4_MESA_ELF=$out/soong/.intermediates/external/elfutils/libelf/android_x86_64_static/libelf.a
 export PS4_MESA_ZSTD=$out/soong/.intermediates/external/zstd/libzstd/android_x86_64_static/libzstd.a
 export PS4_MESA_LIBCXX=$libcxx_runtime
+export PS4_MESA_LIBCXX_CONFIG_SITE=$libcxx_config_site
 export PS4_MESA_LIBCXX_HEADERS=$libcxx_headers
-export PS4_MESA_LIBCXX_INCLUDES=$libcxx_includes
-export PS4_MESA_LIBCXXABI_INCLUDES=$libcxxabi_includes
 export PS4_MESA_OUT=$out
 python3 - <<'PY'
 import os
@@ -107,9 +118,9 @@ includes = [
 ]
 flags = ["-march=btver2", "-mno-avx2", "-mno-bmi2", "-mno-fma"]
 flags += ["-I" + str(top / p) for p in includes]
-flags += ["-nostdinc++", "-isystem", os.environ["PS4_MESA_LIBCXX_HEADERS"]]
-flags += ["-isystem", os.environ["PS4_MESA_LIBCXX_INCLUDES"]]
-flags += ["-isystem", os.environ["PS4_MESA_LIBCXXABI_INCLUDES"]]
+# The same order as Soong's androidLibcxxHeaderDirs("platform", "x86_64").
+flags += ["-nostdinc++", "-isystem", os.environ["PS4_MESA_LIBCXX_CONFIG_SITE"]]
+flags += ["-isystem", os.environ["PS4_MESA_LIBCXX_HEADERS"]]
 generated_root = out / "soong/.intermediates/hardware/interfaces/graphics/common"
 generated_include_dirs = set()
 aidl_header = generated_root / "aidl/android.hardware.graphics.common-V7-ndk-source/gen/include/aidl/android/hardware/graphics/common/BufferUsage.h"
@@ -205,16 +216,17 @@ setup "$work/mesa" "$top/external/mesa3d" \
     -Dopengl=false -Dgles1=enabled -Dgles2=enabled -Dexpat=disabled \
     -Dxmlconfig=disabled -Dzstd=disabled -Dbuild-tests=false
 "$meson" introspect --buildoptions "$work/mesa" |
-    python3 "$provenance" "$top" "$work/configuration.json" "${source_options[@]}"
+    python3 "$provenance" "$top" "$work/configuration.pending.json"
 "$meson" compile -C "$work/mesa" \
     vulkan_radeon gallium_dri EGL_mesa GLESv1_CM GLESv2
 
-mkdir -p "$work/prebuilts"
+staging=$work/prebuilts.new
+mkdir "$staging"
 stage() {
     local source=$1 name=$2
-    cp -L "$source" "$work/prebuilts/$name"
-    patchelf --remove-rpath --set-soname "$name" "$work/prebuilts/$name"
-    "$toolchain/bin/llvm-strip" --strip-unneeded "$work/prebuilts/$name"
+    cp -L "$source" "$staging/$name"
+    patchelf --remove-rpath --set-soname "$name" "$staging/$name"
+    "$toolchain/bin/llvm-strip" --strip-unneeded "$staging/$name"
 }
 stage "$work/mesa/src/gallium/targets/dri/libgallium_dri.so" libgallium_dri.so
 stage "$work/mesa/src/egl/libEGL_mesa.so" libEGL_mesa.so
@@ -222,15 +234,20 @@ stage "$work/mesa/src/mesa/glapi/es1api/libGLESv1_CM.so" libGLESv1_CM_mesa.so
 stage "$work/mesa/src/mesa/glapi/es2api/libGLESv2.so" libGLESv2_mesa.so
 stage "$work/mesa/src/amd/vulkan/libvulkan_radeon.so" vulkan.radeon.so
 # Meson may give EGL or GLES a versioned SONAME. Match the Android names.
-for file in "$work"/prebuilts/*.so; do
+for file in "$staging"/*.so; do
     for mapping in 'libEGL_mesa.so.1:libEGL_mesa.so' \
                    'libGLESv1_CM.so.1:libGLESv1_CM_mesa.so' \
                    'libGLESv2.so.2:libGLESv2_mesa.so'; do
         patchelf --replace-needed "${mapping%%:*}" "${mapping#*:}" "$file"
     done
 done
+mv "$staging" "$work/prebuilts"
 
 # Run Android's prebuilt ELF and dependency checks immediately after staging.
 # This catches ABI or DT_NEEDED mismatches before the much larger product build.
 (cd "$top" && build/soong/soong_ui.bash --make-mode \
     libgallium_dri libEGL_mesa libGLESv1_CM_mesa libGLESv2_mesa vulkan.radeon)
+
+# Only now record the library digests with the source identities. Without
+# configuration.json, `provenance.py --verify "$work"` rejects the libraries.
+python3 "$provenance" "$top" --finalize "$work"

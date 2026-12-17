@@ -1,6 +1,10 @@
 """Host checks for PS4 product identity and graphics loader configuration."""
 
 from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -41,25 +45,30 @@ class SystemProductTest(unittest.TestCase):
                 product.verify_system_properties(prop, "2026-06-01")
             for key, value in properties.items():
                 line = f"{key}={value}\n"
-                for change in ("", f"{key}=wrong\n", line + f"{key} = wrong\n"):
+                for change in ("", f"{key}=wrong\n", line + f"{key} = wrong\n",
+                               line + f"{key}\r=wrong\n", f"{key}={value}\x1c\n"):
                     with self.subTest(key=key, change=change), self.assertRaises(ValueError):
                         prop.write_text(contents.replace(line, change))
                         product.verify_system_properties(prop, "2026-06-05")
 
 
 class GraphicsProductTest(unittest.TestCase):
-    def test_driver_selection(self):
+    def test_vendor_api_and_driver_selection(self):
         with TemporaryDirectory() as folder:
             prop = Path(folder) / "build.prop"
             vulkan = "ro.hardware.vulkan=radeon\n"
             egl = "ro.hardware.egl=mesa\n"
-            prop.write_text("# vendor properties\n" + vulkan + egl)
-            product.verify_driver_properties(prop)
-            for contents in (egl, vulkan, vulkan + egl + vulkan,
-                             vulkan + "ro.hardware.egl=angle\n"):
+            api = "ro.product.first_api_level=37\nro.board.api_level=202604\n"
+            prop.write_text("# vendor properties\n" + api + vulkan + egl)
+            product.verify_vendor_properties(prop)
+            for contents in (api + egl, api + vulkan, api + vulkan + egl + vulkan,
+                             api + vulkan + "ro.hardware.egl=angle\n",
+                             api.replace("37", "10000") + vulkan + egl,
+                             api.replace("202604", "202504") + vulkan + egl,
+                             vulkan + egl):
                 with self.subTest(contents=contents), self.assertRaises(ValueError):
                     prop.write_text(contents)
-                    product.verify_driver_properties(prop)
+                    product.verify_vendor_properties(prop)
 
     @patch.object(product.subprocess, "check_output")
     def test_presentation_flag_contract(self, dump):
@@ -77,3 +86,187 @@ class GraphicsProductTest(unittest.TestCase):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, "fifo_latest"):
                 dump.return_value = others + change
                 product.verify_vulkan_flags(Path("out"), cache)
+
+
+class PropertyOverrideTest(unittest.TestCase):
+    def test_later_partitions_keep_values(self):
+        expected = {"ro.adb.secure": "1", "ro.build.type": "eng"}
+        product.verify_no_overrides({"/system/product/etc/build.prop": None,
+                                     "/system/vendor/build.prop": "ro.vendor.x=1\n",
+                                     "/system/product/build.prop": "ro.build.type=eng\n"},
+                                    expected)
+        # init ends lines only at '\n' and trims '\r', '\v' and '\f' around keys.
+        for text in ("ro.adb.secure=0\n", " ro.adb.secure = 0\n", "ro.adb.secure\r=0\n",
+                     "ro.adb.secure\v=0\n", "ro.adb.secure\f=0\n", "ro.adb.secure=1\x1c\n",
+                     "ro.adb.secure=1\nro.adb.secure=0\n", "ro.build.type=userdebug\n",
+                     "import /odm/etc/extra.prop\n"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                product.verify_no_overrides({"/system/system_ext/etc/build.prop": text},
+                                            expected)
+
+    def test_init_load_order(self):
+        # Driver properties are owned by vendor/build.prop; only files init
+        # loads after it may override them.
+        self.assertNotIn("vendor/build.prop", product.VENDOR_PROPERTY_FILES)
+        self.assertNotIn("system_ext/etc/build.prop", product.VENDOR_PROPERTY_FILES)
+        for path in ("vendor/odm/etc/build.prop", "product/etc/build.prop"):
+            self.assertIn(path, product.VENDOR_PROPERTY_FILES)
+        self.assertEqual(product.LATER_PROPERTY_FILES[-3], "product/etc/build.prop")
+
+
+def xattr_entry(index, name, value):
+    data = struct.pack("<BBH", len(name), index, len(value)) + name + value
+    return data + b"\0" * (-len(data) % 4)
+
+
+def erofs_image(shared=(), inline=(), extended=False, incompat=1, mode=0o100644, size=7):
+    """Build a minimal EROFS image with one inode (nid 0) at block 1."""
+    image = bytearray(3 * 4096)
+    struct.pack_into("<IIIBB", image, 1024, 0xE0F5E1E2, 0, 0, 12, 0)
+    struct.pack_into("<II", image, 1024 + 40, 1, 0)
+    struct.pack_into("<I", image, 1024 + 80, incompat)
+    ids = []
+    offset = 2048
+    for entry in shared:
+        image[offset:offset + len(entry)] = entry
+        ids.append(offset // 4)
+        offset += len(entry)
+    body = struct.pack("<IB7x", 0, len(ids)) + struct.pack(f"<{len(ids)}I", *ids)
+    body += b"".join(inline)
+    icount = (len(body) - 12) // 4 + 1
+    if extended:
+        inode = struct.pack("<HHHHQ", 1, icount, mode, 0, size).ljust(64, b"\0")
+    else:
+        inode = struct.pack("<HHHHI", 0, icount, mode, 1, size).ljust(32, b"\0")
+    image[4096:4096 + len(inode) + len(body)] = inode + body
+    return bytes(image), len(body)
+
+
+class SelinuxLabelTest(unittest.TestCase):
+    LABEL = b"u:object_r:same_process_hal_file:s0\0"
+
+    def label(self, data, ibody, facts=None):
+        facts = {"nid": 0, "size": 7, "xattr_size": ibody, "type": "regular file",
+                 **(facts or {})}
+        with TemporaryDirectory() as folder:
+            image = Path(folder) / "system.img"
+            image.write_bytes(data)
+            with patch.object(product, "erofs_lookup", return_value=facts):
+                return product.selinux_label(image, "/system/vendor/lib64/libdrm.so")
+
+    def test_shared_and_inline_labels(self):
+        selinux = xattr_entry(6, b"selinux", self.LABEL)
+        capability = xattr_entry(6, b"capability", b"\1" * 20)
+        user = xattr_entry(1, b"selinux", b"u:object_r:system_file:s0")
+        for kwargs in (dict(shared=[selinux]), dict(inline=[selinux]),
+                       dict(shared=[capability], inline=[user, selinux]),
+                       dict(inline=[selinux], extended=True)):
+            with self.subTest(kwargs=kwargs):
+                self.assertEqual(self.label(*erofs_image(**kwargs)),
+                                 "u:object_r:same_process_hal_file:s0")
+
+    def test_fails_closed(self):
+        selinux = xattr_entry(6, b"selinux", self.LABEL)
+        cases = (
+            (erofs_image(), {}),
+            (erofs_image(inline=[xattr_entry(1, b"selinux", self.LABEL)]), {}),
+            (erofs_image(inline=[xattr_entry(0x80, b"selinux", self.LABEL)]), {}),
+            (erofs_image(inline=[selinux, selinux]), {}),
+            (erofs_image(inline=[selinux], incompat=0x81), {}),
+            (erofs_image(inline=[selinux], mode=0o120777), {}),
+            (erofs_image(inline=[selinux]), {"type": "symlink file"}),
+            (erofs_image(inline=[selinux]), {"size": 8}),
+            (erofs_image(inline=[selinux]), {"xattr_size": 0}),
+        )
+        for (data, ibody), facts in cases:
+            with self.subTest(facts=facts), self.assertRaises(ValueError):
+                self.label(data, ibody, facts)
+
+    def test_required_labels(self):
+        labels = product.SELINUX_LABELS
+        for path in ("vendor/lib64/egl/libEGL_mesa.so", "vendor/lib64/hw/vulkan.radeon.so",
+                     "vendor/lib64/hw/mapper.minigbm.so", "vendor/lib64/libui.so",
+                     "vendor/lib64/android.hardware.graphics.allocator@3.0.so",
+                     "vendor/lib64/libaconfig_storage_read_api_cc.so"):
+            self.assertEqual(labels[path], "u:object_r:same_process_hal_file:s0")
+        self.assertEqual(
+            labels["vendor/bin/hw/android.hardware.graphics.composer3-service.ps4"],
+            "u:object_r:ps4_composer_exec:s0")
+        self.assertEqual(labels["system_ext/bin/hwservicemanager"],
+                         "u:object_r:hwservicemanager_exec:s0")
+        self.assertEqual(labels["system_ext/bin/hw/android.hidl.allocator@1.0-service"],
+                         "u:object_r:hal_allocator_default_exec:s0")
+        with patch.object(product, "selinux_label", side_effect=lambda image, path: labels[
+                path.removeprefix("/system/")]):
+            product.verify_selinux_labels(Path("system.img"))
+        with patch.object(product, "selinux_label",
+                          return_value="u:object_r:vendor_file:s0"), \
+                self.assertRaisesRegex(ValueError, "vendor_file"):
+            product.verify_selinux_labels(Path("system.img"))
+
+    @patch.object(product.subprocess, "run")
+    def test_dump_erofs_lookup(self, run):
+        found = ("Path : /system/b\nSize: 2  On-disk size: 2  regular file\n"
+                 "NID: 47   Links: 1   Layout: 2   Compression ratio: 100.00%\n"
+                 "Inode size: 64   Xattr size: 16\n")
+        run.return_value = SimpleNamespace(stdout=found, stderr="")
+        self.assertEqual(product.erofs_lookup("img", "/system/b"),
+                         {"size": 2, "type": "regular file", "nid": 47, "xattr_size": 16})
+        directory = found.replace("/system/b", "/system").replace("regular file", "directory")
+        symlink = found.replace("/system/b", "/system/l").replace("regular file", "symlink file")
+
+        def miss(path):
+            return SimpleNamespace(stdout="", stderr=f"<E> erofs: read inode failed @ {path}\n")
+
+        # A plain miss is absence only below a real directory.
+        run.side_effect = [miss("/system/x"), SimpleNamespace(stdout=directory, stderr="")]
+        self.assertIsNone(product.erofs_lookup("img", "/system/x"))
+        run.side_effect = [miss("/system/n/x"), miss("/system/n"),
+                           SimpleNamespace(stdout=directory, stderr="")]
+        self.assertIsNone(product.erofs_lookup("img", "/system/n/x"))
+        run.side_effect = [miss("/system/l/x"), SimpleNamespace(stdout=symlink, stderr="")]
+        with self.assertRaisesRegex(ValueError, "symlink file"):
+            product.erofs_lookup("img", "/system/l/x")
+        run.side_effect = None
+        for stdout, stderr in (
+            ("", "<E> erofs: bogus dirent @ nid 47\n<E> erofs: read inode failed @ /system/x\n"),
+            ("", "<E> erofs: read inode failed @ /system/y\n"),
+            ("", ""),
+            (found, "<E> erofs: something\n"),
+            ("Path : /system/x\n", ""),
+        ):
+            with self.subTest(stdout=stdout, stderr=stderr), self.assertRaises(ValueError):
+                run.return_value = SimpleNamespace(stdout=stdout, stderr=stderr)
+                product.erofs_lookup("img", "/system/x")
+
+
+class KernelReleaseTest(unittest.TestCase):
+    """The release guard in build_product.sh reads the hashed bzImage itself."""
+
+    def release(self, data):
+        script = (Path(product.__file__).parent / "build_product.sh").read_text()
+        code = re.search(r"kernel_release=\$\(python3 -I -c '\n(.*?)\n' \"\$PS4_KERNEL_IMAGE\"\)",
+                         script, re.DOTALL).group(1)
+        with TemporaryDirectory() as folder:
+            image = Path(folder) / "bzImage"
+            image.write_bytes(data)
+            return subprocess.run([sys.executable, "-I", "-c", code, image],
+                                  capture_output=True, text=True)
+
+    def bzimage(self, version, protocol=0x20F, magic=b"HdrS"):
+        data = bytearray(0x2000)
+        data[0x1FE:0x200] = b"\x55\xaa"
+        data[0x202:0x206] = magic
+        struct.pack_into("<HH", data, 0x206, protocol, 0)
+        struct.pack_into("<H", data, 0x20E, 0x1000 - 0x200)
+        data[0x1000:0x1000 + len(version) + 1] = version + b"\0"
+        return bytes(data)
+
+    def test_release_from_setup_header(self):
+        result = self.release(self.bzimage(b"6.18.21-android17-ps4 (builder@host) #1 SMP"))
+        self.assertEqual((result.returncode, result.stdout), (0, "6.18.21-android17-ps4\n"))
+        for data in (self.bzimage(b"6.18.21 (b@h) #1", magic=b"HdrX"),
+                     self.bzimage(b"6.18.21 (b@h) #1", protocol=0x1FF),
+                     self.bzimage(b"Linux version 6.18.21"), b"\0" * 0x400):
+            with self.subTest(data=data[0x1000:0x1020]):
+                self.assertNotEqual(self.release(data).returncode, 0)

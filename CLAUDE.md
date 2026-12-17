@@ -10,8 +10,12 @@ acting on any snapshot.
 ## First session on the build host
 
 1. Run the [read-only job checks](BUILDING.md#nvme-resume). A user service
-   handles the transfer check, incremental product build and verification.
+   handles the Mesa rebuild, product build and verification.
    Do not start another build or rerun the local migration script.
+   The log's `Product10 exit` line is authoritative. An unloaded unit
+   reports success but means the outcome is unknown. Run any later
+   `lunch` or `m` only through the [output mapping](BUILDING.md#output-directory-for-every-build),
+   never in the checkout's default `out`.
    If the host is unavailable, report that live state is unknown.
 2. Follow the first failed action in the log. An interrupt in product8
    was intentional. Preserve both trees, logs, caches and the dirty ACK

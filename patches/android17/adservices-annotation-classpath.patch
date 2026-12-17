@@ -1,0 +1,10 @@
+--- a/adservices/service/Android.bp
++++ b/adservices/service/Android.bp
+@@ -46,6 +46,7 @@
+     libs: [
+         "framework-configinfrastructure.stubs.module_lib",
+         "framework-adservices.impl",
++        "keepanno-annotations",
+         // Workaround for b/262282035. Needed to access the SdkSandboxManagerLocal.
+         "service-sdksandbox.impl",
+     ],

@@ -6,8 +6,10 @@
 uncommitted IOMMU changes and untracked firmware inputs preserved in the
 separate kernel worktree.
 **Mesa:** Android 17 r1 manifest `0f75e1b6c1a74142563cebbc254004c984893892`,
-`external/mesa3d` `875160ed32cc5bc32777fa04870a0a57ed38c987`, PS4 overlay SHA-256
+`external/mesa3d` `875160ed32cc5bc32777fa04870a0a57ed38c987`, product8 overlay SHA-256
 `a3c3218355faeed256ea6e14debbfdf172ec2957bcd4cdf4b323226e3b46846f`.
+
+See the [current graphics overlay hashes](../hardware/ps4/graphics/mesa/patches/README.md) for the subsequent warning fixes.
 
 This note records source and artifact evidence. It does not establish PS4 GPU
 execution, display output, Vulkan conformance, or equal physical validation on
@@ -56,11 +58,20 @@ still needs an observed PCI inventory. Keep all IDs enabled and test each
 family rather than treating the currently available console as the product
 definition.
 
+Southbridge revision (Aeolia, Belize or Baikal) is a separate axis from the
+product line and GPU ASIC; this repository has no verified mapping between
+them, and Baikal is reported (unverified here) on some Slim as well as Pro
+boards. The kernel distinguishes only Baikal from "Aeolia or Belize", by the
+PCI device ID at `00:14.4` in `x86_ps4_early_setup()`, and that choice gates
+AMD IOMMU detection (see [boot integration](BOOT-INTEGRATION.md)). Record
+the `00:14.4` and GPU PCI IDs for each console rather than inferring the
+southbridge from its model.
+
 | Family target | Driver-selected ASIC path | Firmware requested by the pinned kernel | Source-level status | Hardware validation |
 | --- | --- | --- | --- | --- |
-| Original / Fat (Aeolia) | Liverpool for IDs `9920`, `9922`, or `9923` | `liverpool_{pfp,me,ce,mec,mec2,rlc,sdma,sdma1}.bin`; `liverpool_refresh_uvd.bin`; `liverpool_vce.bin` | Request and init paths present; embedded in `bzImage` | Not tested |
-| Slim (Belize) | Liverpool for IDs `9920`, `9922`, or `9923` | Same Liverpool set | Shared Liverpool path; exact device/revision mapping is not observed here | Not tested |
-| Pro (Baikal) | Gladius for ID `9924` | `gladius_a_{pfp,me,ce,mec,mec2}.bin` or `gladius_b_{pfp,me,ce,mec,mec2}.bin`; common `gladius_rlc.bin`, `gladius_{sdma,sdma1,uvd,vce}.bin` | Both CP sets are requested as alternatives; mode selects one at runtime | Not tested |
+| Original / Fat | Liverpool for IDs `9920`, `9922`, or `9923` | `liverpool_{pfp,me,ce,mec,mec2,rlc,sdma,sdma1}.bin`; `liverpool_refresh_uvd.bin`; `liverpool_vce.bin` | Request and init paths present; embedded in `bzImage` | Not tested |
+| Slim | Liverpool for IDs `9920`, `9922`, or `9923` | Same Liverpool set | Shared Liverpool path; exact device/revision mapping is not observed here | Not tested |
+| Pro | Gladius for ID `9924` | `gladius_a_{pfp,me,ce,mec,mec2}.bin` or `gladius_b_{pfp,me,ce,mec,mec2}.bin`; common `gladius_rlc.bin`, `gladius_{sdma,sdma1,uvd,vce}.bin` | Both CP sets are requested as alternatives; mode selects one at runtime | Not tested |
 
 The names group firmware by IP block:
 

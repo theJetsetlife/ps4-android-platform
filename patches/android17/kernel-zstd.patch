@@ -1,0 +1,24 @@
+diff --git a/core/Makefile b/core/Makefile
+index 39cad66a4443bfe6cf8d06e53e82e53bb0e30ae5..678b76f7a8ee5624f39c241217daefb700f1a795 100644
+--- a/core/Makefile
++++ b/core/Makefile
+@@ -5581,6 +5581,7 @@ my_board_extracted_kernel :=
+ # Algorithms that are in the script but not in this list will be found in PATH.
+ my_decompress_tools := \
+     lz4:$(HOST_OUT_EXECUTABLES)/lz4 \
++    zstd:$(HOST_OUT_EXECUTABLES)/zstd \
+
+
+ # BOARD_KERNEL_VERSION can be used to override the values extracted
+diff --git a/tools/extract_kernel.py b/tools/extract_kernel.py
+index 44fbcdfd3e3153cad8f643f38add18faf18ec19e..d61c0e5876522b62a199a41b0e6281d5d1d13dee 100755
+--- a/tools/extract_kernel.py
++++ b/tools/extract_kernel.py
+@@ -30,6 +30,7 @@ COMPRESSION_ALGO = (
+     (["xz", "-d"], b'\3757zXZ\000'),
+     (["bzip2", "-d"], b'BZh'),
+     (["lz4", "-d", "-l"], b'\002\041\114\030'),
++    (["zstd", "-d", "-c"], b'\050\265\057\375'),
+
+     # These are not supported in the build system yet.
+     # (["unlzma"], b'\135\0\0\0'),
