@@ -8,9 +8,11 @@ and proprietary Googlebook Ruby inputs are separate.
 **Status — integrated product build in progress.** The ACK 6.18.21 kernel has
 been rebuilt and linked into the product build; the pinned Android 17 Mesa
 overlay compiled RADV, RadeonSI, EGL and GLES. The full `droid` build is still
-running. No completed verification image, PS4 boot, or physical console
-operation is claimed. See the [engineering handoff](docs/HANDOFF.md) for
-evidence and remaining work.
+pending. The existing build process is compiling Android/Mesa prerequisites
+in the retained output tree; it will run Mesa staging and ELF checks before
+starting `droid`. No completed verification image, PS4 boot, or physical
+console operation is claimed. See the [engineering handoff](docs/HANDOFF.md)
+for evidence and remaining work.
 
 ## Platform status
 
@@ -19,7 +21,7 @@ evidence and remaining work.
 | Graphics | Android 17 Mesa is pinned at `875160ed32cc5bc32777fa04870a0a57ed38c987` with a hash-checked PS4 overlay. RADV, RadeonSI, EGL and GLES compiled in the current run. Composer3 acquire-fence handling and host regression coverage are present. | Installed artifact verification, GPU capabilities, buffer and fence interoperability, and HDMI output. Vulkan is not forced for HWUI or SurfaceFlinger. |
 | [Ruby Desktop](docs/RUBY-DESKTOP.md) | Input hashes and signatures were checked for build `17068098`. The Android build graph selects four signed apps for setup, login and the launcher. | Installed bytes, permissions, desktop services, native bridge compatibility and runtime behavior. |
 | [Kernel](docs/BOOT-INTEGRATION.md) | ACK 6.18.21 Kbuild completed with the PS4 IOMMU policy patch; release is `6.18.21-ps4-boot-test+`. The exact kernel artifact is SHA-256 checked before product linkage. Linux 7.3.0 remains a separate experiment. | Kernel configuration/artifact qualification and hardware DMA validation remain incomplete. |
-| Product images | Android v4 `boot.img` and `init_boot.img` generation is enabled for verification; the full product build is running. | Verify image freshness, contents, AVB metadata and reproducibility. The actual PS4 boot chain, partition layout and loader requirements remain unqualified. |
+| Product images | Android v4 `boot.img` and `init_boot.img` generation is enabled for verification; the current prerequisite stage has not reached the product image targets. | Verify image freshness, contents, AVB metadata and reproducibility. The actual PS4 boot chain, partition layout and loader requirements remain unqualified. |
 
 The kernel's Liverpool/Gladius firmware request paths and built-in firmware
 embedding have been checked against the current `bzImage`. Provenance for an

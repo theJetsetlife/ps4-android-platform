@@ -35,7 +35,7 @@ native_targets=(
     "$out_arg/soong/.intermediates/system/logging/liblog/liblog/android_vendor_x86_64_shared/liblog.so"
     "$out_arg/soong/.intermediates/hardware/libhardware/libhardware/android_x86_64_shared/libhardware.so"
     "$out_arg/soong/.intermediates/system/core/libsync/libsync/android_x86_64_shared/libsync.so"
-    "$out_arg/soong/.intermediates/frameworks/native/libs/nativewindow/libnativewindow/android_x86_64_shared/libnativewindow.so"
+    "$out_arg/soong/.intermediates/frameworks/native/libs/nativewindow/libnativewindow/android_vendor_x86_64_shared/libnativewindow.so"
     "$out_arg/soong/.intermediates/frameworks/native/libs/ui/libui/android_vendor_x86_64_shared/libui.so"
     "$out_arg/soong/.intermediates/external/libdrm/libdrm/android_vendor_x86_64_shared/libdrm.so"
     "$out_arg/soong/.intermediates/external/libdrm/amdgpu/libdrm_amdgpu/android_vendor_x86_64_shared/libdrm_amdgpu.so"
@@ -143,7 +143,9 @@ modules = {
     "log": soong / "system/logging/liblog/liblog/android_vendor_x86_64_shared/liblog.so",
     "hardware": soong / "hardware/libhardware/libhardware/android_x86_64_shared/libhardware.so",
     "sync": soong / "system/core/libsync/libsync/android_x86_64_shared/libsync.so",
-    "nativewindow": soong / "frameworks/native/libs/nativewindow/libnativewindow/android_x86_64_shared/libnativewindow.so",
+    # Mesa is packaged as a vendor prebuilt; use the vendor ABI stub so its
+    # Android native-window imports match the symbols declared to Soong.
+    "nativewindow": soong / "frameworks/native/libs/nativewindow/libnativewindow/android_vendor_x86_64_shared/libnativewindow.so",
     "ui": soong / "frameworks/native/libs/ui/libui/android_vendor_x86_64_shared/libui.so",
     "libdrm": soong / "external/libdrm/libdrm/android_vendor_x86_64_shared/libdrm.so",
     "libdrm_amdgpu": soong / "external/libdrm/amdgpu/libdrm_amdgpu/android_vendor_x86_64_shared/libdrm_amdgpu.so",
@@ -218,3 +220,8 @@ for file in "$work"/prebuilts/*.so; do
         patchelf --replace-needed "${mapping%%:*}" "${mapping#*:}" "$file"
     done
 done
+
+# Run Android's prebuilt ELF and dependency checks immediately after staging.
+# This catches ABI or DT_NEEDED mismatches before the much larger product build.
+(cd "$top" && build/soong/soong_ui.bash --make-mode \
+    libgallium_dri libEGL_mesa libGLESv1_CM_mesa libGLESv2_mesa vulkan.radeon)

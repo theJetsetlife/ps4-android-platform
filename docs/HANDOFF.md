@@ -29,23 +29,32 @@ Android 17's `IComposerCallback.aidl` requires serialized `onHotplugEvent` calls
 
 The PS4 EC hardware backing was adapted from legacy BOOT28 commit `729daaf76023b60efe95031fb653ee682917b84e` into `device/sony/ps4/ec`. Its fake-sysfs host test passes, including rejection of out-of-range temperatures and a missing LED brightness node without creating a file. It is a standalone library, not a registered or product-selected service. The legacy Binder server still needs review of VINTF stability, method and parcel behavior, service registration, narrowly scoped SELinux policy, and hardware/units before integration; the Java serviceability parcel is a distinct type. Android 17's stability header warns against manually claiming VINTF stability without equivalent versioned interface checks. No hardware behavior or Ruby runtime is validated by the host test.
 
-The Ruby product profile now selects the hash-locked 17068098 serviceability client JAR and registers its shared library, with desktop setup dexpreopt disabled pending an accurate build-time class loader context. The active build began before this change; it does not validate the new integration. Run the next product graph/build and verify installed bytes and runtime service binding. The service implementation remains missing.
+The Ruby product profile selects the hash-locked 17068098 serviceability client JAR and registers its shared library, with desktop setup dexpreopt disabled pending an accurate build-time class loader context. The current integrated product build started after this profile change; verify the evaluated graph and installed bytes before claiming the package integration. Runtime service binding is unverified and the service implementation remains missing.
 
-The component-only build was intentionally stopped after the staged legacy Mesa rule conflict was isolated. Reuse its output tree with the [integrated product workflow](../BUILDING.md#integrated-product-build). The wrapper sequence passed a host fixture with mocked Soong/Meson and a dependency failure. The canonical Android 17 Soong variables selected `ps4.ruby_build=17068098`, all four signed app modules and RADV. Generated Make rules place SetupWizardPrebuilt_cl3b in product and the other three apps in system_ext, with overrides for Provision and Launcher3QuickStep. Verify final installed contents. The initial graph had system image generation disabled. Re-evaluate the new content-sized EROFS configuration and partition-specific Ruby permission files in the next product graph. No image or runtime validation is implied.
+The component-only build was intentionally stopped after the staged legacy Mesa rule conflict was isolated. Reuse its output tree with the [integrated product workflow](../BUILDING.md#integrated-product-build). The wrapper sequence passed a host fixture with mocked Soong/Meson and a dependency failure. The canonical Android 17 Soong variables selected `ps4.ruby_build=17068098`, all four signed app modules and RADV. Generated Make rules place SetupWizardPrebuilt_cl3b in product and the other three apps in system_ext, with overrides for Provision and Launcher3QuickStep. Verify final installed contents. The initial graph did not generate a system image; the current product configuration uses EROFS with content-based sizing and requires a nonempty `system.img`. Verify the effective graph and final image. No image or runtime validation is implied until the active build completes and its outputs are inspected.
 
 The intended loader path uses x86 bzImage and an initramfs. Qualify the kernel configuration and boot-critical drivers, firmware and Android init handoff as described in [boot integration](BOOT-INTEGRATION.md#handoff-and-packaging-contract).
 
-The integrated build reached Mesa successfully after correcting Android and
-libdrm include paths, Meson's dependency cache and libui linkage. RADV,
-RadeonSI and the EGL/GLES libraries compiled and were staged. The active
-`droid` build remains in progress. Continue using its existing process, output
-tree and log; do not stop or restart it.
-No completed product image,
-installed-content verification or runtime result is available yet. The
-compiler and library configuration remains subject to artifact and ABI review.
-An interim [deprecation warning inventory](BUILD-DEPRECATIONS.md) records the
-live build's observed diagnostics. Refresh it from the final log after the
-build completes; the current inventory is not a completed-build report.
+The previous integrated product attempt reached 119,938 completed actions and
+then failed Android's ELF check on unresolved `LIBNATIVEWINDOW` imports in
+`libEGL_mesa.so` and `vulkan.radeon.so`. The canonical Mesa build script now
+links the vendor variant of `libnativewindow` and invokes Android's existing
+ELF checks on all five staged Mesa libraries before `droid`.
+
+On 2026-12-16 the integrated build resumed in the existing
+`/mnt/boot28/ps4-native-06a5fc8/out` tree. It has not cleaned or removed prior
+outputs. At the latest check, the wrapper's prerequisite phase was at
+3,488/6,419 actions; its log is the local `work/product8.log`. Mesa and the
+full `droid` target follow in the same process. Do not stop or restart it.
+No completed product image or installed-content verification is available
+yet. The interim [deprecation warning inventory](BUILD-DEPRECATIONS.md) must
+be refreshed against the final log; it is not a completed-build report.
+
+The active product requests `boot.img` and `init_boot.img` for verification;
+`vendor_boot` and recovery image generation remain disabled. The board stages
+the selected ACK `bzImage` and requests an EROFS system image. These are
+verification build inputs only. The actual PS4 loader contract and partition
+mapping remain unknown, so the images are not ready to flash.
 
 ## Immediate next work
 
@@ -58,7 +67,29 @@ build completes; the current inventory is not a completed-build report.
 Check space before and after builds and take corrective action if low. Retain verification records and discard transient source-image copies and generated images after inspection until a working image is demonstrated. See `requests.md` §6.
 
 - QEMU is authorized for focused, secondary verification; it cannot establish PS4 GPU, HDMI, southbridge or physical display behavior.
-- Physical deployment/testing still requires separate explicit authorization. No flashing, repartitioning or storage erase is authorized by this handoff.
+- On 2026-12-16 the user authorized wiping/flashing the supplied SSD when the
+  build and deployment-readiness checks are complete. The user says there is
+  no user data to preserve and reports the installed system does not boot.
+  This does not authorize booting/testing a physical PS4.
+  The host identified an unmounted 232.9 GB Crucial MX500 over USB with a GPT
+  layout containing `userdata`, `super`, `boot_a/b`, `init_boot_a/b`,
+  `vendor_boot_a/b`, `vbmeta_a/b`, and Googlebook/BOOT28 partitions. No disk
+  contents were modified. The Linux block device `/dev/sdb` and its
+  partitions are temporarily marked read-only. A read-only listing of the
+  BOOT28 volume found `bzImage`, `initramfs.cpio.gz`, `bootargs.txt` and
+  `vram.txt`; the existing command line includes permissive SELinux and
+  memory-clipping/debug settings and must not be reused. The legacy
+  BOOT28 source at `cf5b843aa2cf809fde5f481b46f80a1c175fde3d` documents that
+  loose-file bundle for its separate 7.3.0 recovery path. This is evidence
+  about the old path, not acceptance evidence for the ACK 6.18.21 product.
+  Re-identify the target by stable device identity immediately before any
+  authorized write; `/dev/sdb` can change after reconnecting.
+- Flashing is not ready: the active build is incomplete, and the actual PS4
+  loader acceptance of the new ACK product, its image-to-partition mapping,
+  AVB requirements and size limits remain unverified. Do not wipe or write
+  until those facts are established and the exact target is reconfirmed. Use
+  only verified artifacts and record the command, hashes, capacity checks and
+  result.
 - Label each result as implemented, built, host-tested, virtually validated, boot-tested, physically validated or measured, with its exact scope. See [`docs/ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/BOOT-INTEGRATION.md`](BOOT-INTEGRATION.md) and [`BUILDING.md`](../BUILDING.md).
 
 ## Latest documentation change
