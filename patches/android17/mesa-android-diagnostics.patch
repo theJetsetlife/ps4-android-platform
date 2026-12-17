@@ -1,0 +1,720 @@
+# Android 17 source patch candidate for external/mesa3d
+# Base: 875160ed32cc5bc32777fa04870a0a57ed38c987 with the pinned PS4 overlay
+# Mask widths, duplicate SDMA fields, formatting and tokenizer warnings.
+
+diff --git a/src/amd/common/nir/ac_nir_meta_cs_clear_copy_buffer.c b/src/amd/common/nir/ac_nir_meta_cs_clear_copy_buffer.c
+--- a/src/amd/common/nir/ac_nir_meta_cs_clear_copy_buffer.c
++++ b/src/amd/common/nir/ac_nir_meta_cs_clear_copy_buffer.c
+@@ -262,5 +262,5 @@
+
+             if (num_dwords) {
+-               nir_def *dwords = nir_channels(&b, value, BITFIELD_MASK(num_dwords));
++               nir_def *dwords = nir_channels(&b, value, nir_component_mask(num_dwords));
+                nir_store_ssbo(&b, dwords, dst_buf, offset, .access = ACCESS_RESTRICT);
+             }
+diff --git a/src/mesa/state_tracker/st_atom_framebuffer.c b/src/mesa/state_tracker/st_atom_framebuffer.c
+--- a/src/mesa/state_tracker/st_atom_framebuffer.c
++++ b/src/mesa/state_tracker/st_atom_framebuffer.c
+@@ -201,5 +201,5 @@
+    }
+
+-   framebuffer.viewmask = BITFIELD_MASK(num_multiview_layer);
++   framebuffer.viewmask = BITFIELD_MASK(num_multiview_layer) & UINT8_MAX;
+
+ #ifndef NDEBUG
+diff --git a/src/gallium/winsys/radeon/drm/radeon_drm_winsys.c b/src/gallium/winsys/radeon/drm/radeon_drm_winsys.c
+--- a/src/gallium/winsys/radeon/drm/radeon_drm_winsys.c
++++ b/src/gallium/winsys/radeon/drm/radeon_drm_winsys.c
+@@ -655,5 +655,5 @@
+    for (unsigned se = 0; se < ws->info.max_se; se++) {
+       for (unsigned sa = 0; sa < ws->info.max_sa_per_se; sa++)
+-         ws->info.cu_mask[se][sa] = BITFIELD_MASK(ws->info.max_good_cu_per_sa);
++         ws->info.cu_mask[se][sa] = BITFIELD_MASK(ws->info.max_good_cu_per_sa) & UINT16_MAX;
+    }
+
+diff --git a/src/gallium/drivers/radeonsi/si_gfx_cs.c b/src/gallium/drivers/radeonsi/si_gfx_cs.c
+--- a/src/gallium/drivers/radeonsi/si_gfx_cs.c
++++ b/src/gallium/drivers/radeonsi/si_gfx_cs.c
+@@ -464,5 +464,5 @@
+    if (has_clear_state) {
+       ctx->framebuffer.dirty_cbufs =
+-            BITFIELD_MASK(ctx->framebuffer.state.nr_cbufs);
++            BITFIELD_MASK(ctx->framebuffer.state.nr_cbufs) & UINT8_MAX;
+       /* CLEAR_STATE disables the zbuffer, so only enable it if it's bound. */
+       ctx->framebuffer.dirty_zsbuf = ctx->framebuffer.state.zsbuf.texture != NULL;
+diff --git a/src/gallium/drivers/radeonsi/si_sdma_copy_image.c b/src/gallium/drivers/radeonsi/si_sdma_copy_image.c
+--- a/src/gallium/drivers/radeonsi/si_sdma_copy_image.c
++++ b/src/gallium/drivers/radeonsi/si_sdma_copy_image.c
+@@ -218,5 +218,4 @@
+                .z = 0,
+             },
+-         .bpp = bpp,
+          .pitch = src_pitch,
+          .slice_pitch = src_slice_pitch,
+@@ -234,5 +233,4 @@
+                .z = 0,
+             },
+-         .bpp = bpp,
+          .pitch = dst_pitch,
+          .slice_pitch = dst_slice_pitch,
+diff --git a/src/amd/common/ac_debug.c b/src/amd/common/ac_debug.c
+--- a/src/amd/common/ac_debug.c
++++ b/src/amd/common/ac_debug.c
+@@ -219,5 +219,5 @@
+
+    char cmd[256];
+-   sprintf(cmd, "umr --by-pci %04x:%02x:%02x.%01x -O bits,halt_waves -go 0 -wa %s -go 1 2>&1", info->pci.domain,
++   snprintf(cmd, sizeof(cmd), "umr --by-pci %04x:%02x:%02x.%01x -O bits,halt_waves -go 0 -wa %s -go 1 2>&1", info->pci.domain,
+            info->pci.bus, info->pci.dev, info->pci.func, info->gfx_level >= GFX10 ? "gfx_0.0.0" : "gfx");
+
+diff --git a/src/amd/common/ac_gpu_info.c b/src/amd/common/ac_gpu_info.c
+--- a/src/amd/common/ac_gpu_info.c
++++ b/src/amd/common/ac_gpu_info.c
+@@ -1940,13 +1940,13 @@
+       for (unsigned i = 0; i < AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_COUNT; i++) {
+          if (info->dec_caps.codec_info[i].valid)
+-            sprintf(max_res_dec, "%ux%u", info->dec_caps.codec_info[i].max_width,
++            snprintf(max_res_dec, sizeof(max_res_dec), "%ux%u", info->dec_caps.codec_info[i].max_width,
+                     info->dec_caps.codec_info[i].max_height);
+          else
+-            sprintf(max_res_dec, "%s", "-");
++            snprintf(max_res_dec, sizeof(max_res_dec), "%s", "-");
+          if (info->enc_caps.codec_info[i].valid)
+-            sprintf(max_res_enc, "%ux%u", info->enc_caps.codec_info[i].max_width,
++            snprintf(max_res_enc, sizeof(max_res_enc), "%ux%u", info->enc_caps.codec_info[i].max_width,
+                     info->enc_caps.codec_info[i].max_height);
+          else
+-            sprintf(max_res_enc, "%s", "-");
++            snprintf(max_res_enc, sizeof(max_res_enc), "%s", "-");
+          fprintf(f, "    %-8s %-4s %-16s %-4s %-16s\n", codec_str[i],
+                  info->dec_caps.codec_info[i].valid ? "*" : "-", max_res_dec,
+diff --git a/src/amd/vulkan/radv_debug.c b/src/amd/vulkan/radv_debug.c
+--- a/src/amd/vulkan/radv_debug.c
++++ b/src/amd/vulkan/radv_debug.c
+@@ -874,5 +874,5 @@
+       return;
+
+-   sprintf(cmd, "umr --by-pci %04x:%02x:%02x.%01x -RS %s 2>&1", pdev->bus_info.domain, pdev->bus_info.bus,
++   snprintf(cmd, sizeof(cmd), "umr --by-pci %04x:%02x:%02x.%01x -RS %s 2>&1", pdev->bus_info.domain, pdev->bus_info.bus,
+            pdev->bus_info.dev, pdev->bus_info.func, pdev->info.gfx_level >= GFX10 ? "gfx_0.0.0" : "gfx");
+    fprintf(f, "\nUMR GFX ring:\n\n");
+diff --git a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_cs.c b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_cs.c
+--- a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_cs.c
++++ b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_cs.c
+@@ -15,4 +15,5 @@
+ #include "util/os_time.h"
+ #include "util/u_memory.h"
++#include "util/u_string.h"
+ #include "ac_cmdbuf_cp.h"
+ #include "ac_debug.h"
+@@ -1591,6 +1592,7 @@
+    if (entry) {
+       char *old_annotation = entry->data;
+-      char *new_annotation = calloc(strlen(old_annotation) + strlen(annotation) + 5, 1);
+-      sprintf(new_annotation, "%s -> %s", old_annotation, annotation);
++      char *new_annotation;
++      if (asprintf(&new_annotation, "%s -> %s", old_annotation, annotation) < 0)
++         return;
+       free(old_annotation);
+       _mesa_hash_table_insert(cs->annotations, _cs->buf + _cs->cdw, new_annotation);
+diff --git a/src/amd/common/ac_perfcounter.c b/src/amd/common/ac_perfcounter.c
+--- a/src/amd/common/ac_perfcounter.c
++++ b/src/amd/common/ac_perfcounter.c
+@@ -665,12 +665,9 @@
+             }
+
+-            if (per_se_groups) {
+-               p += sprintf(p, "%d", j);
+-               if (per_instance_groups)
+-                  *p++ = '_';
+-            }
+-
+-            if (per_instance_groups)
+-               p += sprintf(p, "%d", k);
++            size_t remaining = block->group_name_stride - (p - groupname);
++            if (per_se_groups && per_instance_groups)
++               snprintf(p, remaining, "%u_%u", j, k);
++            else if (per_se_groups || per_instance_groups)
++               snprintf(p, remaining, "%u", per_se_groups ? j : k);
+
+             groupname += block->group_name_stride;
+@@ -689,5 +686,5 @@
+    for (i = 0; i < block->num_groups; ++i) {
+       for (j = 0; j < block->b->selectors; ++j) {
+-         sprintf(p, "%s_%04d", groupname, j);
++         snprintf(p, block->selector_name_stride, "%s_%04u", groupname, j);
+          p += block->selector_name_stride;
+       }
+diff --git a/src/amd/common/ac_rgp.c b/src/amd/common/ac_rgp.c
+--- a/src/amd/common/ac_rgp.c
++++ b/src/amd/common/ac_rgp.c
+@@ -11,4 +11,5 @@
+ #include "util/os_time.h"
+ #include "util/u_process.h"
++#include "util/u_string.h"
+ #include "util/u_math.h"
+
+@@ -195,6 +196,9 @@
+       if (str) {
+          char *ptr = (char *)chunk->vendor_id;
+-         char *v = strtok(str, ":");
+-         v = strtok(NULL, ":");
++         char *save;
++         strtok_r(str, ":", &save);
++         char *v = strtok_r(NULL, ":", &save);
++         if (!v || !v[0])
++            continue;
+          strncpy(ptr, v + 1, sizeof(chunk->vendor_id) - 1);
+          ptr[sizeof(chunk->vendor_id) - 1] = '\0';
+@@ -205,6 +209,9 @@
+       if (str) {
+          char *ptr = (char *)chunk->processor_brand;
+-         char *v = strtok(str, ":");
+-         v = strtok(NULL, ":");
++         char *save;
++         strtok_r(str, ":", &save);
++         char *v = strtok_r(NULL, ":", &save);
++         if (!v || !v[0])
++            continue;
+          strncpy(ptr, v + 1, sizeof(chunk->processor_brand) - 1);
+          ptr[sizeof(chunk->processor_brand) - 1] = '\0';
+diff --git a/src/vulkan/runtime/rmv/vk_rmv_exporter.c b/src/vulkan/runtime/rmv/vk_rmv_exporter.c
+--- a/src/vulkan/runtime/rmv/vk_rmv_exporter.c
++++ b/src/vulkan/runtime/rmv/vk_rmv_exporter.c
+@@ -31,4 +31,5 @@
+ #include "util/format/u_format.h"
+ #include "util/u_process.h"
++#include "util/u_string.h"
+ #include "vk_format.h"
+
+@@ -685,6 +686,9 @@
+       if (str) {
+          char *ptr = (char *)chunk->vendor_id;
+-         char *v = strtok(str, ":");
+-         v = strtok(NULL, ":");
++         char *save;
++         strtok_r(str, ":", &save);
++         char *v = strtok_r(NULL, ":", &save);
++         if (!v || !v[0])
++            continue;
+          strncpy(ptr, v + 1, sizeof(chunk->vendor_id) - 1);
+          ptr[sizeof(chunk->vendor_id) - 1] = '\0';
+@@ -695,6 +699,9 @@
+       if (str) {
+          char *ptr = (char *)chunk->processor_brand;
+-         char *v = strtok(str, ":");
+-         v = strtok(NULL, ":");
++         char *save;
++         strtok_r(str, ":", &save);
++         char *v = strtok_r(NULL, ":", &save);
++         if (!v || !v[0])
++            continue;
+          strncpy(ptr, v + 1, sizeof(chunk->processor_brand) - 1);
+          ptr[sizeof(chunk->processor_brand) - 1] = '\0';
+diff --git a/src/compiler/glsl/glsl_parser_extras.cpp b/src/compiler/glsl/glsl_parser_extras.cpp
+--- a/src/compiler/glsl/glsl_parser_extras.cpp
++++ b/src/compiler/glsl/glsl_parser_extras.cpp
+@@ -35,4 +35,5 @@
+ #include "util/disk_cache.h"
+ #include "util/log.h"
++#include "util/u_string.h"
+ #include "util/mesa-blake3.h"
+ #include "ast.h"
+@@ -904,8 +905,9 @@
+    char *exts, *field, *ext_alias = NULL;
+
+-   /* Copy alias_shader_extension because strtok() is destructive. */
++   /* Copy alias_shader_extension because strtok_r() is destructive. */
+    exts = strdup(state->alias_shader_extension);
+    if (exts) {
+-      for (field = strtok(exts, ","); field != NULL; field = strtok(NULL, ",")) {
++      char *save;
++      for (field = strtok_r(exts, ",", &save); field != NULL; field = strtok_r(NULL, ",", &save)) {
+          if(strncmp(name, field, strlen(name)) == 0) {
+             field = strstr(field, ":");
+diff --git a/src/mesa/main/extensions.c b/src/mesa/main/extensions.c
+--- a/src/mesa/main/extensions.c
++++ b/src/mesa/main/extensions.c
+@@ -31,4 +31,5 @@
+
+ #include "util/os_misc.h"
++#include "util/u_string.h"
+
+ #include "util/glheader.h"
+@@ -174,5 +175,5 @@
+    }
+
+-   /* Copy 'override' because strtok() is destructive. */
++   /* Copy 'override' because strtok_r() is destructive. */
+    env = strdup(override);
+
+@@ -180,5 +181,6 @@
+       return;
+
+-   for (ext = strtok(env, " "); ext != NULL; ext = strtok(NULL, " ")) {
++   char *save;
++   for (ext = strtok_r(env, " ", &save); ext != NULL; ext = strtok_r(NULL, " ", &save)) {
+       int enable;
+       int i;
+diff --git a/src/amd/compiler/aco_validate.cpp b/src/amd/compiler/aco_validate.cpp
+--- a/src/amd/compiler/aco_validate.cpp
++++ b/src/amd/compiler/aco_validate.cpp
+@@ -1334,10 +1334,4 @@
+ ra_fail(Program* program, Location loc, Location loc2, const char* fmt, ...)
+ {
+-   va_list args;
+-   va_start(args, fmt);
+-   char msg[1024];
+-   vsprintf(msg, fmt, args);
+-   va_end(args);
+-
+    char* out;
+    size_t outsize;
+@@ -1349,8 +1343,10 @@
+    if (loc.instr) {
+       aco_print_instr(program->gfx_level, loc.instr, memf);
+-      fprintf(memf, "\n%s", msg);
+-   } else {
+-      fprintf(memf, "%s", msg);
+-   }
++      fputc('\n', memf);
++   }
++   va_list args;
++   va_start(args, fmt);
++   vfprintf(memf, fmt, args);
++   va_end(args);
+    if (loc2.block) {
+       fprintf(memf, " in BB%d:\n", loc2.block->index);
+diff --git a/src/amd/compiler/aco_print_asm.cpp b/src/amd/compiler/aco_print_asm.cpp
+--- a/src/amd/compiler/aco_print_asm.cpp
++++ b/src/amd/compiler/aco_print_asm.cpp
+@@ -24,4 +24,5 @@
+ #include <array>
+ #include <iomanip>
++#include <string>
+ #include <vector>
+
+@@ -71,5 +72,5 @@
+
+ void
+-print_instr(FILE* output, const std::vector<uint32_t>& binary, char* instr, unsigned size,
++print_instr(FILE* output, const std::vector<uint32_t>& binary, const char* instr, unsigned size,
+             unsigned pos)
+ {
+@@ -158,5 +159,5 @@
+
+ bool
+-get_branch_target(char** output, const std::vector<referenced_block>& block_offsets,
++get_branch_target(std::string& output, const std::vector<referenced_block>& block_offsets,
+                   char** line_start)
+ {
+@@ -169,5 +170,6 @@
+    for (referenced_block block : block_offsets) {
+       if (block.offset == pos) {
+-         *output += sprintf(*output, "BB%u", block.index);
++         output += "BB";
++         output += std::to_string(block.index);
+          return true;
+       }
+@@ -204,5 +206,5 @@
+    }
+
+-   sprintf(command, "clrxdisasm --gpuType=%s -r %s", gpu_type, path);
++   snprintf(command, sizeof(command), "clrxdisasm --gpuType=%s -r %s", gpu_type, path);
+
+    p = popen(command, "r");
+@@ -218,5 +220,5 @@
+       unsigned next_block = 0;
+
+-      char prev_instr[2048];
++      std::string prev_instr;
+       unsigned prev_pos = 0;
+       do {
+@@ -243,5 +245,5 @@
+          if (pos != prev_pos) {
+             /* Print the previous instruction, now that we know the encoding size. */
+-            print_instr(output, binary, prev_instr, pos - prev_pos, prev_pos);
++            print_instr(output, binary, prev_instr.c_str(), pos - prev_pos, prev_pos);
+             prev_pos = pos;
+          }
+@@ -249,17 +251,15 @@
+          print_block_markers(output, program, block_offsets, &next_block, pos);
+
+-         char* dest = prev_instr;
+-         *(dest++) = '\t';
++         prev_instr = "\t";
+          while (*line_start) {
+             if (!strncmp(line_start, ".L", 2) &&
+-                get_branch_target(&dest, block_offsets, &line_start))
++                get_branch_target(prev_instr, block_offsets, &line_start))
+                continue;
+-            *(dest++) = *(line_start++);
++            prev_instr += *line_start++;
+          }
+-         *(dest++) = 0;
+       } while (fgets(line, sizeof(line), p));
+
+       if (prev_pos != exec_size)
+-         print_instr(output, binary, prev_instr, exec_size - prev_pos, prev_pos);
++         print_instr(output, binary, prev_instr.c_str(), exec_size - prev_pos, prev_pos);
+
+       pclose(p);
+diff --git a/src/util/mesa_cache_db.c b/src/util/mesa_cache_db.c
+--- a/src/util/mesa_cache_db.c
++++ b/src/util/mesa_cache_db.c
+@@ -220,5 +220,5 @@
+    rewind(db_file->file);
+
+-   sprintf(header.magic, "MESA_DB");
++   memcpy(header.magic, MESA_CACHE_DB_MAGIC, sizeof(MESA_CACHE_DB_MAGIC));
+    header.version = MESA_CACHE_DB_VERSION;
+    header.uuid = uuid;
+diff --git a/src/gallium/auxiliary/hud/hud_cpu.c b/src/gallium/auxiliary/hud/hud_cpu.c
+--- a/src/gallium/auxiliary/hud/hud_cpu.c
++++ b/src/gallium/auxiliary/hud/hud_cpu.c
+@@ -183,5 +183,5 @@
+       strcpy(cpuname, "cpu");
+    else
+-      sprintf(cpuname, "cpu%u", cpu_index);
++      snprintf(cpuname, sizeof(cpuname), "cpu%u", cpu_index);
+
+    f = fopen("/proc/stat", "r");
+@@ -283,5 +283,5 @@
+       strcpy(gr->name, "cpu");
+    else
+-      sprintf(gr->name, "cpu%u", cpu_index);
++      snprintf(gr->name, sizeof(gr->name), "cpu%u", cpu_index);
+
+    gr->query_data = CALLOC_STRUCT(cpu_info);
+diff --git a/src/gallium/auxiliary/hud/hud_context.c b/src/gallium/auxiliary/hud/hud_context.c
+--- a/src/gallium/auxiliary/hud/hud_context.c
++++ b/src/gallium/auxiliary/hud/hud_context.c
+@@ -249,5 +249,5 @@
+ static void
+ number_to_human_readable(double num, enum pipe_driver_query_type type,
+-                         char *out)
++                         char *out, size_t size)
+ {
+    static const char *byte_units[] =
+@@ -323,7 +323,7 @@
+       unit++;
+    }
+-   int n = sprintf(out, get_float_modifier(d), d);
+-   if (n > 0)
+-      sprintf(&out[n], "%s", units[unit]);
++   int n = snprintf(out, size, get_float_modifier(d), d);
++   if (n > 0 && (size_t)n < size)
++      snprintf(out + n, size - n, "%s", units[unit]);
+ }
+
+@@ -376,5 +376,5 @@
+
+       number_to_human_readable(pane->max_value * i / last_line,
+-                               pane->type, str);
++                               pane->type, str, sizeof(str));
+       hud_draw_string(hud, x, y, "%s", str);
+    }
+@@ -386,5 +386,5 @@
+       unsigned y = pane->y2 + 2 + i*hud->font.glyph_height;
+
+-      number_to_human_readable(gr->current_value, pane->type, str);
++      number_to_human_readable(gr->current_value, pane->type, str, sizeof(str));
+       hud_draw_string(hud, x, y, "  %s: %s", gr->name, str);
+       i++;
+@@ -442,5 +442,5 @@
+       unsigned y = pane->y_simple + i*hud->font.glyph_height;
+
+-      number_to_human_readable(gr->current_value, pane->type, str);
++      number_to_human_readable(gr->current_value, pane->type, str, sizeof(str));
+       hud_draw_string(hud, x, y, "%s: %s", gr->name, str);
+       i++;
+diff --git a/src/gallium/auxiliary/postprocess/pp_mlaa.c b/src/gallium/auxiliary/postprocess/pp_mlaa.c
+--- a/src/gallium/auxiliary/postprocess/pp_mlaa.c
++++ b/src/gallium/auxiliary/postprocess/pp_mlaa.c
+@@ -230,6 +230,6 @@
+    char *tmp_text = NULL;
+
+-   tmp_text = CALLOC(sizeof(blend2fs_1) + sizeof(blend2fs_2) +
+-                     IMM_SPACE, sizeof(char));
++   const size_t capacity = sizeof(blend2fs_1) + sizeof(blend2fs_2) + IMM_SPACE;
++   tmp_text = CALLOC(capacity, sizeof(char));
+
+    if (!tmp_text) {
+@@ -240,5 +240,5 @@
+    pp_debug("mlaa: using %u max search steps\n", val);
+
+-   sprintf(tmp_text, "%s"
++   snprintf(tmp_text, capacity, "%s"
+                 "IMM FLT32 {    %.8f,     0.0000,     0.0000,     0.0000}\n"
+                 "%s\n", blend2fs_1, (float) val, blend2fs_2);
+diff --git a/src/gallium/auxiliary/util/u_debug_describe.c b/src/gallium/auxiliary/util/u_debug_describe.c
+--- a/src/gallium/auxiliary/util/u_debug_describe.c
++++ b/src/gallium/auxiliary/util/u_debug_describe.c
+@@ -42,32 +42,32 @@
+    {
+    case PIPE_BUFFER:
+-      sprintf(buf, "pipe_buffer<%u>", (unsigned)util_format_get_stride(ptr->format, ptr->width0));
++      snprintf(buf, 128, "pipe_buffer<%u>", (unsigned)util_format_get_stride(ptr->format, ptr->width0));
+       break;
+    case PIPE_TEXTURE_1D:
+-      sprintf(buf, "pipe_texture1d<%u,%s,%u>", ptr->width0, util_format_short_name(ptr->format), ptr->last_level);
++      snprintf(buf, 128, "pipe_texture1d<%u,%s,%u>", ptr->width0, util_format_short_name(ptr->format), ptr->last_level);
+       break;
+    case PIPE_TEXTURE_2D:
+-      sprintf(buf, "pipe_texture2d<%u,%u,%s,%u>", ptr->width0, ptr->height0, util_format_short_name(ptr->format), ptr->last_level);
++      snprintf(buf, 128, "pipe_texture2d<%u,%u,%s,%u>", ptr->width0, ptr->height0, util_format_short_name(ptr->format), ptr->last_level);
+       break;
+    case PIPE_TEXTURE_RECT:
+-      sprintf(buf, "pipe_texture_rect<%u,%u,%s>", ptr->width0, ptr->height0, util_format_short_name(ptr->format));
++      snprintf(buf, 128, "pipe_texture_rect<%u,%u,%s>", ptr->width0, ptr->height0, util_format_short_name(ptr->format));
+       break;
+    case PIPE_TEXTURE_CUBE:
+-      sprintf(buf, "pipe_texture_cube<%u,%u,%s,%u>", ptr->width0, ptr->height0, util_format_short_name(ptr->format), ptr->last_level);
++      snprintf(buf, 128, "pipe_texture_cube<%u,%u,%s,%u>", ptr->width0, ptr->height0, util_format_short_name(ptr->format), ptr->last_level);
+       break;
+    case PIPE_TEXTURE_3D:
+-      sprintf(buf, "pipe_texture3d<%u,%u,%u,%s,%u>", ptr->width0, ptr->height0, ptr->depth0, util_format_short_name(ptr->format), ptr->last_level);
++      snprintf(buf, 128, "pipe_texture3d<%u,%u,%u,%s,%u>", ptr->width0, ptr->height0, ptr->depth0, util_format_short_name(ptr->format), ptr->last_level);
+       break;
+    case PIPE_TEXTURE_1D_ARRAY:
+-      sprintf(buf, "pipe_texture_1darray<%u,%u,%s,%u>", ptr->width0, ptr->array_size, util_format_short_name(ptr->format), ptr->last_level);
++      snprintf(buf, 128, "pipe_texture_1darray<%u,%u,%s,%u>", ptr->width0, ptr->array_size, util_format_short_name(ptr->format), ptr->last_level);
+       break;
+    case PIPE_TEXTURE_2D_ARRAY:
+-      sprintf(buf, "pipe_texture_2darray<%u,%u,%u,%s,%u>", ptr->width0, ptr->height0, ptr->array_size, util_format_short_name(ptr->format), ptr->last_level);
++      snprintf(buf, 128, "pipe_texture_2darray<%u,%u,%u,%s,%u>", ptr->width0, ptr->height0, ptr->array_size, util_format_short_name(ptr->format), ptr->last_level);
+       break;
+    case PIPE_TEXTURE_CUBE_ARRAY:
+-      sprintf(buf, "pipe_texture_cubearray<%u,%u,%u,%s,%u>", ptr->width0, ptr->height0, ptr->array_size, util_format_short_name(ptr->format), ptr->last_level);
++      snprintf(buf, 128, "pipe_texture_cubearray<%u,%u,%u,%s,%u>", ptr->width0, ptr->height0, ptr->array_size, util_format_short_name(ptr->format), ptr->last_level);
+       break;
+    default:
+-      sprintf(buf, "pipe_martian_resource<%u>", ptr->target);
++      snprintf(buf, 128, "pipe_martian_resource<%u>", ptr->target);
+       break;
+    }
+@@ -79,5 +79,5 @@
+    char res[128];
+    debug_describe_resource(res, ptr->texture);
+-   sprintf(buf, "pipe_surface<%s,%u,%u,%u>", res, ptr->level, ptr->first_layer, ptr->last_layer);
++   snprintf(buf, 256, "pipe_surface<%s,%u,%u,%u>", res, ptr->level, ptr->first_layer, ptr->last_layer);
+ }
+
+@@ -87,5 +87,5 @@
+    char res[128];
+    debug_describe_resource(res, ptr->texture);
+-   sprintf(buf, "pipe_sampler_view<%s,%s>", res, util_format_short_name(ptr->format));
++   snprintf(buf, 256, "pipe_sampler_view<%s,%s>", res, util_format_short_name(ptr->format));
+ }
+
+@@ -95,5 +95,5 @@
+    char res[128];
+    debug_describe_resource(res, ptr->resource);
+-   sprintf(buf, "pipe_image_view<%s,%s>", res,
++   snprintf(buf, 256, "pipe_image_view<%s,%s>", res,
+                 util_format_short_name(ptr->format));
+ }
+@@ -105,5 +105,5 @@
+    char res[128];
+    debug_describe_resource(res, ptr->buffer);
+-   sprintf(buf, "pipe_stream_output_target<%s,%u,%u>", res,
++   snprintf(buf, 256, "pipe_stream_output_target<%s,%u,%u>", res,
+                 ptr->buffer_offset, ptr->buffer_size);
+ }
+diff --git a/src/gallium/auxiliary/util/u_simple_shaders.c b/src/gallium/auxiliary/util/u_simple_shaders.c
+--- a/src/gallium/auxiliary/util/u_simple_shaders.c
++++ b/src/gallium/auxiliary/util/u_simple_shaders.c
+@@ -393,5 +393,5 @@
+    struct pipe_shader_state state = {0};
+
+-   sprintf(text, shader_templ,
++   snprintf(text, sizeof(text), shader_templ,
+            write_all_cbufs ? "PROPERTY FS_COLOR0_WRITES_ALL_CBUFS 1\n" : "",
+            tgsi_semantic_names[input_semantic],
+@@ -684,5 +684,5 @@
+             "END\n";
+
+-      sprintf(text, shader_templ, use_persp ? "PERSPECTIVE" : "LINEAR",
++      snprintf(text, sizeof(text), shader_templ, use_persp ? "PERSPECTIVE" : "LINEAR",
+               type, type,
+               sample_shading ? "DCL SV[0], SAMPLEID\n" : "", type,
+@@ -716,5 +716,5 @@
+             "END\n";
+
+-      sprintf(text, shader_templ, use_persp ? "PERSPECTIVE" : "LINEAR",
++      snprintf(text, sizeof(text), shader_templ, use_persp ? "PERSPECTIVE" : "LINEAR",
+               type, type,
+               sample_shading ? "DCL SV[0], SAMPLEID\n" : "",
+@@ -1288,5 +1288,5 @@
+          "END\n";
+
+-      sprintf(text, shader_templ, tgsi_texture_names[tgsi_tex],
++      snprintf(text, sizeof(text), shader_templ, tgsi_texture_names[tgsi_tex],
+               tgsi_texture_names[tgsi_tex], tgsi_texture_names[tgsi_tex]);
+    } else {
+@@ -1315,5 +1315,5 @@
+          "END\n";
+
+-      sprintf(text, shader_templ, tgsi_texture_names[tgsi_tex],
++      snprintf(text, sizeof(text), shader_templ, tgsi_texture_names[tgsi_tex],
+               tgsi_texture_names[tgsi_tex]);
+    }
+diff --git a/src/mesa/program/prog_print.c b/src/mesa/program/prog_print.c
+--- a/src/mesa/program/prog_print.c
++++ b/src/mesa/program/prog_print.c
+@@ -371,5 +371,5 @@
+    switch (mode) {
+    case PROG_PRINT_DEBUG:
+-      sprintf(str, "%s[%s%d]",
++      snprintf(str, sizeof(str), "%s[%s%d]",
+               _mesa_register_file_name(f), addr, index);
+       break;
+@@ -378,17 +378,17 @@
+       switch (f) {
+       case PROGRAM_INPUT:
+-         sprintf(str, "%s", arb_input_attrib_string(index, prog->info.stage));
++         snprintf(str, sizeof(str), "%s", arb_input_attrib_string(index, prog->info.stage));
+          break;
+       case PROGRAM_OUTPUT:
+-         sprintf(str, "%s", arb_output_attrib_string(index, prog->info.stage));
++         snprintf(str, sizeof(str), "%s", arb_output_attrib_string(index, prog->info.stage));
+          break;
+       case PROGRAM_TEMPORARY:
+-         sprintf(str, "temp%d", index);
++         snprintf(str, sizeof(str), "temp%d", index);
+          break;
+       case PROGRAM_CONSTANT: /* extension */
+-         sprintf(str, "constant[%s%d]", addr, index);
++         snprintf(str, sizeof(str), "constant[%s%d]", addr, index);
+          break;
+       case PROGRAM_UNIFORM: /* extension */
+-         sprintf(str, "uniform[%s%d]", addr, index);
++         snprintf(str, sizeof(str), "uniform[%s%d]", addr, index);
+          break;
+       case PROGRAM_STATE_VAR:
+@@ -397,10 +397,10 @@
+                = prog->Parameters->Parameters + index;
+             char *state = _mesa_program_state_string(param->StateIndexes);
+-            sprintf(str, "%s", state);
++            snprintf(str, sizeof(str), "%s", state);
+             free(state);
+          }
+          break;
+       case PROGRAM_ADDRESS:
+-         sprintf(str, "A%d", index);
++         snprintf(str, sizeof(str), "A%d", index);
+          break;
+       default:
+diff --git a/src/mesa/program/prog_statevars.c b/src/mesa/program/prog_statevars.c
+--- a/src/mesa/program/prog_statevars.c
++++ b/src/mesa/program/prog_statevars.c
+@@ -1227,5 +1227,5 @@
+ {
+    char s[20];
+-   sprintf(s, "[%d]%s", index, structure ? "." : "");
++   snprintf(s, sizeof(s), "[%d]%s", index, structure ? "." : "");
+    append(dst, s);
+ }
+@@ -1310,7 +1310,7 @@
+             append_index(str, index, true);
+          if (firstRow == lastRow)
+-            sprintf(tmp, "row[%d]", firstRow);
++            snprintf(tmp, sizeof(tmp), "row[%d]", firstRow);
+          else
+-            sprintf(tmp, "row[%d..%d]", firstRow, lastRow);
++            snprintf(tmp, sizeof(tmp), "row[%d..%d]", firstRow, lastRow);
+          append(str, tmp);
+       }
+@@ -1327,5 +1327,5 @@
+    case STATE_LIGHT_POSITION_ARRAY:
+    case STATE_LIGHT_POSITION_NORMALIZED_ARRAY:
+-      sprintf(tmp, "[%d..%d]", state[1], state[1] + state[2] - 1);
++      snprintf(tmp, sizeof(tmp), "[%d..%d]", state[1], state[1] + state[2] - 1);
+       append(str, tmp);
+       break;
+diff --git a/src/compiler/spirv/vtn_opencl.c b/src/compiler/spirv/vtn_opencl.c
+--- a/src/compiler/spirv/vtn_opencl.c
++++ b/src/compiler/spirv/vtn_opencl.c
+@@ -33,5 +33,5 @@
+
+ static void
+-vtn_opencl_mangle(const char *in_name,
++vtn_opencl_mangle(struct vtn_builder *b, const char *in_name,
+                   uint32_t const_mask,
+                   int ntypes, struct vtn_type **src_types,
+@@ -39,6 +39,6 @@
+                   char **outstring)
+ {
+-   char local_name[256] = "";
+-   char *args_str = local_name + sprintf(local_name, "_Z%zu%s", strlen(in_name), in_name);
++   char *symbol = ralloc_asprintf(b, "_Z%zu%s", strlen(in_name), in_name);
++   vtn_fail_if(!symbol, "Cannot allocate OpenCL symbol");
+
+    for (unsigned i = 0; i < ntypes; ++i) {
+@@ -46,8 +46,9 @@
+       enum vtn_base_type base_type = src_types[i]->base_type;
+       if (src_types[i]->base_type == vtn_base_type_pointer) {
+-         *(args_str++) = 'P';
++         vtn_fail_if(!ralloc_strcat(&symbol, "P"), "Cannot append pointer");
+          int address_space = to_llvm_address_space(src_types[i]->storage_class);
+          if (address_space > 0)
+-            args_str += sprintf(args_str, "U3AS%d", address_space);
++            vtn_fail_if(!ralloc_asprintf_append(&symbol, "U3AS%d", address_space),
++                        "Cannot append address space");
+
+          type = src_types[i]->pointed->type;
+@@ -56,5 +57,5 @@
+
+       if (const_mask & (1 << i))
+-         *(args_str++) = 'K';
++         vtn_fail_if(!ralloc_strcat(&symbol, "K"), "Cannot append qualifier");
+
+       unsigned num_elements = glsl_get_components(type);
+@@ -75,8 +76,9 @@
+
+          if (substitution) {
+-            args_str += sprintf(args_str, "S_");
++            vtn_fail_if(!ralloc_strcat(&symbol, "S_"), "Cannot append substitution");
+             continue;
+          } else
+-            args_str += sprintf(args_str, "Dv%d_", num_elements);
++            vtn_fail_if(!ralloc_asprintf_append(&symbol, "Dv%u_", num_elements),
++                        "Cannot append vector length");
+       }
+
+@@ -111,8 +113,8 @@
+       }
+       }
+-      args_str += sprintf(args_str, "%s", suffix);
+-   }
+-
+-   *outstring = strdup(local_name);
++      vtn_fail_if(!ralloc_strcat(&symbol, suffix), "Cannot append component type");
++   }
++
++   *outstring = symbol;
+ }
+
+@@ -127,5 +129,5 @@
+    char *fp16_name = NULL;
+
+-   vtn_opencl_mangle(name, const_mask, num_srcs, src_types, false, &mname);
++   vtn_opencl_mangle(b, name, const_mask, num_srcs, src_types, false, &mname);
+
+    /* try and find in current shader first. */
+@@ -139,5 +141,5 @@
+       if (!found && try_fp16_lowering) {
+          fp16_name = mname;
+-         vtn_opencl_mangle(name, const_mask, num_srcs, src_types, true, &mname);
++         vtn_opencl_mangle(b, name, const_mask, num_srcs, src_types, true, &mname);
+          found = nir_shader_get_function_for_name(b->options->clc_shader, mname);
+       }
+@@ -197,6 +199,6 @@
+    if (!found)
+       vtn_fail("Can't find clc function %s\n", mname);
+-   free(mname);
+-   free(fp16_name);
++   ralloc_free(mname);
++   ralloc_free(fp16_name);
+    return found;
+ }

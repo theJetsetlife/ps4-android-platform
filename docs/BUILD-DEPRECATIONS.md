@@ -1,9 +1,34 @@
 # Compiler diagnostics: PS4 product builds
 
-## Active product7 run — interim snapshot
+## Product7 final log, 2026-12-16
 
-The full Android 17 `ps4_android-cp2a-eng` build is running in the existing
-output tree. The source log is
+The incremental product build stopped after the ELF checker reported
+18 unresolved imports across 16 distinct `LIBNATIVEWINDOW` symbols. The
+first failed checks were `vulkan.radeon` (5) and `libEGL_mesa` (13) at
+119,347 and 119,348 of 133,108 actions. Other jobs printed progress through
+120,088. The final Ninja exit status was 1. The vendor ABI library in the
+retained output tree exports all 16 symbols unversioned. Check the actual
+relinked libraries with Android's checker before closing this failure.
+
+The final `work/product7.log` has 184,427 lines and SHA-256
+`dfc0658a2541c467e0a1049c5235795137e9dda9be7a0ee9f88c9d654ca21e6c`.
+The local `work/product7-warnings.txt` groups 10,058 warning lines into
+8,796 distinct trimmed lines with counts. Of these occurrences, 9,760 have
+a source location, with 8,732 distinct file, line and message groups.
+5,071 mention deprecation, 2,291 concern annotation targets and 679 contain
+`ErrorWhenNew`. Categories overlap. No warning line names `hardware/ps4/`
+or `device/sony/ps4/`. The largest source groups are `frameworks/base`
+(4,829), `packages/apps` (2,507) and `packages/modules` (702).
+
+Mesa accounts for 82 located warnings, including 67 deprecated calls,
+9 C99 designators in C++, 4 mask conversions and 2 duplicate initializers.
+The minigbm handle-size warning appears 39 times and the Gralloc4 allocator
+lookup warning appears 7 times across variants. Keep the ongoing product8
+log separate from these counts.
+
+## Earlier product7 snapshot
+
+The source log for the earlier interim count is
 `/home/majorxghost/Documents/Codex/2026-12-15/updated-and-pushed-to-the-canonical/work/product7.log`.
 At the 2026-12-16 14:47 PST snapshot it had reached 55% (74,446/133,849 Ninja
 actions) and reported 6,158 `warning:` lines. Of these, 2,561 include a
@@ -43,17 +68,10 @@ could not resolve the `tools/metalava` project SHA at r1, so Metalava's
 severity implementation was cross-checked against the pinned local checkout
 at `e33bb96bcd3279859f4d824ba3d17a36b56c2f68`.
 
-When this run succeeds or fails, capture the final log, exact first failure (if
-any), full warning inventory, and warning owners. Fix confirmed actionable
-issues before the next incremental compile; preserve the current output tree
-and resume the same `droid` target without cleaning. Do not suppress warnings
-or modify AOSP build inputs while Ninja is running.
-
 ## Historical product4 snapshot
 
 The detailed list below is a historical diagnostic snapshot from
-`product4.log`, not the current run. Preserve it for comparison and replace or
-supplement it with the complete product7 inventory after that build ends.
+`product4.log`. It is retained for comparison with the final counts above.
 It covered 69,475 log lines and contained 692 matching warning occurrences at
 580 distinct source/message lines. No matching diagnostic in that snapshot
 identified `hardware/ps4` or `device/sony/ps4`.
@@ -81,20 +99,18 @@ item; do not mark a category resolved because one call site was changed.
 | codec2 GraphicBuffer/AHardwareBuffer casts | Trace ownership and ABI across the allocator and codec boundary; use the supported upstream conversion path. |
 | Minigbm native handle layout | `external/minigbm/cros_gralloc/cros_gralloc_helpers.h:59` computes `fds[0]` using `offsetof` on a non-standard-layout C++ handle containing nontrivial members. Preserve the native-handle ABI and variable descriptor count while replacing or isolating this layout calculation; do not silence the warning. The active log emitted this at 30 call sites/variants. |
 | AIDL allocator lookup | `frameworks/native/libs/ui/Gralloc4.cpp:1019` uses deprecated `AServiceManager_getService` only for isolated UIDs. Android 17 r1 Binder source distinguishes the 5-second polling `getService`, nonblocking `checkService`, and blocking `waitForService`; preserve the isolated path's nonblocking behavior and verify process/service ordering before selecting the replacement. Lightrion returned the pinned Gralloc4 and Binder implementations. |
-| Mesa C++ primitive map | `external/mesa3d/src/gallium/drivers/radeonsi/si_state_draw.cpp:610` uses C99 array designators in C++. Verify enum ordering, bounds and invalid-mode behavior before replacing the mapping with a standard C++ form; this source is upstream and the PS4 overlay does not modify it. |
+| Mesa C++ primitive map | `external/mesa3d/src/gallium/drivers/radeonsi/si_state_draw.cpp:610` uses C99 array designators in C++. Verify enum ordering, bounds and invalid-mode behavior before replacing the mapping with a standard C++ form; the pinned PS4 overlay changes a separate part of that file. |
 | Kotlin and Java framework/apps | Check current source-level replacement and compatibility for each affected module; run its focused build/tests. |
 
 The Gralloc4 warning, for example, is in the isolated-process branch of the
 pinned local source. `checkService` and `waitForService` have different
 waiting behavior, so the warning alone does not determine a safe replacement.
 
-Three focused candidate fixes are preserved in
-[`patches/android17`](../patches/android17/README.md): the Minigbm handle-size
-calculation, Gralloc4's isolated-UID allocator lookup, and RadeonSI's C++
-primitive mapping. All three passed `git apply --check` against the current
-pinned Android 17 project trees. They are not applied or compiled. Apply them
-only after the active product build exits, verify the listed focused behavior,
-then continue the same output tree incrementally.
+The [candidate patches](../patches/android17/README.md) cover the minigbm
+and Gralloc4 sites and the four Mesa warning groups. Isolated API 37
+compiles passed for 34 Mesa objects. The running build retains its original
+Mesa overlay. Check the linked libraries and the next product log before
+closing any warnings. Minigbm and Gralloc4 still need focused builds.
 
 The complete distinct warning lines follow. Counts refer to this snapshot.
 To locate newer diagnostics in the final log, search for `warning:.*deprecat`,

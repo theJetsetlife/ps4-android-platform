@@ -23,7 +23,10 @@ def check_head(directory, expected):
 
 
 def sources(top):
-    manifest = check_head(top / ".repo/manifests", MANIFEST)
+    manifest_dir = top / ".repo/manifests"
+    manifest = check_head(manifest_dir, MANIFEST)
+    if output(manifest_dir, "git", "status", "--porcelain", "--untracked-files=all"):
+        raise SystemExit(f"{manifest_dir}: local changes to the pinned manifest")
     # Without -r: check what repo requests, independently of the local HEAD.
     root = ET.fromstring(output(top, "repo", "manifest"))
     projects = root.findall("./project[@path='external/mesa3d']")
@@ -33,15 +36,12 @@ def sources(top):
     mesa = check_head(mesa_dir, MESA)
     expected = MESA_PS4_PATCH.read_bytes()
     status = output(mesa_dir, "git", "status", "--porcelain", "--untracked-files=all")
-    actual = subprocess.check_output(
-        ["git", "diff", "--binary", "HEAD"], cwd=mesa_dir
-    )
     if not status:
         subprocess.run(["git", "apply", str(MESA_PS4_PATCH)], cwd=mesa_dir, check=True)
         status = output(mesa_dir, "git", "status", "--porcelain", "--untracked-files=all")
-        actual = subprocess.check_output(
-            ["git", "diff", "--binary", "HEAD"], cwd=mesa_dir
-        )
+    actual = subprocess.check_output(
+        ["git", "diff", "--binary", "HEAD"], cwd=mesa_dir
+    )
     if not status or "?? " in status or actual != expected:
         raise SystemExit(f"{mesa_dir}: expected only the pinned PS4 Mesa overlay")
     return {
