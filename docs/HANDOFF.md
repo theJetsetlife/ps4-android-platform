@@ -1,9 +1,17 @@
 # PS4 Android engineering handoff
 
-**Updated:** 2026-12-16
+**Updated:** 2026-12-17
 **Canonical checkout:** `/home/majorxghost/ps4-android-platform`
 **Branch:** `main`
-**Build resume baseline:** `3a23fbe9ddc8ad75d156d55112cd678a56f7a775` (vendor ABI preflight), plus the product changes below.
+**Code baseline:** `fcdbe32f8b9ee624add2efdd191e1e6d73235d75`.
+The original graphics invocation began at `3a23fbe`. The product changes
+below were staged separately. The full AOSP checkout is
+`/mnt/boot28/cleanroom/android17-full`.
+
+**First action:** [inspect the NVMe job](../BUILDING.md#nvme-resume).
+At 01:11 PST rsync was copying and the user service was waiting. No
+compiler was running. Recheck live state before acting. The service
+already owns the restart and verification. Do not start a second build.
 
 Read [`requests.md`](../requests.md), [`AGENTS.md`](../AGENTS.md), the relevant skill, and the subsystem notes before continuing. This handoff records verified state; it is not evidence that an unbuilt feature works.
 
@@ -42,21 +50,20 @@ in RADV and EGL. Product8 linked against the vendor native-window ABI.
 All five staged Mesa binaries passed direct Android ELF checks using the
 product graph's inputs. Static export inspection confirmed RADV's `HMI`,
 EGL's `eglGetProcAddress` and both GLES entry sets. The integrated Soong
-preflight and final product checks are separate.
+graphics preflight succeeded in 31m11.75s. Product checks remain open.
 
 The [minigbm overlay](../hardware/ps4/graphics/mesa/patches/README.md#minigbm)
-reproduces all five files used by the active build. The new source check
-passed against that checkout separately. The live invocation predates the
+reproduces all five files used by product8. The new source check
+passed against that checkout separately. The product8 invocation predates the
 automatic check. Preserve `dri_gbm.c` and the four tracked modifications.
 Expect linear allocation without `libgbm_mesa.so`. No tiled path is claimed.
 
-The product8 prerequisite build passed in the existing
-`/mnt/boot28/ps4-native-06a5fc8/out` tree. Mesa reconfiguration confirmed
-Android strict mode and mapper 5. Keep the running process and its
-`work/product8.log`. Siso reported missing dependencies with this absolute
-output path, so some objects recompile even though previous outputs remain.
-Do not edit its state files. The [Mesa warning candidates](../patches/android17/README.md)
-compiled in isolation and are outside the live overlay.
+Product8 passed prerequisites and selected strict Android mode and mapper 5.
+The user stopped the HDD `droid` run at 22:14 PST on December 16 to move
+outputs to NVMe. Preserve `work/product8.log` and the HDD tree. The first
+copy ended before the target directory and kernel arrived. Product9 resumed
+the transfer. Check its mirror verification before trusting any copied file.
+The [warning candidates](../patches/android17/README.md) remain separate.
 
 The regenerated Kati graph selects Soong's x86-64 `init_first_stage` for
 `ramdisk/init`, one of 12 ramdisk inputs. Check the packed archive after
@@ -70,8 +77,8 @@ the queued product build. Its staged SHA-256 is
 `c78b7f2637c2fdc113296ddfd075c1f39b5c1999be7d962c4f1c1f750d266c48`.
 Isolated Soong product queries kept all 693 package entries and added only
 `ro.adb.secure=1` to the queried properties. Android 17's host property
-tools confirmed the change. Check the next product evaluation and packed
-properties before making any [ADB claims](BOOT-INTEGRATION.md).
+tools and the product8 Soong extra variables confirmed the change.
+Verify packed properties and runtime [ADB authentication](BOOT-INTEGRATION.md) separately.
 
 The verification targets are v4 `boot.img`, `init_boot.img` and EROFS
 `system.img`. The inspected graph had no PS4 first-stage fstab or enabled
@@ -80,7 +87,11 @@ before acceptance. Do not reuse legacy boot arguments.
 
 ## Immediate next work
 
-1. **Finish the current build.** On failure fix the owning module and resume incrementally. This invocation runs the Mesa script and `droid` directly. After success run [the product verifier](../BUILDING.md#integrated-product-build) manually. Temporary host fixtures passed payload comparison and rejection tests for altered or missing init, kernel hash mismatch, modified RADV and altered Ruby APKs. Actual product image contents, freshness, AVB and reproducibility remain unverified. Review the final log separately.
+1. **Follow product9 through verification.** Use the [job instructions](../BUILDING.md#nvme-resume).
+   Check the full log for errors and warnings. Host fixtures rejected
+   stale init, wrong boot versions and patch dates, a debug marker, modified
+   RADV and altered Ruby inputs. No real product images have passed these
+   checks. Verify freshness, AVB, the loader contract and reproducibility separately.
 
 2. **Resolve firmware qualification.** Preserve the compiled kernel and both local firmware sets. Trace provenance and Gladius A/B selection for all three target families before selecting or replacing blobs. Record physical PCI identity and AMDGPU firmware/IP-block probe evidence when hardware testing is authorized.
 3. **Validate graphics per hardware family.** Keep RADV prioritized and RadeonSI/GLES available. Obtain truthful driver-reported Vulkan API/extensions and run targeted rendering, memory, synchronization, presentation and Android conformance checks on Aeolia, Belize and Baikal. Do not force HWUI/SurfaceFlinger Vulkan or publish feature XML before those checks pass.
@@ -107,7 +118,7 @@ Check space before and after builds and take corrective action if low. Preserve 
   about the old path, not acceptance evidence for the ACK 6.18.21 product.
   Re-identify the target by stable device identity immediately before any
   authorized write; `/dev/sdb` can change after reconnecting.
-- Flashing is not ready: the active build is incomplete, and the actual PS4
+- Flashing is not ready: product verification is incomplete, and the actual PS4
   loader acceptance of the new ACK product, its image-to-partition mapping,
   AVB requirements and size limits remain unverified. Do not wipe or write
   until those facts are established and the exact target is reconfirmed. Use

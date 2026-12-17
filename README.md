@@ -5,18 +5,20 @@ and Pro PlayStation 4 systems. This repository contains the PS4 device
 configuration, hardware services and build tools. The full AOSP source tree
 and proprietary Googlebook Ruby inputs are separate.
 
-**Status — integrated product build in progress.** The staged kernel matches
-the ACK 6.18.21 build. Android prerequisites passed in the retained output
-tree. Mesa relinked against the vendor native-window ABI. All five staged
-libraries passed direct Android ELF checks. The integrated build is still
-running. Product images and PS4 boot remain unverified. See the
-[engineering handoff](docs/HANDOFF.md) for evidence and remaining work.
+**2026-12-17 checkpoint — NVMe migration.** The ACK kernel was staged and
+the integrated Mesa checks passed. The HDD product run was interrupted
+by request. The NVMe transfer and automatic resume were queued before
+image verification. Check the [live job](BUILDING.md#nvme-resume) before
+starting anything. Android images and physical boot remain unverified.
+
+Start with the [engineering handoff](docs/HANDOFF.md). Claude sessions
+should also read [CLAUDE.md](CLAUDE.md).
 
 ## Platform status
 
 | Area | Current evidence | Still to verify |
 | --- | --- | --- |
-| Graphics | Android 17 Mesa is pinned at `875160ed32cc5bc32777fa04870a0a57ed38c987` with a hash-checked PS4 overlay. RADV, RadeonSI, EGL and GLES compiled in the previous attempt. Composer3 acquire-fence handling and host regression coverage are present. | Installed artifact verification, GPU capabilities, buffer and fence interoperability, and HDMI output. Vulkan is not forced for HWUI or SurfaceFlinger. |
+| Graphics | Android 17 Mesa is pinned at `875160ed32cc5bc32777fa04870a0a57ed38c987` with a hash-checked PS4 overlay. RADV, RadeonSI, EGL and GLES passed the integrated graphics build. Composer3 acquire-fence handling and host regression coverage are present. | Installed artifact verification, GPU capabilities, buffer and fence interoperability, and HDMI output. Vulkan is not forced for HWUI or SurfaceFlinger. |
 | [Ruby Desktop](docs/RUBY-DESKTOP.md) | Input hashes and signatures were checked for build `17068098`. All four staged APKs for setup, login and the launcher match the input hashes. | Final image contents, permissions, desktop services, native bridge compatibility and runtime behavior. |
 | [Kernel](docs/BOOT-INTEGRATION.md) | ACK 6.18.21 Kbuild completed with the PS4 IOMMU policy patch; release is `6.18.21-ps4-boot-test+`. The exact kernel artifact is SHA-256 checked before product linkage. Linux 7.3.0 remains a separate experiment. | Kernel configuration/artifact qualification and hardware DMA validation remain incomplete. |
 | Product images | The product requests v4 `boot.img`, `init_boot.img` and EROFS `system.img`. It selects Android 17's generic ramdisk for first-stage init. | Verify image freshness, contents, AVB metadata and reproducibility. The actual PS4 boot chain, partition layout and loader requirements remain unqualified. |
@@ -29,7 +31,7 @@ mapping, and runtime operation on Aeolia, Belize and Baikal remain open. See
 
 ## Build the Android product
 
-Follow [BUILDING.md](BUILDING.md) to prepare the Android 17 checkout,
+For a separate build after the current job has ended, follow [BUILDING.md](BUILDING.md) to prepare the Android 17 checkout,
 Mesa toolchain, verified Ruby inputs and dedicated output directory.
 With the Android environment sourced and `PS4_PLATFORM` pointing to this
 repository, run from the AOSP root:

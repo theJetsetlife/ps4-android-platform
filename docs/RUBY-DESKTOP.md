@@ -1,5 +1,10 @@
 # Ruby Desktop compatibility on PS4
 
+Product8 staged all four locked APKs. After [NVMe migration](../BUILDING.md#nvme-resume),
+check them in EROFS along with the serviceability JAR, its shared-library
+declaration and both permission files. Service registration, Binder
+compatibility and desktop startup still need separate evidence.
+
 ## Build 17068098 / CL3B.260622.301.R2
 
 The canonical input verifier matched the recovery archive, 11 partitions and GBVENDOR on 2026-12-15. Read-only `dump.erofs --cat` checks of the system, system_ext, product and vendor build properties found API 37 and this release on all four. Use the [locked input checks](../BUILDING.md#googlebook-ruby-source-verification) before staging. Do not mix candidate016 inputs with this release.

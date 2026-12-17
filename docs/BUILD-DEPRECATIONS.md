@@ -1,5 +1,19 @@
 # Compiler diagnostics: PS4 product builds
 
+## Product8 interrupt and product9 continuation
+
+Product8 passed the integrated Mesa stage. The user requested an interrupt
+during `droid` at 22:14 PST on December 16. The shutdown trace followed
+that interrupt. There were zero lines beginning with `FAILED:` and 44
+lines containing `warning:` (case-insensitive) in the incomplete log.
+These counts cannot establish a reduction from a full run.
+
+`work/product8.log` SHA-256
+`ec13b4f03cc1e0ff2e39c2743c7b187f7ad1f0bd621cf46ece830c7119bdd3a0`.
+Use the [product9 log](../BUILDING.md#nvme-resume) for the NVMe run.
+Separate transfer diagnostics from compiler output. Recheck the first
+failing command and group warnings by owner after termination.
+
 ## Product7 final log, 2026-12-16
 
 The incremental product build stopped after the ELF checker reported
@@ -27,7 +41,7 @@ or `device/sony/ps4/`. The largest source groups are `frameworks/base`
 Mesa accounts for 82 located warnings, including 67 deprecated calls,
 9 C99 designators in C++, 4 mask conversions and 2 duplicate initializers.
 The minigbm handle-size warning appears 39 times and the Gralloc4 allocator
-lookup warning appears 7 times across variants. Keep the ongoing product8
+lookup warning appears 7 times across variants. Keep the interrupted product8
 log separate from these counts.
 
 ## Earlier product7 snapshot

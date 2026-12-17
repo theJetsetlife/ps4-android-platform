@@ -1,5 +1,59 @@
 # PS4 Android build and validation
 
+## NVMe resume
+
+For the December 17 migration, inspect the existing job first. The commands
+below are read-only and apply on the original host.
+
+```bash
+work="$HOME/Documents/Codex/2026-12-15/updated-and-pushed-to-the-canonical/work"
+nv="$HOME/Documents/Codex/ps4-native-06a5fc8/out"
+old=/mnt/boot28/ps4-native-06a5fc8/out
+systemctl --user show ps4-product9-nvme.service -p ActiveState -p SubState -p Result -p ExecMainStatus
+journalctl --user -u ps4-product9-nvme.service -n 12 --no-pager
+ps -C rsync,soong_ui,soong_build,ckati,siso,ninja -o pid,ppid,stat,etime,time,comm
+findmnt -T "$nv" -o SOURCE,TARGET
+tail -n 15 -F "$work/product9-nvme.log"
+```
+
+The transfer runs separately from the user service. The service can be
+active while it waits for rsync. The percentage during copying measures
+transfer progress only. The local `$work/resume-nvme.sh` is specific to
+this attempt, including its process IDs. Do not launch another copy.
+
+1. The job checks the mirror with an rsync dry run, compares selected Siso
+   state, Ninja log and five Mesa libraries, verifies the kernel digest and
+   product makefile, and checks space. The 24 GiB minimum is a guard in
+   this job. It cannot guarantee the remaining build will fit.
+2. Bubblewrap mounts `$nv` over `$old` privately. The build sees the
+   original absolute `OUT_DIR` to preserve generated paths. Outside the
+   namespace, `$old` is the preserved HDD tree. Do not write to it.
+   Check the logged mount source after the resume message. While Soong
+   runs, confirm the mapping using its actual PID from the process list.
+
+   ```bash
+   # Set pid to the ps4_android droid Soong PID first.
+   stat -Lc '%d:%i %n' "$nv" "/proc/${pid:?}/root$old" "$old"
+   ```
+
+   The first two device and inode pairs should match and the third should
+   differ. A displayed HDD path alone cannot establish the output device.
+3. The service runs `lunch ps4_android-cp2a-eng` and
+   `build/soong/soong_ui.bash --make-mode droid` against retained artifacts.
+   Siso previously looked up some absolute paths under the source root
+   and lost dependency records. Recompilation is possible even with the
+   same output path. Never manufacture hashes or replace the state files.
+4. After success the job runs the [payload verifier](#integrated-product-build)
+   on `$nv`. Check the final job exit and log. If only verification failed,
+   diagnose that step before invoking any build. For a compile failure,
+   preserve logs, fix the first failing dependency, rebuild the affected
+   target and resume under the same verified mapping. Never launch a
+   competing graph or run a clean target.
+
+The commands below describe independent setup. For host-side inspection
+after migration, use the physical NVMe directory and its
+`target/product/ps4` subdirectory. The checkout stays on the HDD.
+
 ## Googlebook Ruby source verification
 
 The canonical repository pins the preferred Ruby recovery build
@@ -155,8 +209,8 @@ python3 tools/kernel/check_fragments.py \
 Exit status 1 means a requested setting was dropped or changed. Exit status
 2 means an input could not be read or no fragments were supplied. This
 read-only check does not build or modify the kernel tree. Its automated tests
-use synthetic configs; a PS4 kernel checkout still needs to be selected and
-validated.
+use synthetic configs. The selected [ACK build](docs/PS4-GPU-FIRMWARE.md)
+also passed the PS4 fragment check. Full source qualification remains open.
 
 ## Graphics fences and scanout
 

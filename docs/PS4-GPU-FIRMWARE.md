@@ -123,7 +123,7 @@ not needed for the built-in AMDGPU setup described above; verify the checked
 out AOSP product before any future modular-driver change.
 
 The Meson build completed and staged x86-64 Android 37 ELF artifacts in the
-active product output at `/mnt/boot28/ps4-native-06a5fc8/out/ps4-mesa/prebuilts`:
+product8 HDD staging directory at `/mnt/boot28/ps4-native-06a5fc8/out/ps4-mesa/prebuilts`:
 `vulkan.radeon.so`, `libgallium_dri.so`, `libEGL_mesa.so`, and both GLES
 libraries. `readelf` reports ELF64 x86-64 and the Vulkan driver links the
 Android `libdrm_amdgpu`, `libdrm`, `libui`, `libsync`, and platform libraries.
@@ -172,7 +172,7 @@ Kernel inputs and output are outside the canonical Git tree:
 The source config sets `CONFIG_DRM_AMDGPU=y`, `CONFIG_DRM_AMDGPU_CIK=y`,
 `CONFIG_DRM_AMD_DC=y`, `CONFIG_FW_LOADER=y`, and the embedded firmware list.
 The kernel compiled and the artifact passed the firmware-table comparison.
-This is **built**, not boot-tested. The source worktree is dirty (`drivers/iommu/amd/iommu.c` modified; `firmware/` untracked); preserve those changes. The Android product build is still running and compiles/installs Mesa integration as part of its active graph.
+This is **built**, not boot-tested. The source worktree is dirty (`drivers/iommu/amd/iommu.c` modified; `firmware/` untracked); preserve those changes. Product8 passed integrated Mesa compilation and staging. Verify the kernel hash and driver bytes again in the [NVMe product images](../BUILDING.md#nvme-resume).
 
 Next checks should preserve this build and source state:
 

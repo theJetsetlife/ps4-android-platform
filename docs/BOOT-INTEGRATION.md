@@ -114,7 +114,7 @@ as the PS4 controller identity.
 
 ## Current gate status
 
-- Source identity: canonical product confirmed; exact AOSP source staging for the latest canonical commit remains to be refreshed and recorded.
+- The [handoff](HANDOFF.md) records the staged product makefile digest. Check all four product artifacts on the [NVMe output](../BUILDING.md#nvme-resume) after packaging. A copied kernel or an old image alone cannot establish freshness.
 - Ruby recovery source: verified; the 17068098 archive matches its pinned SHA-256, all 11 partition files match the local source-input manifest and checksum file, and GBVENDOR matches its recorded hash. The verification record does not require retention of local image copies.
 - Ruby product import: partial. The [desktop profile](RUBY-DESKTOP.md) defines four conditional APK imports. It does not establish a full Ruby service graph or runtime compatibility.
 - The staged product kernel matches the ACK 6.18.21 Kbuild output. Its resolved configuration passed the project's ACK fragment check. Gate 1 still needs reproducible qualification of the local patches, toolchain and firmware. Keep 7.3.0 separate.

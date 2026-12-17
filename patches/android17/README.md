@@ -1,7 +1,7 @@
 # Android 17 warning-fix candidates
 
-The changes below are candidates for review against Android 17. The live
-product still uses the original pinned Mesa overlay. Do not edit the live
+The changes below are candidates for review against Android 17. The [NVMe resume](../../BUILDING.md#nvme-resume)
+retains the product8 overlay. These candidates are not staged. Do not edit the live
 source during a build. Mesa provenance requires an exact patch match, so
 review and integrate accepted changes into the canonical overlay before
 staging them for a subsequent build. Preserve the same output tree.

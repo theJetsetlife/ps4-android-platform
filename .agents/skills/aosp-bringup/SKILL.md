@@ -9,6 +9,8 @@ Use this workflow for Android framework, HAL, graphics, kernel, security and dev
 
 ## 1. Orient to the project
 
+Check [the existing build job](../../../BUILDING.md#nvme-resume) before starting a module target. Confirm which filesystem backs the build process’s output directory.
+
 - Confirm the device tree, product and Android version from `device/sony/ps4/AndroidProducts.mk`, `BoardConfig.mk` and `ps4_android.mk`.
 - Confirm the Soong module and its dependencies from the local `Android.bp` files. Inspect unfamiliar properties in the relevant `build/soong` source.
 - Use AOSP MCP for upstream Android 17 source discovery when available. The configured endpoint is `https://aosp-rag.lightrion.com/mcp/` and its bearer token is read from `AOSP_RAG_TOKEN`. Never put the token in the repository. Check the returned source revision and compare it to the local AOSP checkout. If the MCP tool is unavailable, state that and continue locally.

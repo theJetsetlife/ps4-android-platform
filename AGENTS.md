@@ -1,5 +1,7 @@
 # PS4 Googlebook engineering rules
 
+For an existing build, check [job ownership and output mapping](BUILDING.md#nvme-resume) before invoking Soong. [CLAUDE.md](CLAUDE.md) is the session entry point for Claude.
+
 This repository is the PS4-specific layer for an Android 17 (API 37) x86-64 desktop product. Treat the full AOSP tree as a separate checkout. Use `ANDROID_BUILD_TOP` and named source/output variables instead of assuming the current directory is AOSP.
 
 ## Mandatory project baseline

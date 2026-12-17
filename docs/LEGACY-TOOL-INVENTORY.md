@@ -1,5 +1,10 @@
 # Legacy tool recovery and integration
 
+December 17 update. The canonical product recovered the authenticated
+ADB setting from legacy `device/sony/ps4/device.mk`. Keep legacy keys,
+TCP overrides and device-specific fstab entries out of this migration.
+See [boot integration](BOOT-INTEGRATION.md) for the Android 17 checks.
+
 This inventory treats the legacy project as an engineering asset library. It is pinned to legacy cleanroom commit cf5b843aa2cf809fde5f481b46f80a1c175fde3d, reviewed on 2026-12-15, and the canonical product state reviewed on the same date. It does not imply that every legacy tool or result is compatible with the canonical product.
 
 ## Repository and history
