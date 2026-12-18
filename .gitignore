@@ -1,1 +1,16 @@
 /out/
+
+# Keep local build, boot and storage evidence out of source history.
+/out-ps4/
+*.raw
+*.img
+*.ext4
+*.apex
+*.apk
+*.jks
+*.pk8
+*.pem
+__pycache__/
+*.pyc
+ps4-netconsole*.log
+tombstone_*

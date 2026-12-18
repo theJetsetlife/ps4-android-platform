@@ -6,6 +6,7 @@ system /system erofs ro wait,logical,first_stage_mount,slotselect,avb=vbmeta
 /dev/block/by-name/init_boot /init_boot emmc defaults slotselect,first_stage_mount
 /dev/block/by-name/vbmeta /vbmeta emmc defaults slotselect,first_stage_mount
 
-# /data is fixed to 32 GiB by the GPT and image build configuration.
+# Target preparation sizes userdata to 32 GiB. Init grows the compact ext4
+# seed offline before this late mount.
 /dev/block/by-name/userdata /data ext4 rw,nodev,noatime,nosuid,errors=panic wait,check,quota,formattable,latemount,fsverity,reservedsize=128M,checkpoint=block
 /dev/block/by-name/metadata /metadata ext4 noatime,nosuid,nodev,discard,data=journal,commit=1 wait,formattable,first_stage_mount,check

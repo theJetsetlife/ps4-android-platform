@@ -2,47 +2,107 @@
 
 ## Current checkpoint
 
-**17 December 2026 · Android 17 · `ps4_android-cp2a-eng` · x86-64**
+**18 December 2026 · Android 17 · `ps4_android-cp2a-eng` · x86-64**
 
-[Inspect the NVMe job](../BUILDING.md#nvme-resume) before starting anything.
-Product10 entered `droid` at 13:33 PST and Ninja finished at 22:55 after
-9h22m: 128,793 steps, exit 0. The wrapper then exited 1 because lunch put
-AOSP's `dump.erofs` 1.8.3 first on `PATH`; that binary lacks `--cat`.
-The verifier now searches for a compatible version. Its read-only rerun
-passed all recorded payload checks using host `dump.erofs` 1.9.4.
+### Product 13 repair
 
-A focused image-completion pass started at 23:36 PST in the existing NVMe
-output tree. The first invocation stopped at 23:49 before any image action
-because it used `fastboot-info`; AOSP's target is `fastboot_info`. The same
-tree is now resuming with `m bootimage initbootimage systemimage userdataimage
-vbmetaimage superimage fastboot_info`. It does not rebuild the kernel or rerun
-`droid`. Watch with:
+The incremental job uses the existing NVMe output, the pinned ACK kernel
+and the product 10 Mesa artifacts. The first pass builds the vendor audio
+APEX and policy. A follow-up pass adds the seeder retry and runs the
+[image and policy targets](../BUILDING.md#incremental-image-build).
+Check the latest start and exit in the local log before using any output.
 
 ```sh
-tail -f /home/majorxghost/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/product10-boot-images.log
+tail -n 30 -F "$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/product13.log"
 ```
 
-| Evidence | Result |
-| --- | --- |
-| Platform repository | [Development checkpoint 02954d1](https://github.com/theJetsetlife/ps4-android-platform/commit/02954d157fd40cf652b634da8768085390594adb) on private `main`. The job started on `4c8c257` with local changes. Java candidates were tested separately. |
-| Canonical platform | `/home/majorxghost/ps4-android-platform` |
-| AOSP | `/mnt/boot28/cleanroom/android17-full` with PS4 device and hardware directories synchronized |
-| Product makefile | SHA-256 `04b3473699eda21b37398a70477d3b37badc84850c7ad233b7e1edeb5533e8ba` in both trees |
-| Output | Relative `out-ps4` maps to `$HOME/Documents/Codex/ps4-native-06a5fc8/out` inside the build namespace. The HDD copy is preserved. |
-| Graphics | Soong completed 6,957 prerequisite actions. Meson completed 1,487 steps. All five Android ELF checks passed. The [recorded libraries](../hardware/ps4/graphics/mesa/patches/README.md#product10-libraries) match staging. |
-| Incremental builds | The two later Soong invocations reloaded 3,783 and 3,805 unique dependency records. A clean no-change product run remains unmeasured. |
-| Product inputs | The [ACK kernel](BOOT-INTEGRATION.md#current-gate-status), four [Ruby APKs and JAR](RUBY-DESKTOP.md) match their hashes in the NVMe product tree. |
-| Android `droid` build | Ninja succeeded with 128,793 steps. The three original images passed the read-only product payload verifier. Their hashes are retained below as historical outputs; the focused pass is expected to replace them. |
-| Active image pass | Session 95976 resumed in `/mnt/boot28/cleanroom/android17-full`, with relative `out-ps4` mapped to the NVMe product tree. Targets: `bootimage initbootimage systemimage userdataimage vbmetaimage superimage fastboot_info`. Current log is `work/product10-boot-images.log`. |
-| Current image configuration | Boot 128 MiB; init_boot 16 MiB; super 14 GiB with one `system` dynamic partition; userdata ext4 32 GiB; AVB enabled with the AOSP development key and system hashtree enforcement retained for `eng`. The fstab is selected as `android-desktop`. These are configured values pending artifact checks. |
-| Earlier payload hashes | Prior `droid` outputs: `boot.img` `c0188fd46178e24fae6e67bcc185df41c27366e2a97055b9d5f44d4e2c8acdca`; `init_boot.img` `832eb8686074118c6970a91a7e566a18dbf028e7337fa642037c4bf701d8103e`; `system.img` `23a2693ca0a1e81a7bc649db3ea89e101b1ec85bb6cf7b6e0a5a844e48b2803c`. These do not identify the new image set. |
-| Disk packaging | No fresh `super.img`, `userdata.img`, or whole-disk `.raw` is verified yet. The attached 250 GB Crucial MX500 (serial `1826E145FB36`) is read-only (`RO=1`); its existing GPT has 14 GiB super, 128 MiB boot slots, 16 MiB init_boot slots, 8 MiB vbmeta slots, and about 214.5 GiB userdata. |
-| Loader and boot gate | The user confirms the external loader can run both kernel 6.18.21 and 7.3.0; the 7.3.0 restriction is in a legacy assembler script. Android's current kernel/initramfs/system handoff and the complete GPT-to-image mapping still need artifact-level verification. No disk was modified and no PS4 has been boot-tested. |
+All 77 host checks passed with the pinned ACK sources required, as did
+the nine graphics tests and the Mesa provenance check. Android 17's
+generated XML parser read the primary, remote submix and Bluetooth modules
+and the 48 kHz stereo route. That host test cannot establish PCM playback.
 
-The [warning report](BUILD-DEPRECATIONS.md) separates graphics results,
-upstream warnings and Java tests. Keep the current build inputs stable.
-Follow the [next steps](#immediate-next-work); do not restart the build just
-to repeat the completed payload check.
+### 11:17 Pacific physical test on Baikal
+
+The matching product 12 boot reached writable `/metadata` and `/data`.
+The resize action exited successfully on the existing 32 GiB filesystem.
+That exercises the already-sized path. First-boot expansion of a compact
+seed still needs its own console test. The capture shows at least 210 seconds
+of continuous kernel uptime. Android services restarted repeatedly. The
+startup menu was not confirmed.
+
+Journal replay on a temporary copy of userdata recovered 20 SurfaceFlinger
+aborts from a missing gralloc mapper and 19 AudioServer crashes at the
+missing HAL callback. The [diagnosis](BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts)
+covers the PS4 service and PCI labels, audio APEX, software Gatekeeper,
+KeyMint and delayed RNG startup. The two VMID 15 faults in this boot match
+the [SAMU discovery sequence](BOOT-INTEGRATION.md#checking-a-samu-discovery-fault).
+The driver mapped the expected shared page and registered the hardware RNG.
+Check any later faults independently.
+
+The next image needs a fresh capture with its own vbmeta digest. Check
+the mapper lookup, stable SurfaceFlinger and AudioServer, Gatekeeper,
+hardware RNG, HDMI output and the startup menu. An early attempt at DP
+clock recovery failed before the bridge reported success. UprobeStats
+rejected three optional tracing objects. Storage telemetry and discard
+tuning encountered sysfs denials. These remain separate observations.
+Keep the PS4 storage guard in place.
+
+### Earlier product 12 build and installation
+
+The first boot failed to locate the first-stage fstab. With that corrected,
+the next boot mounted the verified system image and switched root. Second-stage
+init found neither device import. Android reached post-fs-data without a
+writable `/data`. The 140-second capture shows repeated `keystore2` aborts
+and no second kernel start. Missing KeyMint and failed mounts are separate
+findings. The abort reason still needs a fresh trace.
+
+**Superseded repair.** The ramdisk-only rc was lost on the root switch.
+The earlier three-slot update also left a stale loader ramdisk and vbmeta
+digest on FAT. Do not boot or distribute that mixed set. The updated product
+puts the mount actions in `/system/etc/init`, creates `/metadata`, labels
+nested ODM context files, and includes AOSP software KeyMint and Gatekeeper
+in eng. The software services offer no hardware-backed key protection.
+See the [packaging and boot checks](BOOT-INTEGRATION.md#current-gate-status).
+
+The incremental `ps4_android-cp2a-eng` build passed in 16m55s on the
+preserved NVMe output with the same ACK 6.18.21 kernel. The command in
+`work/product12.sh` ran `m -j6 bootimage initbootimage systemimage vbmetaimage
+superimage userdataimage fastboot_info`. Logs are in `work/product12.log` and
+`work/product12-package.log`. Input revisions and hashes are recorded in
+`work/ps4-build12/revisions.json`. The host suite passed all 71 tests with
+the two pinned ACK files from `297a0452`.
+
+- Both packed fstabs and both init files match source. Verified the EROFS
+  mount points, nested policy labels, software HALs, Ruby locks, Mesa
+  payloads, v4 containers, development AVB signatures and hashtree. All
+  three LP copies locate the same 1,213,849,600-byte system at sector 2048.
+- Both packaging runs reproduced the same 19,858,980,864-byte private raw
+  image, SHA-256 `cb3bb41b338120610a119a0d7aa3d0170a44dcbd3702a530be1090fb6ba48975`.
+  This checks packaging reproducibility from fixed product inputs. It does
+  not demonstrate a reproducible clean build. A scratch target prepared
+  from that image passed GPT checks. Its 1.75 GiB filesystem grew to
+  32 GiB offline, passed e2fsck and remained unchanged on a repeat resize.
+  A plain copy of the compact file does not extend the GPT.
+- The 11:17 capture matched `androidboot.vbmeta.digest`
+  `32ca619309787dc4cd3d5e267b168c2d57eb4811f0ed735f93d2f53086b66653`.
+  The diagnostic FAT includes the private netconsole route. The compact
+  release image omits it.
+
+**Initial repair, 18 December at 11:14 Pacific.** On the authorized MX500, readback matched all of `super`, `init_boot_a`, `vbmeta_a`,
+`EFI-SYSTEM` and the previously blank `metadata`. The existing `boot_a`
+matched. GPT and userdata were preserved. The host verified the FAT files,
+the digest of the first 3,328 bytes on `vbmeta_a`, the partition table and
+both ext4 filesystems. Writes were flushed and no partitions were mounted.
+See `work/product12-ssd.log`. The test above used this installation.
+
+Watch the next boot on the development host with
+
+```sh
+tail -n 0 -F ~/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/ps4-netconsole-20261218.log
+```
+
+The [warning report](BUILD-DEPRECATIONS.md) separates graphics diagnostics,
+upstream warnings and Java checks. Continue with the [next steps](#immediate-next-work).
 
 ## Product10 pre-flight
 
@@ -82,7 +142,7 @@ to repeat the completed payload check.
   their passwd and property contexts. This rehearsal used retained Mesa
   binaries. The earlier v4 boot and init_boot rehearsal also used retained
   inputs. Verify fresh images and the completed Mesa record separately.
-  No physical test was run.
+  No physical test was run at that checkpoint.
 
 Read [`requests.md`](../requests.md), [`AGENTS.md`](../AGENTS.md), the relevant skill, and the subsystem notes before continuing. This handoff records verified state; it is not evidence that an unbuilt feature works.
 
@@ -93,8 +153,8 @@ Read [`requests.md`](../requests.md), [`AGENTS.md`](../AGENTS.md), the relevant 
 - The product packages RADV, but product files reviewed so far do not select Vulkan for HWUI or SurfaceFlinger and do not declare Vulkan feature/version XML. Keep that state until the target GPU identity, Android-required API/extensions, buffer/fence interoperability and conformance are verified.
 - The AOSP manifest pins Mesa `external/mesa3d` at `875160ed32cc5bc32777fa04870a0a57ed38c987` (`android17-release`). At that source snapshot, GFX6/GFX7 RADV documents Vulkan 1.3 outside Android strict mode; strict mode caps at 1.1. The build script pins strict mode and checks effective Meson options and mapper 5 source selection. Inspect the actual configuration record for each build. Source capability is not proof of PS4 execution.
 - Android 17 loader gates for FIFO-latest-ready, present-id2 and present-wait2 were identified as `gpu.present_mode_fifo_latest_ready_ext2`, `gpu.present_id2_khr` and `gpu.vk_khr_present_wait2_gpu`. The staged cp2a system flag cache reports all three enabled and read-only. The product verifier now checks the packed cache and driver properties. PS4 runtime exposure, kernel support and buffer interoperability remain unverified.
-- Runtime Vulkan/GLES behavior, dEQP and physical PS4 tests remain unverified. Do not infer frame pacing, zero-copy behavior or hardware acceleration from source presence.
-- Kernel and Android boot packaging remain independent gates. The active product build is now given the compiled ACK 6.18.21 artifact through the verified kernel handoff; the PS4 loader contract and final image acceptance remain unresolved. Linux 7.3 is a separate experiment and must not be merged into that line by assumption. Ruby Desktop does not gate Kbuild or graphics work. Under [requests.md §7](../requests.md#7-kernel-boot-and-cpu-compatibility), Gate 2 uses actual product image builds for verification during integration.
+- Vulkan/GLES rendering, dEQP and stable Android presentation still need hardware verification. Do not infer frame pacing, zero-copy behavior or hardware acceleration from source presence.
+- Kernel and Android boot packaging remain independent gates. The active product build is now given the compiled ACK 6.18.21 artifact through the verified kernel handoff; the Baikal boot reached Android userspace and startup-menu acceptance remains open. Linux 7.3 is a separate experiment and must not be merged into that line by assumption. Ruby Desktop does not gate Kbuild or graphics work. Under [requests.md §7](../requests.md#7-kernel-boot-and-cpu-compatibility), Gate 2 uses actual product image builds for verification during integration.
 
 - [Verification-only evidence](BOOT-INTEGRATION.md#verification-only-evidence-2026-12-15) records a historical byte-identical Android v4 pack/unpack test using a K27 kernel. It is not a product image or hardware test and does not supersede the current Gate 2 verification build.
 - The legacy ACK patch applies to its pinned 6.18.21 base but produces a tree different from both the clean G02 commit and its dirty working tree. The historical [source reconciliation](BOOT-INTEGRATION.md#verification-only-evidence-2026-12-15) records those differences. The current selected source, untracked firmware and built artifact are recorded in [GPU firmware evidence](PS4-GPU-FIRMWARE.md); preserve them and do not infer equivalence to either historical tree.
@@ -117,6 +177,8 @@ has been established.
 The PS4 EC hardware backing was adapted from legacy BOOT28 commit `729daaf76023b60efe95031fb653ee682917b84e` into `device/sony/ps4/ec`. Its fake-sysfs host test passes, including rejection of out-of-range temperatures and a missing LED brightness node without creating a file. It is a standalone library, not a registered or product-selected service. The legacy Binder server still needs review of VINTF stability, method and parcel behavior, service registration, narrowly scoped SELinux policy, and hardware/units before integration; the Java serviceability parcel is a distinct type. Android 17's stability header warns against manually claiming VINTF stability without equivalent versioned interface checks. No hardware behavior or Ruby runtime is validated by the host test.
 
 ## Product build checkpoint
+
+The following sections record earlier builds. Use the [current checkpoint](#current-checkpoint) for active work.
 
 ### Earlier builds and migration
 
@@ -289,65 +351,48 @@ Open items from the review:
 - The Baikal IOMMU candidate patch is unbuilt and needs Baikal evidence
   before it enters a product kernel. Capture the real loader command line
   and run `check_cmdline.py` against it.
-- Next action: follow the product10 rebuild with these
-  changes copied into the AOSP tree's `device/sony/ps4` and `hardware/ps4`,
-  then run `verify_product.py` to check the packed SELinux labels.
+- The product 12 checks subsequently verified the packed SELinux labels. The Baikal test exposed two additional service-manager labels.
 - In-process KMS reopen is not implemented; the service restarts instead.
 - The Baikal candidate needs IVRS and firmware evidence before it is built.
 
 ## Immediate next work
 
-1. **Finish the image-completion pass.** Watch the active log above and keep
-   the existing NVMe output tree. After success, inspect the new boot and
-   init_boot headers and ramdisk fstab; run the product verifier; inspect
-   `vbmeta.img`, its hashtree descriptor and key, `super.img` LP metadata,
-   `userdata.img` filesystem size, and `fastboot-info.txt`. Then reconcile
-   those outputs and the loader's loose-file handoff with the complete GPT
-   before creating the requested flash-ready artifact. The user has already
-   authorized SSD flashing and a physical boot test to the startup menu once
-   these checks pass. A successful build alone is not boot evidence.
-
-2. **Resolve firmware qualification.** Preserve the compiled kernel and both local firmware sets. Trace provenance and Gladius A/B selection for all three target families before selecting or replacing blobs. Record physical PCI identity and AMDGPU firmware/IP-block probe evidence when hardware testing is authorized.
-3. **Validate graphics per hardware family.** Keep RADV prioritized and RadeonSI/GLES available. Obtain truthful driver-reported Vulkan API/extensions and run targeted rendering, memory, synchronization, presentation and Android conformance checks on Aeolia, Belize and Baikal. Do not force HWUI/SurfaceFlinger Vulkan or publish feature XML before those checks pass.
+1. **Verify the complete image set.** Require a successful final build,
+   packed loader and service checks, reproducible package hashes and
+   readback of each updated SSD partition. Preserve the GPT, userdata and
+   metadata. Never install a mixture of different build outputs.
+2. **Test the repair on Baikal.** Capture a single boot, check its vbmeta
+   digest and confirm that Gatekeeper publishes its shared secret, the RNG
+   comes online, and AudioServer and SurfaceFlinger stop restarting.
+   Record the first visible Android frame and whether the startup menu
+   appears. Review any later GPU fault separately.
+3. **Resolve firmware qualification.** Preserve the compiled kernel and both
+   local firmware sets. Trace provenance and Gladius A/B selection for all
+   three target families before selecting or replacing blobs. Record physical
+   PCI identity and AMDGPU firmware/IP-block probe evidence.
+4. **Validate graphics per hardware family.** Keep RADV prioritized and
+   RadeonSI/GLES available. Obtain truthful driver-reported Vulkan
+   API/extensions and run targeted rendering, memory, synchronization,
+   presentation and Android conformance checks on Aeolia, Belize and Baikal.
+   Do not force HWUI/SurfaceFlinger Vulkan or publish feature XML before those
+   checks pass.
 
 ## Authorization and validation boundaries
 
 Check space before and after builds and take corrective action if low. Preserve the active outputs, images, caches and verification records. Keep binaries and proprietary inputs out of Git. See `requests.md` §6.
 
 - QEMU is authorized for focused, secondary verification; it cannot establish PS4 GPU, HDMI, southbridge or physical display behavior.
-- On 2026-12-16 the user authorized wiping/flashing the supplied SSD when the
-  build and deployment-readiness checks are complete. The user says there is
-  no user data to preserve and reports the installed system does not boot.
-  The user later explicitly authorized physical boot tests. The current scope
-  is the prepared SSD and the initial Android startup-menu milestone; it does
-  not authorize unrelated storage or full desktop/performance testing.
-  The host identified an unmounted 232.9 GB Crucial MX500 over USB with a GPT
-  layout containing `userdata`, `super`, `boot_a/b`, `init_boot_a/b`,
-  `vendor_boot_a/b`, `vbmeta_a/b`, and Googlebook/BOOT28 partitions. No disk
-  contents were modified. The Linux block device `/dev/sdb` and its
-  partitions are temporarily marked read-only. A read-only listing of the
-  BOOT28 volume found `bzImage`, `initramfs.cpio.gz`, `bootargs.txt` and
-  `vram.txt`; the existing command line includes permissive SELinux and
-  memory-clipping/debug settings and must not be reused. The legacy
-  BOOT28 source at `cf5b843aa2cf809fde5f481b46f80a1c175fde3d` documents that
-  loose-file bundle for its separate 7.3.0 recovery path. This is evidence
-  about the old path, not acceptance evidence for the ACK 6.18.21 product.
-  Re-identify the target by stable device identity immediately before any
-  authorized write; `/dev/sdb` can change after reconnecting. The current
-  read-only inventory reports serial `1826E145FB36`, 250,059,350,016 bytes and
-  `RO=1`; no contents have been modified.
-- Flashing is authorized but not ready to execute: the focused image pass and
-  checks are incomplete, and the exact Android-to-GPT mapping has not yet been
-  approved by artifact evidence. Once ready, re-identify the target by stable
-  serial, check capacity and partition boundaries, then record the write
-  command, hashes and result. Do not try to clear the current read-only state
-  before the package passes pre-flight.
+- The user authorized the designated external SSD and the PS4 startup-menu test.
+  Reidentify the target by its stable serial and GPT before any write.
+  Keep that identifier in the private local record. Device names can change.
+- The current physical-test scope remains the Android startup-menu milestone.
+  The flash itself is not evidence of a successful boot. Do not expand this
+  test into unrelated storage, full desktop or performance testing.
 - Label each result as implemented, built, host-tested, virtually validated, boot-tested, physically validated or measured, with its exact scope. See [`docs/ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/BOOT-INTEGRATION.md`](BOOT-INTEGRATION.md) and [`BUILDING.md`](../BUILDING.md).
 
 ## Verification scope
 
-All 67 host tests passed with `PS4_ACK_SOURCE_REQUIRED=1` and the
-hash-checked kernel sources. The IOMMU tests use mocked devices.
-The host graphics suite passed nine of nine. These checks cover source
-and host behavior. Physical GPU, display and Android runtime evidence
-remains open.
+The [current checkpoint](#current-checkpoint) lists host and physical evidence
+separately. IOMMU unit tests use mocked devices. No desktop session,
+accelerated Android rendering or HDMI playback has been confirmed on the
+current product.

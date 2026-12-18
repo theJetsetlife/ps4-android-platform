@@ -3,7 +3,7 @@
 ## NVMe resume
 
 The [current checkpoint](docs/HANDOFF.md#current-checkpoint) records the
-checkout, hashes and completed stages. Product10 uses a relative output path. The product9
+checkout, hashes and completed stages. The product uses a relative output path. The product9
 absolute path caused Siso v1.5.8 to lose header dependencies. The
 [reproduction](tools/siso/deps_abs_vs_rel.sh) and
 [diagnosis](docs/HANDOFF.md#every-build-recompiles-from-zero-root-cause-2026-12-17)
@@ -13,19 +13,20 @@ explain the one-time recompilation. The previous HDD output is preserved.
 work="$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work"
 nv="$HOME/Documents/Codex/ps4-native-06a5fc8/out"
 top=/mnt/boot28/cleanroom/android17-full
-systemctl --user status ps4-product10.service --no-pager
+ls -lt "$work"/product*.log | head
 ps -C rsync,soong_ui,soong_build,ckati,siso,ninja -o pid,ppid,stat,etime,time,comm
-tail -n 15 "$work/product10.log"
+tail -n 15 "$work/product13.log"
 for pid in $(pgrep -x soong_ui); do
   stat -Lc '%d:%i %n' "$nv" "/proc/$pid/root$top/out-ps4"
 done
 ```
 
-The two device and inode pairs must match. The transient service can
-disappear after exit. Check for `Product10 exit 0` after the last start
-line and review the payload checks. An absent unit alone proves nothing.
-The host-local `product10.sh` runs `tools/build_product.sh` with the
-pinned kernel, NDK r30 and Meson environment. The pre-migration Mesa
+The two device and inode pairs must match. The current host wrapper appends
+each attempt to the same log. Look for `Resume product build exit 0` after
+the last start and check that no subsequent attempt is active. The original
+full build ran as a transient service. The latest image passes run directly
+with `work/product13.sh`. Those wrappers and output directories are local
+to the development host. The pre-migration Mesa
 cache is preserved in `$work/before/ps4-mesa`. The product9 logs remain
 under `$HOME/Documents/Codex/2026-12-15/updated-and-pushed-to-the-canonical/work`.
 On failure, fix the first failed action and resume only the affected
@@ -34,10 +35,10 @@ stage and subsequent stages. Do not clean or run a competing graph.
 ### Watch the active build
 
 ```sh
-tail -n 30 -F "$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/product10.log"
+tail -n 30 -F "$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/product13.log"
 ```
 
-Ctrl+C stops this viewer. The service keeps running. Soong prerequisites,
+Ctrl+C stops this viewer. The build keeps running. Soong prerequisites,
 Meson, prebuilt ELF validation and `droid` each have their own counters.
 A successful stage can be followed by a new counter starting at zero.
 
@@ -67,6 +68,39 @@ python3 -B "$platform/hardware/ps4/graphics/mesa/provenance.py" --verify "$nv/ps
 Before changing Java tools, check the [compiler candidates](patches/android17/README.md#api-37-compiler-and-java-annotations).
 Product10 began with the original cp2a compiler. A toolchain change can
 invalidate dependent Java and DEX targets.
+
+## Incremental image build
+
+For an existing verified `droid` tree, sync the reviewed PS4 device files
+first. Keep the relative output mapping and [integrated build environment](#integrated-product-build).
+With no other job using the tree, run these targets from the AOSP root.
+
+```sh
+lunch ps4_android-cp2a-eng
+m -j6 selinux_policy check-vintf-all bootimage initbootimage systemimage \
+    vbmetaimage superimage userdataimage fastboot_info
+```
+
+The last target is `fastboot_info`. Leave the kernel and Mesa outputs in place
+when their pinned inputs are unchanged. A new audio APEX can compile many
+dependencies. Soong, Make and Ninja report their own counters. Confirm the
+final command status before reading the product as a matching set.
+
+After a successful pass, run the [payload verifier](#integrated-product-build)
+and [package checks](docs/BOOT-INTEGRATION.md#packaging-a-private-test-image).
+The private raw image and the SSD's diagnostic loader have different network
+settings. Keep the loader, ramdisk and vbmeta digest together for each boot.
+For the PS4 host tests, point `PS4_ACK_SOURCE` at the matching ACK tree.
+
+```sh
+cd "$PS4_PLATFORM"
+PS4_ACK_SOURCE_REQUIRED=1 PS4_ACK_SOURCE="$PS4_ACK_SOURCE" \
+    python3 -B -m unittest discover -s tools/tests
+python3 -B tools/kernel/check_samu_probe.py "$SINGLE_BOOT_LOG"
+```
+
+The last command needs a single kernel capture with timestamps. A failure
+calls for inspection of the original log. See [SAMU discovery](docs/BOOT-INTEGRATION.md#checking-a-samu-discovery-fault).
 
 ## Output directory for every build
 
@@ -219,7 +253,13 @@ This uses AOSP's unpacker to compare the kernel and ramdisk with their
 product inputs. The verifier checks both v4 headers for Android 17 and
 the patch month from Soong. It compares the archived root `/init` with
 the installed file and Soong's static x86-64 `init_first_stage` binary.
-It lists fstab candidates and rejects the debug ramdisk marker.
+It checks the first-stage fstab against the device source and rejects the
+debug ramdisk marker. The system image must contain the same fstab, both
+mount actions, the resize service and the PS4 seeder override. The verifier
+also extracts the audio APEX with the product's host `deapexer`,
+`debugfs_static` and `fsck.erofs`. It checks AIDL declarations, service
+commands, ELF headers, the installed audio policy and the exact mapper
+and Gatekeeper service labels.
 
 The EROFS checks cover the PS4 product identity, API 37, x86-64 ABI,
 eng variant, full security patch date and `ro.adb.secure=1` in

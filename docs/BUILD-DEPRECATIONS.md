@@ -1,5 +1,30 @@
 # Compiler diagnostics: PS4 product builds
 
+## Image builds, 18 December
+
+The first full Android 17 `droid` target completed in 9h22m with 128,793
+Ninja actions. The image passes reuse that tree. The earlier target-name
+failure was corrected to `fastboot_info`. A/B group sizing now reserves
+1 MiB below half of the 14 GiB super partition for the dynamic group.
+
+The product 12 image build completed in 16m55s. When reviewing the next log,
+distinguish missing Google device overlay globs during packaging from a
+failed PS4 action. Check the first `FAILED:` line, compiler diagnostics,
+the final exit status and [packed image verification](../BUILDING.md#incremental-image-build).
+An early 100% counter can refer to just the Make parser or Soong bootstrap.
+
+Product 13 brings in the standard audio APEX. The Android 17 A2DP and
+LE Audio offload versions of `IHciProxy.aidl` both emit `-Wmixed-oneway`.
+Each waits for `registerCallbacks` and marks `sendPacket` one-way. Changing
+the IPC behavior needs a coordinated review of both endpoints. The PS4
+product leaves the upstream interfaces and diagnostic enabled.
+
+The [Baikal service crashes](BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts)
+were runtime failures after compilation. Symbolization requires the retained
+binaries from that boot. Rebuilding the same source can change addresses.
+The SAMU discovery messages are kernel events and need their own
+[single-boot check](BOOT-INTEGRATION.md#checking-a-samu-discovery-fault).
+
 ## Product10 warning checks, December 17
 
 The live prerequisite and Mesa stages succeeded. All five new libraries
@@ -109,7 +134,7 @@ log separate from these counts.
 ## Earlier product7 snapshot
 
 The source log for the earlier interim count is
-`/home/majorxghost/Documents/Codex/2026-12-15/updated-and-pushed-to-the-canonical/work/product7.log`.
+`$HOME/Documents/Codex/2026-12-15/updated-and-pushed-to-the-canonical/work/product7.log`.
 At the 2026-12-16 14:47 PST snapshot it had reached 55% (74,446/133,849 Ninja
 actions) and reported 6,158 `warning:` lines. Of these, 2,561 include a
 deprecation diagnostic, 2,197 are Kotlin annotation-target notices, 593 are

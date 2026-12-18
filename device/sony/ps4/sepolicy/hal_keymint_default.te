@@ -1,0 +1,4 @@
+# AOSP's engineering KeyMint reads the device identity during startup.
+userdebug_or_eng(`
+    get_prop(hal_keymint_default, serialno_prop)
+')

@@ -10,23 +10,21 @@ service state determine whether the job is still active.
 
 ## First session on the build host
 
-1. Run the [read-only job checks](BUILDING.md#nvme-resume). A user service
-   handles the Mesa rebuild, product build and verification.
-   Do not start another build or rerun the local migration script.
-   Read the last `Product10 start` and its matching `Product10 exit`.
-   An unloaded service alone gives no result. Run any later
-   `lunch` or `m` only through the [output mapping](BUILDING.md#output-directory-for-every-build),
-   never in the checkout's default `out`.
-   If the host is unavailable, report that live state is unknown.
-2. Follow the [stage recovery guide](BUILDING.md#watch-the-active-build).
-   Product10 passed the graphics and prebuilt ELF stages. Check the
-   finished Mesa record before resuming a product-only failure. Preserve both
-   output trees, logs, caches and local ACK and AOSP changes. Check free space before and after builds.
-3. For the Android 17 x86-64 product, verify `boot.img`, `ramdisk.img`,
-   `init_boot.img` and `system.img` against the staged inputs.
-   [Boot acceptance](docs/BOOT-INTEGRATION.md) also requires a confirmed
-   loader, fstab, partition mapping and AVB trust chain. Keep security
-   controls intact. No hardware writes or tests are part of this handoff.
+1. Check [job ownership](BUILDING.md#nvme-resume), the latest start and
+   exit lines in `work/product13.log` and the active build processes.
+   Keep the NVMe output and avoid a second Soong job. The original
+   `droid` target passed. Use the [image targets](BUILDING.md#incremental-image-build)
+   for this repair.
+2. Match the boot's vbmeta digest to its packaging record. The Baikal
+   capture from 11:17 Pacific reached writable metadata and userdata.
+   The [crash evidence](docs/BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts)
+   identifies AudioServer, SurfaceFlinger and Gatekeeper failures. Check
+   the [SAMU sequence](docs/BOOT-INTEGRATION.md#checking-a-samu-discovery-fault)
+   independently of Android crashes.
+3. Verify the installed and packed payloads, the loader files and the
+   compiled policy. Preserve the external SSD's existing GPT, metadata
+   and userdata on updates. Physical actions need separate authorization.
+   The first hardware milestone is the startup menu.
 4. Record the command, commit, result and next action in
    [HANDOFF.md](docs/HANDOFF.md). Update [compiler findings](docs/BUILD-DEPRECATIONS.md)
    from the final log. The [Java compiler candidates](patches/android17/README.md)

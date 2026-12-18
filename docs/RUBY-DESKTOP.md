@@ -1,10 +1,12 @@
 # Ruby Desktop compatibility on PS4
 
-The [product10 staging check](HANDOFF.md#current-checkpoint) on 17 December
-matched all five locked files. The scratch EROFS image also passed byte
-comparisons for the five files, the shared-library declaration and both
-privileged-permission XML files. Repeat the check against the final image.
-No desktop session has been observed on this build.
+The [18 December image checks](HANDOFF.md#current-checkpoint) matched all
+four locked APKs, the serviceability JAR, the shared-library declaration
+and both privileged-permission files in the packed product. The Baikal
+test reached writable userdata, then SurfaceFlinger and AudioServer kept
+restarting. The startup menu, permission grants, setup, login and launcher
+still require a successful run. The earlier BOOT28 desktop was a separate
+experiment.
 
 | Locked input | Path relative to the packed `/system` |
 | --- | --- |
@@ -57,7 +59,7 @@ The APK's DEX proxy transacts one-way with an int display ID on `ISystemUiProxy`
 
 The [product configuration](../device/sony/ps4/ps4_android.mk) selects the four modules together after a successful SHA-256 check. With the profile selected, the main Setup Wizard supersedes Provision and NexusLauncherRelease supersedes Launcher3QuickStep. The other two APKs do not replace either role. The Soong app imports use `preprocessed: true` to preserve original bytes. See `build/soong` revision `6722dd8833db7482df1a2543ca3fcf67ddf0f7b1` for the source contract in `java/app_import.go`.
 
-Host checks used the pinned SDK tools, `build/soong/scripts/check_prebuilt_presigned_apk.py` with privileged, preprocessed and uncompressed dex checks, AAPT2 compile and dump of the two PS4 resource values, Blueprint bpfmt and a Make selection fixture. A rejected incomplete or modified set must not trigger any attempt to re-sign, alter permissions or disable a security check. The source tree has local Soong edits outside app_import.go. Actual installed files, resource precedence, user policy and runtime behavior require further checks.
+Host checks used the pinned SDK tools, `build/soong/scripts/check_prebuilt_presigned_apk.py` with privileged, preprocessed and uncompressed dex checks, AAPT2 compile and dump of the two PS4 resource values, Blueprint bpfmt and a Make selection fixture. A rejected incomplete or modified set must not trigger any attempt to re-sign, alter permissions or disable a security check. The source tree has local Soong edits outside app_import.go. The packed files matched. Resource precedence, user policy and runtime behavior require further checks.
 
 ## Privileged permissions
 

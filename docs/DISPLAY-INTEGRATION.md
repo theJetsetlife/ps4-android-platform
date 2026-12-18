@@ -2,10 +2,22 @@
 
 The [graphics path](ARCHITECTURE.md#graphics-path) ends with a client
 target supplied by SurfaceFlinger. Composer3 imports that target, associates
-it with a framebuffer, and requests scanout on the PS4 HDMI output. These
-interfaces describe the current source. The [build record](HANDOFF.md)
-tracks what has run on the host. HDMI and GPU operation still need console
-evidence.
+it with a framebuffer, and requests scanout on the PS4 HDMI output. The
+[Baikal hardware test](HANDOFF.md#current-checkpoint) reached the allocator
+and Composer3. The bridge reported a successful enable after a clock
+recovery failure. SurfaceFlinger then aborted during EGL initialization.
+
+## Before debugging scanout
+
+Check that the allocator publishes `IAllocator/default` and that the matching
+`mapper/minigbm` lookup succeeds. Android 17's Gralloc5 loader obtains the
+mapper suffix from the allocator and uses the service manager to open the
+passthrough library. The vendor service context must resolve to
+`hal_graphics_mapper_service`. The mapper library itself needs
+`same_process_hal_file`. Confirm access to the AMD PCI identity files and
+look for a stable SurfaceFlinger PID before diagnosing flips or fences.
+The [SAMU probe](BOOT-INTEGRATION.md#checking-a-samu-discovery-fault) is
+separate from client-target presentation.
 
 ## Framebuffer and fence ownership
 

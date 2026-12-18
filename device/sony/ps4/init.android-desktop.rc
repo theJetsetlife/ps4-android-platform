@@ -1,0 +1,7 @@
+# Retry blank metadata during fs. Mount userdata before post-fs-data.
+on fs
+    mount_all /system/etc/fstab.android-desktop --early
+
+on late-fs
+    exec_start ps4-resize-userdata
+    mount_all /system/etc/fstab.android-desktop --late

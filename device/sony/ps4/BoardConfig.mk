@@ -18,19 +18,21 @@ BOARD_KERNEL_PAGESIZE := 4096
 BOARD_INIT_BOOT_HEADER_VERSION := 4
 BOARD_MKBOOTIMG_INIT_ARGS += --header_version $(BOARD_INIT_BOOT_HEADER_VERSION)
 
-# Match the observed PS4 GPT: 14 GiB super, 128 MiB boot, 16 MiB init_boot,
-# 8 MiB vbmeta slots and a 32 GiB userdata partition.
+# Match the observed PS4 layout: 14 GiB super, 128 MiB boot, 16 MiB init_boot,
+# and 8 MiB vbmeta slots. The installed userdata partition holds 32 GiB.
 BOARD_BOOTIMAGE_PARTITION_SIZE := 134217728
 BOARD_INIT_BOOT_IMAGE_PARTITION_SIZE := 16777216
 BOARD_SUPER_PARTITION_SIZE := 15032385536
 BOARD_SUPER_PARTITION_ALIGNMENT := 1048576
 BOARD_SUPER_PARTITION_GROUPS := ps4_dynamic_partitions
 BOARD_PS4_DYNAMIC_PARTITIONS_PARTITION_LIST := system
-# Match the existing super reserve: leave 4 MiB for LP metadata/alignment.
-BOARD_PS4_DYNAMIC_PARTITIONS_SIZE := 15028191232
+# A/B devices require the sum of dynamic group maxima to fit in half of super.
+# Keep 1 MiB below that 7 GiB limit for LP metadata and alignment.
+BOARD_PS4_DYNAMIC_PARTITIONS_SIZE := 7515144192
 BOARD_BUILD_SUPER_IMAGE_BY_DEFAULT := true
 BOARD_USERDATAIMAGE_PARTITION_SIZE := 34359738368
 BOARD_USERDATAIMAGE_FILE_SYSTEM_TYPE := ext4
+BOARD_USES_METADATA_PARTITION := true
 TARGET_USERIMAGES_USE_EXT4 := true
 
 # Use AOSP's development AVB key, but keep the system hashtree enforced in eng.

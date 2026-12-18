@@ -1,31 +1,38 @@
 # PS4 Android Platform
 
-A native x86-64 Android 17 desktop for the original PlayStation 4, Slim and
-Pro. The first hardware milestone is the Android startup menu. The desktop
-target includes Googlebook Ruby setup, login, the launcher, keyboard and mouse
-input, terminal and Linux VM support.
+We're bringing Android 17 to the original PlayStation 4, Slim and Pro as a
+native x86-64 desktop. The first goal is to reach the Android startup menu.
+From there, the plan is Googlebook Ruby setup and login, a launcher, keyboard
+and mouse support, a terminal and a Linux VM.
 
-**Development checkpoint · 17 December 2026**
+## Where the project stands
 
-The first full `ps4_android-cp2a-eng` build completed its `droid` target in
-9h22m, with 128,793 Ninja actions and exit status 0. A focused image pass is
-now building fresh boot, init_boot, system, vbmeta, super and 32 GiB userdata
-images from that existing output tree. The first attempt caught an AOSP target
-name mismatch before any image action ran; the same tree is resuming with the
-corrected target name. The kernel is already built and is not being recompiled.
-The new images and a complete disk package still need verification.
-**Nothing has been qualified for deployment or boot-tested on a PS4.**
+**18 December 2026** · The latest physical test on a Baikal console reached
+Android userspace. The kernel started, Android mounted the verified system
+image and the external SSD's data partitions, and the graphics services
+started. The console stayed in the same kernel for over three minutes while
+Android kept restarting services. We haven't reached the startup menu on
+this Android 17 build yet.
 
-[Build status and next checks](docs/HANDOFF.md) · [Build guide](BUILDING.md) · [Architecture](docs/ARCHITECTURE.md) · [Compiler diagnostics](docs/BUILD-DEPRECATIONS.md)
+An earlier BOOT28 experiment reached a desktop with bugs. This project uses
+a separate Android 17 source tree and a rebuilt graphics stack. We're tracking
+its progress independently.
 
-## Platform status
+[Current build and retest plan](docs/HANDOFF.md#current-checkpoint) · [Build guide](BUILDING.md) · [Architecture](docs/ARCHITECTURE.md) · [Compiler diagnostics](docs/BUILD-DEPRECATIONS.md)
 
-| Area | Verified | Open work |
+### What failed on the console
+
+The SSD held 39 crash reports. The first two rows describe all of them.
+
+| Component | What we saw | What changed |
 | --- | --- | --- |
-| [Graphics](docs/ARCHITECTURE.md#graphics-path) | Mesa, minigbm, the Android Vulkan loader and Composer3 built. All nine host graphics tests passed. | GPU startup, shared buffers, fences, HDMI and sustained display on each console family. |
-| [Ruby Desktop](docs/RUBY-DESKTOP.md) | Four signed APKs and the serviceability client JAR match the build 17068098 locks in staging. | Final image bytes, permission grants, Binder services, login and launch. |
-| [Kernel and firmware](docs/PS4-GPU-FIRMWARE.md) | The staged kernel matches the selected ACK 6.18.21 build. Its embedded firmware table contains 39 files, including 25 PS4 GPU files. The user confirms the external loader can run both 6.18.21 and 7.3.0. | Firmware selection by board, the Baikal IOMMU path and Android's ramdisk, mount and partition handoff. |
-| [Boot and system images](docs/BOOT-INTEGRATION.md#current-gate-status) | The `droid` build completed. The focused boot/super/data image pass is in progress with a first-stage fstab, AVB and 32 GiB userdata configured. | Finish and verify the images, confirm loader and partition compatibility, assemble the flash package, then run the authorized startup-menu boot test. |
+| [Display](docs/DISPLAY-INTEGRATION.md) | SurfaceFlinger aborted 20 times because it couldn't load the graphics buffer mapper. | Android now has the service label for `mapper/minigbm` and specific labels for the GPU's PCI information. |
+| [Audio](docs/BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts) | AudioServer crashed 19 times when it called a missing audio service. | The product includes Android's AIDL audio and effects services, with a stereo HDMI playback route to test. |
+| [Boot services](docs/BOOT-INTEGRATION.md#current-gate-status) | Gatekeeper couldn't register a service. The random-number service gave up before PS4 hardware was ready. | The product supplies the missing Binder policy and gives the random-number service time to retry. |
+| [GPU](docs/PS4-GPU-FIRMWARE.md) | The kernel logged a GPU memory fault as the PS4 hardware random-number generator came online. | Both captures match the kernel's expected SAMU probe. A log checker flags unexpected faults. The driver still reports them. |
+
+The next physical test needs to confirm that these services stay up and
+HDMI reaches the startup menu. A successful build alone can't answer that.
 
 ## Graphics pipeline
 
@@ -42,7 +49,8 @@ Composition           SurfaceFlinger → Composer3 client target
 Display               PS4 Composer3 → DRM/KMS → HDMI
 ```
 
-The product selects the Mesa drivers while leaving Android’s HWUI and
+All five Mesa libraries passed Android's ELF checks and matched their
+packed copies. Nine host graphics tests passed. The product leaves HWUI and
 SurfaceFlinger renderer choices in place. Driver loading, hardware buffer
 sharing, presentation and conformance need runtime evidence before the
 product can advertise Vulkan features or force a renderer.
@@ -67,11 +75,22 @@ lunch ps4_android-cp2a-eng
 ```
 
 The wrapper checks inputs, builds graphics, validates the five libraries,
-runs `droid` and checks the packed payloads. The current image-only pass and
-its watch command are recorded in [the handoff](docs/HANDOFF.md). Keep images,
-proprietary inputs and keys outside Git. SSD flashing and a physical boot to
-the Android startup menu have been authorized for this task; the images still
-need to pass the documented pre-flight checks first.
+runs `droid` and checks the packed payloads. The first full build took 9h22m.
+For changes to an existing build, follow the [incremental image steps](BUILDING.md#incremental-image-build).
+
+## Images and storage
+
+The [private test package](docs/BOOT-INTEGRATION.md#packaging-a-private-test-image)
+is a 19,858,980,864-byte raw image. Before a new installation, the host
+prepares a disk layout with a 32 GiB userdata partition. Android grows the
+small ext4 filesystem before mounting it. Copying the download directly
+leaves the partition at 1.75 GiB. Keep existing userdata and metadata
+intact when updating an installed SSD.
+
+The engineering image includes private [Ruby Desktop inputs](docs/RUBY-DESKTOP.md),
+development signing and software-backed keys. Keep images, proprietary
+inputs, diagnostics and keys out of Git. No public installation image has
+been qualified.
 
 ## Display integration reference
 

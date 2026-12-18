@@ -54,3 +54,12 @@ Follow the authoritative gates in [requests.md §7](requests.md#7-kernel-boot-an
 
 - Gate 1 covers independent native Kbuild. Validate the resolved configuration with the existing fragment checker before compiling. Ruby Desktop and the PS4 boot contract do not gate kernel work.
 - Gate 2 uses actual Android product builds for verification during integration. Verify Ruby integration, kernel handoff and the PS4 packaging contract before accepting the product. Physical deployment requires separate explicit authorization.
+
+## Boot evidence
+
+For a [physical capture](docs/BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts),
+match the loader's vbmeta digest and the crashed binaries' build IDs before
+symbolizing addresses. Separate kernel reboots from Android service restarts.
+Use the [SAMU checker](docs/BOOT-INTEGRATION.md#checking-a-samu-discovery-fault)
+for one boot at a time. Keep raw logs, tombstones, drive identifiers and
+diagnostic network settings outside Git.

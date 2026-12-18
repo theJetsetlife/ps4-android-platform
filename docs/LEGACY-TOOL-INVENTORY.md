@@ -19,6 +19,20 @@ This inventory treats the legacy project as an engineering asset library. It is 
 
 The active repository already has a PS4 Android 17 product, Composer3 AIDL service, DRM/KMS scanout, hotplug and connector discovery, minigbm integration, Mesa build support for RadeonSI and RADV, and focused host tests. It has no top-level legacy scripts, PS4 kernel source tree or complete Ruby donor integration. The selected ACK 6.18.21 worktree and its build output stay outside Git. The product requests boot images, but the PS4 loader, partition and AVB contract are unconfirmed. Recovered tools should fill those gaps without duplicating the current graphics stack.
 
+### Android 17 image tools
+
+Use the [current packaging workflow](BOOT-INTEGRATION.md#packaging-a-private-test-image)
+for new test artifacts. [package_ps4.py](../tools/package_ps4.py) checks
+the Android images and assembles a compact disk file from the canonical
+[layout](../tools/ps4-layout.sfdisk). [prepare_ps4_target.py](../tools/prepare_ps4_target.py)
+relocates the backup GPT and sets userdata to 32 GiB in a separate regular
+file. Neither tool writes a physical disk. Legacy install scripts and
+their loader arguments remain historical references.
+
+The earlier BOOT28 desktop milestone and the current Android 17
+[startup test](HANDOFF.md#current-checkpoint) belong to different builds.
+Preserve that distinction when comparing drivers, Ruby inputs or boot logs.
+
 ### Product10 decisions
 
 | Earlier input | Canonical disposition |

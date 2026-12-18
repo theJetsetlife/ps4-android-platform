@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<audioPolicyConfiguration version="7.0" xmlns:xi="http://www.w3.org/2001/XInclude">
+    <globalConfiguration speaker_drc_enabled="false"/>
+    <modules>
+        <module name="primary" halVersion="3.0">
+            <attachedDevices>
+                <item>PS4 HDMI</item>
+            </attachedDevices>
+            <defaultOutputDevice>PS4 HDMI</defaultOutputDevice>
+            <mixPorts>
+                <mixPort name="primary output" role="source" flags="AUDIO_OUTPUT_FLAG_PRIMARY">
+                    <profile format="AUDIO_FORMAT_PCM_16_BIT"
+                             samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                </mixPort>
+            </mixPorts>
+            <devicePorts>
+                <!-- AIDL requires the attached default to have no external connection type.
+                     The logical speaker routes to HDA's first HDMI playback PCM. -->
+                <devicePort tagName="PS4 HDMI" type="AUDIO_DEVICE_OUT_SPEAKER"
+                            role="sink" address="CARD_0_DEV_3"/>
+            </devicePorts>
+            <routes>
+                <route type="mix" sink="PS4 HDMI" sources="primary output"/>
+            </routes>
+        </module>
+        <xi:include href="r_submix_audio_policy_configuration.xml"/>
+        <xi:include href="bluetooth_with_le_audio_policy_configuration_7_0.xml"/>
+    </modules>
+    <xi:include href="audio_policy_volumes.xml"/>
+    <xi:include href="default_volume_tables.xml"/>
+</audioPolicyConfiguration>

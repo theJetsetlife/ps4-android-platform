@@ -1,0 +1,8 @@
+# Run offline from init.android-desktop.rc before the late /data mount.
+# resize2fs defaults to the partition size and skips an already full filesystem.
+service ps4-resize-userdata /system/bin/resize2fs /dev/block/by-name/userdata
+    class core
+    user root
+    group root
+    disabled
+    oneshot

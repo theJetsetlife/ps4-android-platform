@@ -1,5 +1,15 @@
 # PS4 graphics overlays for Android 17
 
+## Android 17 boot evidence
+
+The five hashes below also matched the product 12 packed system image.
+In the [Baikal capture](../../../../../docs/BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts),
+the Mesa EGL path reached the vendor buffer mapper. SurfaceFlinger aborted
+after the service manager denied `mapper/minigbm`. The correction belongs in
+[device policy](../../../../../device/sony/ps4/sepolicy/service_contexts).
+Keep the existing linear buffer contract and overlay pins. Verify mapper
+loading, buffer import and flip completion on the next console run.
+
 ## Product10 libraries
 
 On 17 December 2026 the pinned overlays reproduced 36 Mesa files and eight

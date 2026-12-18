@@ -14,6 +14,70 @@ from tools import verify_product as product
 
 
 class SystemProductTest(unittest.TestCase):
+    def test_audio_apex(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "etc/vintf").mkdir(parents=True)
+            (root / "bin/hw").mkdir(parents=True)
+            manifest = root / "etc/vintf/android.hardware.audio.service-aidl.xml"
+            hal = '<hal format="aidl"><name>android.hardware.audio.{}</name><fqname>{}</fqname></hal>'
+            core = "".join(hal.format("core", name) for name in
+                           ("IModule/default", "IConfig/default", "IModule/bluetooth", "IModule/r_submix"))
+            effect = hal.format("effect", "IFactory/default")
+            manifest.write_text(f"<manifest>{core}{effect}</manifest>")
+            rc = root / "etc/android.hardware.audio.service-aidl.example.rc"
+            lines = []
+            for suffix in ("", "effect"):
+                binary = "android.hardware.audio." + (suffix + "." if suffix else "") + "service-aidl.example"
+                (root / "bin/hw" / binary).write_bytes(b"\x7fELF")
+                service = "vendor.audio-effect-hal-aidl" if suffix else "vendor.audio-hal-aidl"
+                lines.append(f"service {service} /apex/com.android.hardware.audio/bin/hw/{binary}")
+            rc.write_text("\n".join(lines))
+            product.verify_audio_services(root)
+            rc.write_text(lines[0])
+            with self.assertRaisesRegex(ValueError, "audio-effect-hal"):
+                product.verify_audio_services(root)
+            manifest.write_text(f"<manifest>{core}<!-- {effect} --></manifest>")
+            with self.assertRaisesRegex(ValueError, "IFactory"):
+                product.verify_audio_services(root)
+
+    def test_service_contexts(self):
+        contexts = (product.RUBY.parent / "sepolicy/service_contexts").read_text()
+        product.verify_service_contexts(contexts)
+        for broken in (None, "", contexts * 2, contexts.replace("mapper/minigbm", "mapper/default"),
+                       contexts.replace("hal_gatekeeper_service", "default_android_service")):
+            with self.subTest(broken=broken), self.assertRaisesRegex(ValueError, "service label"):
+                product.verify_service_contexts(broken)
+
+    def test_seeder_retry(self):
+        override = (product.RUBY.parent / "init.ps4-prng.rc").read_text()
+        platform = """on early-init
+    start prng_seeder
+service prng_seeder /system/bin/prng_seeder
+    user prng_seeder
+    group prng_seeder
+    stdio_to_kmsg
+    socket prng_seeder stream+listen 0666 prng_seeder prng_seeder
+"""
+        product.verify_prng_service(platform, override)
+        for broken in ("", override.replace("override", ""), override.replace("60000", "0"),
+                       override.replace("stream+listen", "stream"), override.replace("user", "group")):
+            with self.subTest(broken=broken), self.assertRaisesRegex(ValueError, "prng_seeder"):
+                product.verify_prng_service(platform, broken)
+
+    def test_second_stage_mounts(self):
+        device = product.RUBY.parent
+        mount = (device / "init.android-desktop.rc").read_text()
+        resize = (device / "init.ps4-data-resize.rc").read_text()
+        product.verify_mount_actions(mount, resize)
+        for broken in ("", mount.replace("--late", "--early"),
+                       mount.replace("on late-fs", "on post-fs-data"),
+                       mount.replace("exec_start", "#exec_start")):
+            with self.assertRaisesRegex(ValueError, "early mounts"):
+                product.verify_mount_actions(broken, resize)
+        with self.assertRaisesRegex(ValueError, "one-shot"):
+            product.verify_mount_actions(mount, resize.replace("disabled", "# disabled"))
+
     def test_boot_metadata(self):
         header = dict(boot_magic="ANDROID!", header_version=4,
                       os_version="17.0.0", os_patch_level="2026-06")
@@ -184,6 +248,8 @@ class SelinuxLabelTest(unittest.TestCase):
 
     def test_required_labels(self):
         labels = product.SELINUX_LABELS
+        self.assertEqual(labels["vendor/apex/com.android.hardware.audio.apex"],
+                         "u:object_r:vendor_apex_file:s0")
         for path in ("vendor/lib64/egl/libEGL_mesa.so", "vendor/lib64/hw/vulkan.radeon.so",
                      "vendor/lib64/hw/mapper.minigbm.so", "vendor/lib64/libui.so",
                      "vendor/lib64/android.hardware.graphics.allocator@3.0.so",

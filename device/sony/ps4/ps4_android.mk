@@ -26,6 +26,7 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     android.hardware.graphics.composer3-service.ps4 \
     android.hardware.graphics.allocator-service.minigbm \
+    resize2fs \
     mapper.minigbm \
     libps4_fences \
     libps4_scanout \
@@ -36,6 +37,14 @@ PRODUCT_PACKAGES += \
     vulkan.radeon \
     libdrm_amdgpu \
     amdgpu.ids
+
+# The Android 17 vendor APEX supplies the audio core and effect HALs.
+PRODUCT_PACKAGES += com.android.hardware.audio
+$(call inherit-product, frameworks/av/services/audiopolicy/audio_policy_config_vendor_1.mk)
+$(call inherit-product, hardware/interfaces/audio/aidl/default/audio_effects.mk)
+PRODUCT_COPY_FILES += \
+    device/sony/ps4/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
+    frameworks/av/services/audiopolicy/config/bluetooth_with_le_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_with_le_audio_policy_configuration_7_0.xml
 
 PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.egl=mesa \
@@ -61,11 +70,22 @@ PRODUCT_BUILD_INIT_BOOT_IMAGE := true
 PRODUCT_BUILD_VENDOR_BOOT_IMAGE := false
 PRODUCT_BUILD_RECOVERY_IMAGE := false
 
-# First-stage init reads the hardware-suffixed fstab from init_boot's generic
-# ramdisk. Keep a copy in system for second-stage fs_mgr callers as well.
+# Engineering bring-up only. Both services run in software, without a TEE.
+ifeq ($(TARGET_BUILD_VARIANT),eng)
+PRODUCT_PACKAGES += \
+    android.hardware.security.keymint-service.nonsecure \
+    com.android.hardware.gatekeeper.nonsecure
+endif
+
+# First stage reads the ramdisk fstab. Second stage parses /system/etc/init
+# after switching root, when the ramdisk is no longer visible.
+# The PS4 seeder override belongs in system_ext, parsed after system.
 PRODUCT_COPY_FILES += \
-    device/sony/ps4/fstab.android-desktop:$(TARGET_COPY_OUT_RAMDISK)/fstab.android-desktop \
-    device/sony/ps4/fstab.android-desktop:$(TARGET_COPY_OUT_SYSTEM)/etc/fstab.android-desktop
+    device/sony/ps4/init.ps4-prng.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.ps4-prng.rc \
+    device/sony/ps4/init.android-desktop.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.android-desktop.rc \
+    device/sony/ps4/fstab.android-desktop:$(TARGET_COPY_OUT_RAMDISK)/first_stage_ramdisk/system/etc/fstab.android-desktop \
+    device/sony/ps4/fstab.android-desktop:$(TARGET_COPY_OUT_SYSTEM)/etc/fstab.android-desktop \
+    device/sony/ps4/init.ps4-data-resize.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.ps4-data-resize.rc
 
 # Mount only a verified private Ruby desktop input tree. A partial tree must
 # fail on the missing APKs instead of silently selecting a different launcher.

@@ -1,0 +1,73 @@
+"""Boot media checks independent of AOSP and physical block devices."""
+
+from pathlib import Path
+import shutil
+import struct
+from tempfile import TemporaryDirectory
+import unittest
+
+from tools import package_ps4 as pack
+
+
+class BootMediaTest(unittest.TestCase):
+    def setUp(self):
+        d = TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root = Path(d.name)
+
+    def test_rejects_bad_sizes_before_writing(self):
+        for size in (pack.IMAGE_BYTES, 250059350017):
+            path = self.root / "disk"
+            with self.assertRaisesRegex(ValueError, "capacity"):
+                pack.table(path, disk_bytes=size, userdata=pack.DATA_TARGET)
+            self.assertFalse(path.exists())
+
+    @unittest.skipUnless(shutil.which("sfdisk") and shutil.which("sgdisk"), "GPT tools required")
+    def test_layout(self):
+        compact = self.root / "compact"
+        small = pack.table(compact)
+        self.assertLessEqual(compact.stat().st_size, 20_000_000_000)
+        self.assertEqual(small[0]["size"] * 512, pack.DATA_SEED)
+        full = pack.table(self.root / "target", disk_bytes=250059350016, userdata=pack.DATA_TARGET)
+        self.assertEqual(full[0]["size"] * 512, 32 * 1024**3)
+        for n, (a, b) in enumerate(zip(small, full)):
+            for item in (a, b):
+                del item["node"]
+                if n == 0:
+                    del item["size"]
+            self.assertEqual(a, b)
+        with self.assertRaises(FileExistsError):
+            pack.table(compact)
+
+    def test_loader_arguments(self):
+        import hashlib
+        from unittest.mock import patch
+        boot = self.root / "boot.img"
+        vbmeta = self.root / "vbmeta.img"
+        header = bytearray(1584)
+        header[:8] = b"ANDROID!"
+        struct.pack_into("<I", header, 40, 4)
+        args = (f"androidboot.boot_part_uuid={pack.BOOT_UUID} androidboot.slot_suffix=_a "
+                "androidboot.hardware=android-desktop androidboot.veritymode=enforcing "
+                "androidboot.selinux=enforcing").encode()
+        vb = bytearray(65536)
+        vb[:4] = b"AVB0"
+        struct.pack_into(">QQ", vb, 12, 256, 2816)
+        vbmeta.write_bytes(vb)
+        expected = hashlib.sha256(vb[:3328]).hexdigest()
+        for extra in (b"", b" netconsole=test", b" androidboot.selinux=permissive",
+                      b" androidboot.vbmeta.digest=stale", b" init=unexpected"):
+            boot.write_bytes(header[:44] + (args + extra).ljust(1540, b"\0"))
+            with patch.object(pack, "capture", return_value=expected.encode()):
+                if extra:
+                    with self.assertRaises(ValueError):
+                        pack.loader_args(boot, vbmeta, "avbtool")
+                else:
+                    result = pack.loader_args(boot, vbmeta, "avbtool")
+                    self.assertIn("androidboot.vbmeta.size=3328", result)
+                    self.assertIn(f"androidboot.vbmeta.digest={expected}", result)
+                    self.assertNotIn("netconsole=", result)
+        boot.write_bytes(header[:44] + args.ljust(1540, b"\0"))
+        with patch.object(pack, "capture", return_value=b"stale"):
+            with self.assertRaisesRegex(ValueError, "digest"):
+                pack.loader_args(boot, vbmeta, "avbtool")

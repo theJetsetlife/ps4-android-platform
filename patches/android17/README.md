@@ -16,6 +16,16 @@ hashtree-disabled flag; the PS4 BoardConfig opts out so the 14 GiB super image
 is verified with dm-verity during hardware qualification. The upstream default
 is unchanged for products that do not set the board override.
 
+## Device changes for the 18 December boot
+
+The [Baikal fixes](../../docs/BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts)
+live under [device/sony/ps4](../../device/sony/ps4). Sync the product,
+audio policy, init files and SELinux directory together. They use the
+Android 17 AIDL audio APEX and the standard mapper and Gatekeeper service
+types. No framework null check, Mesa overlay change or AMDGPU workaround
+is needed for these failures. Run the [image and policy checks](../../BUILDING.md#incremental-image-build)
+after syncing.
+
 ## API 37 compiler and Java annotations
 
 Product10 started with the original cp2a Java toolchain. The following

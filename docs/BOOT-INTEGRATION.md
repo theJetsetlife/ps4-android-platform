@@ -1,13 +1,13 @@
 # PS4 kernel and Android boot integration
 
-Kernel qualification and Android image packaging have independent checks. The initial 15 December review used the local Android 17 r1 manifest, Cuttlefish configuration and pinned BOOT28 sources. See the [current gate status](#current-gate-status) for product10 and the [handoff](HANDOFF.md) for the active job.
+Kernel qualification and Android image packaging have independent checks. The initial 15 December review used the local Android 17 r1 manifest, Cuttlefish configuration and pinned BOOT28 sources. See the [current gate status](#current-gate-status) for the 18 December boot diagnosis and image correction, and the [handoff](HANDOFF.md) for the next physical boot check.
 
 ## Current facts
 
 | Area | Verified state | Integration consequence |
 | --- | --- | --- |
-| Canonical product | `BoardConfig.mk` stages the hash-checked ACK `bzImage`, requests v4 `boot.img` and `init_boot.img`, and configures a 14 GiB dynamic `super`, 32 GiB ext4 userdata, AVB with system hashtree verification, and `fstab.android-desktop`. The observed SSD GPT has 8 MiB vbmeta slots. The product enables `boot`, `init_boot`, `system`, `userdata`, `vbmeta`, `super` and `fastboot_info` targets. | These are configured product outputs, not yet verified as a loadable PS4 disk. Partition sizes, first-stage fstab entries, AVB descriptors and loader handoff must be checked in the generated artifacts against the actual GPT. |
-| Existing SSD boot files and loader | Read-only inspection found a BOOT28 FAT volume with separate `bzImage`, initramfs, boot-argument and VRAM files. The user confirms the external loader runs both ACK 6.18.21 and Linux 7.3.0. Legacy `scripts/assemble-boot28-native.py` at `cf5b843aa2cf809fde5f481b46f80a1c175fde3d` rejects versions other than 7.3.0. | That version check belongs to the legacy assembler, not the loader, and must not block ACK. The old arguments contain permissive SELinux and other debug settings and must not be reused. The Android image still needs a verified conversion to the loader's loose kernel/initramfs inputs and the new partition layout. |
+| Canonical product | The product uses ACK 6.18.21, v4 boot containers, 14 GiB `super`, 32 GiB installed ext4 userdata and AVB. | Recheck every build against the loader FAT files, both copies of the fstab, the second-stage mount actions and AVB descriptors. |
+| Existing SSD boot files and loader | Read-only inspection found a BOOT28 FAT volume with separate `bzImage`, initramfs, boot-argument and VRAM files. The user confirms the external loader runs both ACK 6.18.21 and Linux 7.3.0. Legacy `scripts/assemble-boot28-native.py` at `cf5b843aa2cf809fde5f481b46f80a1c175fde3d` rejects versions other than 7.3.0. | That version check belongs to the legacy assembler, not the loader, and must not block ACK. The old arguments contain permissive SELinux and other debug settings and must not be reused. The loader reads loose files on FAT. Updating `init_boot_a` or `vbmeta_a` alone leaves those inputs stale. |
 | Ruby Desktop | The canonical product does not import vendor/gb01/ruby/ruby.mk. The documented 17068098 recovery archive and extracted partitions already exist on the local build drive. The legacy product treats Ruby as a compatibility input for desktop functionality, GMS and Chrome. | All four staged APKs and the serviceability JAR match their locks. Verify the final image and runtime service dependencies. This is an integration task and a blocker for product acceptance. |
 | Older Ruby bundle | The legacy candidate016 image lock is separate from recovery build 17068098; its recorded image hashes must not be applied to the newer files. | Use sources.json and the local 17068098 source-input manifest for the newer recovery. Never mix assets or hashes between releases. |
 | Legacy kernel evidence | The legacy cleanroom HEAD is cf5b843aa2cf809fde5f481b46f80a1c175fde3d. Its latest README selects Android common 6.18.21 and says the 7.3.0 rebase was not adopted. Its source lock pins ACK base 3938c8d97142d5cf31543aa96f864a2cf832dda0 (android17-6.18-2026-06_r52). | The product stages a hash-checked ACK 6.18.21 kernel. Qualify the actual [local source and firmware](PS4-GPU-FIRMWARE.md) independently of the legacy lock. |
@@ -70,7 +70,7 @@ Before generation, specify expected components, headers, sizes, partition limits
 
 Use the verified native Android targets. Let Soong/Kati/Ninja own outputs. Record exit status, logs and hashes, unpack each image with the pinned tools, inspect AVB metadata and compare the contents and repeat-build results with the contract. A successful `m bootimage` alone cannot establish loader acceptance.
 
-Static artifact inspection comes before runtime checks. QEMU is optional, secondary verification and cannot establish PS4 hardware support. Physical boot/deployment requires separate explicit authorization; this document does not grant it. Once authorized, narrowly scope initial diagnostics to whether the system reaches the Android startup menu. Full desktop testing follows as a separate stage. A kernel build, Android boot image, kernel init log, SurfaceFlinger startup and visible physical desktop are separate milestones.
+Static artifact inspection comes before runtime checks. QEMU is optional, secondary verification and cannot establish PS4 hardware support. The user has authorized a physical retest of this SSD, scoped to whether Android reaches the startup menu. The retest after the 18 December write is pending. Full desktop testing remains a separate stage. A kernel build, Android boot image, kernel init log, SurfaceFlinger startup and visible physical desktop are separate milestones.
 
 ## USB debugging
 
@@ -114,31 +114,116 @@ as the PS4 controller identity.
 
 ## Current gate status
 
-The 17 December [product10 checkpoint](HANDOFF.md#current-checkpoint)
-identifies the active makefile and output mapping. The selected kernel
-and the NVMe product input both hash to
-`8d7622db45e9c81b1c7362367f7b0f673661c42763e3b1043b5268e79eb9bd94`.
+The first attempt stopped at first-stage fstab discovery. The next attempt
+mounted EROFS, switched root to `/system` and reached second-stage init.
+The log shows 140 seconds of continuous kernel uptime with repeated
+`keystore2` aborts. It does not identify the abort reason or show a second
+kernel reset. A later boot on Baikal mounted both data filesystems and
+started SurfaceFlinger, Composer3 and AudioServer. It stayed in the same
+kernel for over 210 seconds while Android services restarted.
 
-| Artifact or check | Evidence so far | Required on the completed product |
-| --- | --- | --- |
-| Kernel extraction | Android’s host zstd and [extractor change](../patches/android17/kernel-zstd.patch) recovered 2,098 settings and release `6.18.21-ps4-boot-test+`. | Check the compatibility result and compare the kernel unpacked from `boot.img` with the qualified input. |
-| `boot.img`, `init_boot.img`, `ramdisk.img` | Product10 `droid` generated v4 containers, and its payload verifier matched the kernel and ramdisk. A focused image pass now rebuilds these with `fstab.android-desktop` in the generic ramdisk. | Inspect the fresh CPIO, v4 headers, command line and boot/init_boot relationship; verify which files the external loader consumes. |
-| `system.img` | Product10 generated EROFS and passed its packed property, SELinux, Ruby, Mesa, graphics HAL, manifest and policy checks. | The new image must be checked for its fstab copy and AVB hashtree descriptor, then compared with fresh installed files. |
-| `super.img`, `userdata.img`, `vbmeta.img` | A focused target pass is active. Board configuration sets a 14 GiB dynamic super with the `system` logical partition, 32 GiB ext4 userdata, and AVB using AOSP's development key with hashtree verification enabled for `eng`. The observed GPT gives each vbmeta slot 8 MiB. | Verify LP metadata, image partition sizes, AVB descriptors/flags/key identity and the actual userdata filesystem capacity. Confirm `vbmeta.img` fits the slot. The development key is not a production signing key. |
-| Full-disk image | No whole-disk `.raw` or flash package has been assembled. The attached SSD has a 14 GiB super and currently reports about 214.5 GiB userdata; its GPT and boot files include other partitions. | Reconcile the complete GPT and EFI loader bundle with the fresh images before assembling the requested flash-ready disk artifact. Keep original SSD contents untouched until then. |
-| Init and compatibility | Product10 payload checks passed for the older packed init and compatibility files. The active product source now adds a hardware-suffixed first-stage fstab, but the new archive has not been inspected yet. | Confirm first-stage lookup, logical system mount, AVB relationship, data formatting and metadata behavior from the fresh archive and Android 17 source. The separate Treble labeling check skipped this layout. |
+| Finding | Correction and check |
+| --- | --- |
+| No device mount actions ran. The previous ramdisk-only rc fix disappears on the switch to system. | Keep the first-stage fstab in `first_stage_ramdisk/system/etc`. Android 17 `LoadBootScripts` reads the mount actions under `/system/etc/init`. Check the packed rc, its action order and the matching system fstab. |
+| The read-only system root lacked `/metadata`. The SSD metadata slot contained only zeros. | Enable `BOARD_USES_METADATA_PARTITION`. Supply a checked 64 MiB ext4 filesystem for first-stage use. Preserve populated metadata when updating. |
+| The kernel, servicemanager and vold were denied access to nested ODM context files. | Apply the platform ODM labels under `/system/vendor/odm/etc/selinux`. Check EROFS xattrs, including zero-byte files. |
+| The previous image had no default KeyMint or Keymaster service. Keystore requires one before publishing the maintenance service. | Include AOSP software KeyMint and Gatekeeper for eng only. Treat all keys as software-protected. Confirm startup and Binder registration on the console. |
+
+On 18 December the incremental build completed in 16m55s. The packed
+product, AVB and LP checks passed, and two packaging runs yielded identical
+SHA-256 digests. After updating the MX500, the host read back the complete
+five changed partitions and confirmed that the separate boot partition
+already matched. The 11:17 Pacific boot used that matching build.
+See [the handoff](HANDOFF.md#current-checkpoint) for image identifiers.
+
+### Diagnosing the Baikal service restarts
+
+The 11:17 boot mounted the MX500 metadata partition read-write at 6.19 s
+and userdata at 9.82 s. A temporary copy of userdata yielded 39 crash
+reports after journal replay. The corresponding product symbols identified
+two recurring failures.
+
+- All 20 SurfaceFlinger reports say `gralloc-mapper is missing`. The vendor
+  copy of `libui` aborts in `GraphicBufferMapper.cpp:93` during Mesa EGL
+  initialization. Android can find the allocator. The service manager denies
+  the `mapper/minigbm` lookup under the generic service label. Give it the
+  standard graphics mapper label. Label only the six AMD PCI identity files
+  needed by libdrm on `0000:00:01.0` as `sysfs_gpu`.
+- All 19 AudioServer crashes dereference a null factory when setting the HAL
+  callback at `AudioFlinger.cpp:351`. Both AIDL factories were absent.
+  The Android 17 audio APEX supplies the core and effects services. The
+  primary policy uses a permanently attached logical speaker routed to
+  HDA card 0, PCM 3, stereo 48 kHz PCM16. Confirm this PCM number, the HDMI
+  sink and audible playback on each console.
+
+Gatekeeper also failed to publish its shared-secret participant. Its service
+label and Keystore client policy must both be present. The engineering
+KeyMint implementation reads the serial property. Keep SELinux enforcing.
+The PS4 hardware RNG registers around 34 s, after the standard seeder's
+single attempt. A system_ext override preserves the early-init trigger,
+credentials and socket while allowing up to 60 s of retries in the daemon.
+
+### Checking a SAMU discovery fault
+
+The ACK's `drivers/ps4/ps4-trng.c` schedules a first RNG request 30 seconds
+after late init. In `drivers/gpu/drm/amd/amdgpu/ps4_samu_vm.c`,
+`ps4_samu_setup` sends a probe at offset 0x1000 and expects a VMID 15
+fault. The driver subtracts this offset from the observed page address and
+maps the aligned 1 MiB region. Both captures show a successful mapping
+immediately followed by hardware RNG registration.
+
+Run `python3 -B tools/kernel/check_samu_probe.py BOOT.log` on a single boot
+with kernel timestamps. The checker correlates each interrupt with its
+registers, SAM client, page and completion. A write interrupt already in
+flight can finish logging after the mapping. Incomplete captures, fresh
+interrupts after setup, GPU resets or unrelated faults need review. Keep
+the kernel reports enabled. This test does not establish working rendering.
+
+### Packaging a private test image
+
+Run after the incremental image targets finish. Use a fresh staging directory
+outside Git. The packager checks Android payloads, AVB, all three LP metadata
+slots, the system extent, FAT contents and every populated GPT slot.
+
+```sh
+python3 -B tools/package_ps4.py "$ANDROID_BUILD_TOP" "$NVME_OUT" "$PS4_KERNEL_SHA256" "$STAGE"
+```
+
+The compact image is 19,858,980,864 bytes on 512-byte sectors. It contains a
+1.75 GiB ext4 seed at the last physical partition. A raw copy alone retains
+that partition size. Before installation, prepare a local sparse regular file
+for the exact disk capacity. This step sets a 32 GiB userdata partition and
+relocates the backup GPT. Android runs `resize2fs` before mounting `/data`.
+The preparation tool accepts regular files only and never writes a device.
+
+```sh
+python3 -B tools/prepare_ps4_target.py "$STAGE/ps4-android17-cp2a-eng.raw" "$RAW_SHA256" "$DISK_BYTES" "$LOCAL_TARGET"
+```
+
+Obtain the digest from the verified packaging record. Keep the local target,
+private Ruby payloads and any diagnostic volume off public distribution.
+For a new installation, verify the expected SHA-256 against a trusted local
+record before preparing the disk file. For updates to a populated disk, keep
+the existing GPT and data partitions. The blank seed files belong only to
+new installations.
+
+The optional `--netconsole` argument creates a separate diagnostic FAT
+volume. It never adds network settings to the compact image. Validate boot
+arguments against the generated vbmeta digest and structure size, and check
+that the FAT kernel and initramfs equal the verified Android payloads.
 
 The product nests vendor, product and system_ext under system. The base
 manifest targets FCM 202604. Its graphics HAL declarations come from
 service fragments. The framework HIDL allocator supplies ashmem alongside
 the separate AIDL graphics allocator. Validate the device shipping API
-(`37`) and board API (`202604`) in the packed vendor properties.
+(`37`) and board API (`202604`) in the packed vendor properties; the product
+verifier currently checks the packed system and vendor properties.
 
 - Ruby recovery source: verified; the 17068098 archive matches its pinned SHA-256, all 11 partition files match the local source-input manifest and checksum file, and GBVENDOR matches its recorded hash. The verification record does not require retention of local image copies.
 - Ruby product import: partial. The [desktop profile](RUBY-DESKTOP.md) defines four conditional APK imports. It does not establish a full Ruby service graph or runtime compatibility.
 - The staged product kernel matches the ACK 6.18.21 Kbuild output. Its resolved configuration passed the project's ACK fragment check. Gate 1 still needs reproducible qualification of the local patches, toolchain and firmware. Keep 7.3.0 separate.
-- The regenerated ramdisk rule installs `init_first_stage` at `/init`. The current product now supplies `fstab.android-desktop` in the generic ramdisk and under `/system/etc`; inspect both packed copies. Android 17's `ReadDefaultFstab()` selects a hardware suffix from `fstab_suffix`, `hardware` or `hardware.platform`, and first-stage mount reads entries marked `first_stage_mount`. The kernel command line sets `androidboot.hardware=android-desktop` and its platform counterpart. This source configuration still needs runtime confirmation from the loader.
-- Under Gate 2, [verify the product payloads](../BUILDING.md#integrated-product-build) after the build. The PS4 loader, partition map, first-stage fstab, AVB chain, Ruby services, vendor integration and reproducibility remain open. The historical check below does not qualify a product image.
+- Android may still log missing optional imports at `/init.android-desktop.rc` and `/vendor/etc/init/hw/init.android-desktop.rc`. Look for the parsed `/system/etc/init/init.android-desktop.rc` and both mount actions after the root switch.
+- The 11:17 Pacific boot matched the installed vbmeta digest and reached writable storage. Match each later boot to its own digest before attributing a runtime result to a new image.
 
 ## Verification-only evidence (2026-12-15)
 
@@ -176,7 +261,7 @@ compared with the legacy BOOT24 firmware hash list and local G02 inputs. Both
 for all 39 files but differ from the BOOT24 hashes for nine GPU files. The nine
 BOOT24-matching files are present in `firmware-from-existing-vmlinux`. A local,
 non-Git staging directory
-`/home/majorxghost/Documents/Codex/2026-12-15/updated-and-pushed-to-the-canonical/work/ack-boot24-firmware`
+`$HOME/Documents/Codex/2026-12-15/updated-and-pushed-to-the-canonical/work/ack-boot24-firmware`
 contains all 39 files
 checked against the BOOT24 list, with per-file origins in `provenance.json`.
 This is a historical input set, not evidence that it was the Build 28 set or
@@ -201,7 +286,7 @@ Merging the candidate into the Build 28 base and rerunning native `olddefconfig`
 
 The [candidate ACK patch](../patches/kernel/ack-6.18.21-ps4-iommu-force-isolation.patch) (SHA-256 `921678a78281a95456a6aeb22e0bcaa444920a26f0d4bd074348b966158d53fe`) retains that legacy behavior unless `amd_iommu=force_isolation` is requested; the candidate config requests it. For an identified PS4 device with IOMMU private data, the patched function explicitly requests a translated DMA domain before either legacy or PASID identity selection. A conflicting group request can fail rather than establish a usable mapping. This PS4-specific behavior is stronger than the upstream option's documented interaction with global passthrough. It does not protect devices when the IOMMU is disabled or fails to initialize. **Baikal caveat:** in the pinned tree, `amd_iommu_detect()` (`drivers/iommu/amd/init.c`) jumps past detection whenever `ps4_is_baikal()` is true, so no AMD IOMMU is detected or initialized on a Baikal southbridge and `amd_iommu_def_domain_type()` is never reached. On Baikal neither `CONFIG_IOMMU_DEFAULT_DMA_STRICT` nor this patch has any effect; translation Orbis left enabled stays unmanaged. The patch provides its policy only on Aeolia/Belize (see the [handoff](HANDOFF.md) open item). With a translated default, the upstream probe also suppresses PASID capability discovery under that option, which can affect PASID/SVA-dependent functionality. `CONFIG_CMDLINE_OVERRIDE` stays unset so loader arguments such as the root device are not dropped; x86 therefore appends the loader command line after the built-in one, and a later `amd_iommu=off`, `iommu=off`, `iommu=pt`, `iommu.passthrough=1`, `iommu.strict=0` or `acpi=off` (no ACPI tables, so no IVRS table and no AMD IOMMU detection) would cancel or weaken the requested policy. `tools/kernel/check_cmdline.py RESOLVED_CONFIG --loader BOOTARGS` composes the line as the pinned `setup_arch()` does, splits it as `next_arg()` does and rejects those arguments. The resolved config has `CONFIG_BOOT_CONFIG=y`: when `bootconfig` appears before `--` (or `CONFIG_BOOT_CONFIG_FORCE=y`), `setup_boot_config()` prepends the initrd bootconfig's `kernel.*` keys, which the composed loader line cannot show, so `--loader` rejects that case; `--proc-cmdline` checks a captured `/proc/cmdline`, which includes those keys. It is a host check of supplied files: the actual loader command line has not been captured, and the built kernel has no runtime guard (the unbuilt Baikal candidate below only logs when isolation was requested but no AMD IOMMU was detected; it does not catch `amd_iommu=off` or passthrough arguments). The loader contract and DMA initialization remain unverified.
 
-The pinned Mesa RADV path maps buffer objects through `DRM_AMDGPU_GEM_VA`; the selected ACK source routes that ioctl into `amdgpu_gem_va_ioctl`. The GFX7 kernel path also contains GPU VM/PASID mappings. These source facts do not establish whether force isolation preserves PS4 graphics, GPU virtual memory, SVA or buffer sharing; validate them independently. A dry-run patch application passed against tree `014b67bc4765031561dee652e4acaa0eab022e6d`. The checked-in host test extracts the patched policy functions and uses mocked device states to check legacy, isolation, untrusted-device and PASID paths. It does not exercise the IOMMU core, kernel or hardware. The legacy IRQ `--check` passed against an isolated patched copy, but checks source anchors rather than domain behavior. That dry run left the retained `/mnt/boot28/ps4-ack-config-014b67bc` patch tree unpatched. Separately, the selected build worktree `/home/majorxghost/BOOT28-work/ack618-297a-build/source` (commit `297a045204af977da9ed0ac4a1241542fa3be9bc`) carries exactly this patch as an uncommitted change to `drivers/iommu/amd/iommu.c`, and the built `bzImage` (SHA-256 `8d7622db45e9c81b1c7362367f7b0f673661c42763e3b1043b5268e79eb9bd94`, resolved `.config` with `amd_iommu=force_isolation` in `CONFIG_CMDLINE`) was compiled from it; see the [GPU firmware evidence](PS4-GPU-FIRMWARE.md). Do not reapply it there.
+The pinned Mesa RADV path maps buffer objects through `DRM_AMDGPU_GEM_VA`; the selected ACK source routes that ioctl into `amdgpu_gem_va_ioctl`. The GFX7 kernel path also contains GPU VM/PASID mappings. These source facts do not establish whether force isolation preserves PS4 graphics, GPU virtual memory, SVA or buffer sharing; validate them independently. A dry-run patch application passed against tree `014b67bc4765031561dee652e4acaa0eab022e6d`. The checked-in host test extracts the patched policy functions and uses mocked device states to check legacy, isolation, untrusted-device and PASID paths. It does not exercise the IOMMU core, kernel or hardware. The legacy IRQ `--check` passed against an isolated patched copy, but checks source anchors rather than domain behavior. That dry run left the retained `/mnt/boot28/ps4-ack-config-014b67bc` patch tree unpatched. Separately, the selected build worktree `$HOME/BOOT28-work/ack618-297a-build/source` (commit `297a045204af977da9ed0ac4a1241542fa3be9bc`) carries exactly this patch as an uncommitted change to `drivers/iommu/amd/iommu.c`, and the built `bzImage` (SHA-256 `8d7622db45e9c81b1c7362367f7b0f673661c42763e3b1043b5268e79eb9bd94`, resolved `.config` with `amd_iommu=force_isolation` in `CONFIG_CMDLINE`) was compiled from it; see the [GPU firmware evidence](PS4-GPU-FIRMWARE.md). Do not reapply it there.
 
 **Baikal detection candidate (unbuilt).** The [Baikal detection candidate](../patches/kernel/ack-6.18.21-ps4-baikal-iommu-detect-candidate.patch) (SHA-256 `bf3eac94a72ffa7d942fc10139e141de67c2ad9a533f9c40c476044b61b8f584`) applies on top of the built patch to the same pinned `init.c` (SHA-256 `ccc8747c01b0a7b30172f5d9bf2b07aa6338c9a0f5d341ae0d6ef8bcf6b3ec18`, identical in the patch tree and the build worktree). When `amd_iommu=force_isolation` is requested it lets `amd_iommu_detect()` proceed on Baikal, disables translation left enabled by the previous OS instead of preserving it (in `init_iommu_one_late()` and `early_amd_iommu_init()`), and logs an error when isolation was requested on a PS4 but no AMD IOMMU was detected. Without the option the legacy Baikal bypass is unchanged; it does not substitute identity DMA. The `amd_iommu=` handler is parsed in `start_kernel()` before `mm_core_init()` reaches `pci_iommu_alloc()`, so the option is visible at detection time. The candidate is not applied to any worktree, not built and not validated on hardware. Whether Baikal firmware exposes a usable IVRS table, whether taking over the Orbis-enabled IOMMU is safe, and how the Baikal interrupt domain interacts with AMD IOMMU interrupt remapping are unknown and need read-only hardware evidence before it is built into a product kernel. The host test `tools/tests/test_kernel_iommu_policy.py` (run with `PS4_ACK_SOURCE` set to the pinned tree, `PS4_ACK_SOURCE_REQUIRED=1` to fail instead of skip) now extracts `amd_iommu_detect()` and `init_iommu_one_late()` as well and gates the domain policy on detection: the built patch alone fails the Baikal isolation checks, and the built patch plus the candidate passes them for Aeolia/Belize and Baikal. It remains a mocked model, not a kernel test. Review DMA, PASID/SVA and PS4 hardware behavior before acceptance; runtime domain assignment remains unverified.
 

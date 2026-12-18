@@ -1,6 +1,6 @@
 # PS4 GPU firmware and initialization status
 
-**Updated:** 2026-12-17
+**Updated 18 December 2026**
 **Kernel source:** Android Common Kernel 6.18.21 candidate, local commit
 `297a045204af977da9ed0ac4a1241542fa3be9bc` (`ps4-ack-6.18.21-m2`), with
 uncommitted IOMMU changes and untracked firmware inputs preserved in the
@@ -13,9 +13,26 @@ See the [current overlay and library hashes](../hardware/ps4/graphics/mesa/patch
 The earlier product8 overlay hash was
 `a3c3218355faeed256ea6e14debbfdf172ec2957bcd4cdf4b323226e3b46846f`.
 
-This note records source and artifact evidence. It does not establish PS4 GPU
-execution, display output, Vulkan conformance, or equal physical validation on
-all console revisions.
+## Driver binding and the Baikal boot
+
+The selected ACK registers AMD vendor `1002` devices `9920`, `9922` and
+`9923` as Liverpool and `9924` as Gladius in `amdgpu_drv.c`. The device table
+omits `9921`. Both PS4 ASICs pass through the Sea Islands (CIK) probe gate
+and `cik_set_ip_blocks()` in `amdgpu_device.c`. Probe can defer until the PS4
+southbridge becomes available.
+
+This kernel builds AMDGPU and CIK into the image, defaults
+`amdgpu_cik_support` to 1 and omits legacy Radeon and Southern Islands
+support. No Radeon driver can claim the device in this configuration.
+Leave SI and CIK selection parameters out of the loader.
+
+On 18 December the Baikal capture showed AMDGPU driving PCI function
+`0000:00:01.0`. DRM assigned HDMI-A-1 to a CRTC. A link training error
+preceded a successful bridge enable. The [VMID 15 report](BOOT-INTEGRATION.md#checking-a-samu-discovery-fault)
+matched SAMU discovery in both captured boots. The driver registered the
+hardware RNG immediately afterward. Neither the board name nor this probe
+identifies the exact firmware revision. Android composition, working RADV
+and stable HDMI still need direct evidence.
 
 ## Current finding
 
@@ -179,8 +196,8 @@ or Vulkan API/extension support.
 
 Kernel inputs and output are outside the canonical Git tree:
 
-- Source: `/home/majorxghost/BOOT28-work/ack618-297a-build/source`
-- Output: `/home/majorxghost/BOOT28-work/ack618-297a-build/out`
+- Source: `$HOME/BOOT28-work/ack618-297a-build/source`
+- Output: `$HOME/BOOT28-work/ack618-297a-build/out`
 - Firmware: source `firmware/` directory (untracked; preserve)
 - Resolved config: `out/.config`, SHA-256
   `a8479debb1c7e86b25c66e718a1f6551ff3426aa0eeceb1d11a22311daf43762`
@@ -192,18 +209,18 @@ Kernel inputs and output are outside the canonical Git tree:
 The source config sets `CONFIG_DRM_AMDGPU=y`, `CONFIG_DRM_AMDGPU_CIK=y`,
 `CONFIG_DRM_AMD_DC=y`, `CONFIG_FW_LOADER=y`, and the embedded firmware list.
 The kernel compiled and the artifact passed the firmware-table comparison.
-The kernel is **built**. The separate worktree retains its local IOMMU changes and untracked firmware. No hardware boot or acceleration result has been established for product10.
+The kernel was boot-tested on Baikal with product 12. The separate worktree retains its local IOMMU changes and untracked firmware. GPU acceleration remains unmeasured.
 
 Next checks should preserve this build and source state:
 
-1. Complete the current Android product build, inspect final compiler diagnostics and verify installed Vulkan/GLES artifacts. Preserve the outputs per `requests.md` §6.
+1. Compare the packed Vulkan and GLES artifacts to the pinned library hashes on each image pass. Preserve the outputs per `requests.md` §6.
 2. Recover authoritative provenance and exact Aeolia/Belize/Baikal applicability for the nine differing firmware files. Keep firmware bytes out of Git.
 3. On each hardware family, capture PCI IDs/revisions and read-only AMDGPU probe, firmware-load, IP-block, reset, IOMMU/DMA and KMS/HDMI logs. Capture register snapshots only through a validated read-only procedure and compare with driver expectations; do not write register sequences experimentally.
 4. Run Vulkan enumeration and conformance/runtime tests and equivalent RadeonSI/GLES tests on hardware; validate allocator imports, DMA-BUF, sync fences, Composer3 and SurfaceFlinger independently.
-5. Validate cold boot and reset/resume separately. Do not flash or deploy as part of this task.
+5. Validate cold boot and reset/resume separately. Require separate authorization for physical tests.
 
 There is no source-supported kernel, Mesa, or firmware-loader defect identified
 that justifies another code change in the active build inputs. The actionable
 issue is qualification: exact firmware provenance/revision mapping and
-physical runtime evidence remain open. Do not replace verified source paths
+cross-family runtime evidence remain open. Do not replace verified source paths
 with unverified firmware or synthetic register values.

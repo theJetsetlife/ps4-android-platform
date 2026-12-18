@@ -14,6 +14,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from functools import lru_cache
 
 
@@ -37,6 +38,23 @@ SELINUX_LABELS = {
     **{path: "u:object_r:same_process_hal_file:s0" for path in SAME_PROCESS_HAL},
     "vendor/bin/hw/android.hardware.graphics.allocator-service.minigbm":
         "u:object_r:hal_graphics_allocator_default_exec:s0",
+    "bin/resize2fs": "u:object_r:fsck_exec:s0",
+    "vendor/bin/hw/android.hardware.security.keymint-service.nonsecure":
+        "u:object_r:hal_keymint_default_exec:s0",
+    "vendor/apex/com.android.hardware.gatekeeper.nonsecure.apex":
+        "u:object_r:vendor_apex_file:s0",
+    "vendor/apex/com.android.hardware.audio.apex": "u:object_r:vendor_apex_file:s0",
+    "vendor/etc/selinux/vendor_service_contexts": "u:object_r:vendor_service_contexts_file:s0",
+    **{f"vendor/odm/etc/selinux/odm_{path}": f"u:object_r:{kind}:s0"
+       for path, kind in {
+           "file_contexts": "file_contexts_file",
+           "service_contexts": "vendor_service_contexts_file",
+           "hwservice_contexts": "hwservice_contexts_file",
+           "property_contexts": "property_contexts_file",
+           "seapp_contexts": "seapp_contexts_file",
+           "mac_permissions.xml": "mac_perms_file",
+           "sepolicy.cil": "sepolicy_file",
+       }.items()},
     "vendor/bin/hw/android.hardware.graphics.composer3-service.ps4":
         "u:object_r:ps4_composer_exec:s0",
     "system_ext/bin/hwservicemanager": "u:object_r:hwservicemanager_exec:s0",
@@ -121,6 +139,18 @@ def verify_boot(top, out, product, kernel_sha256, security_patch):
             raise ValueError("Unexpected debug ramdisk marker in init_boot.img")
         fstabs = [entry for entry in entries if Path(entry).name.startswith("fstab.")]
         print("Ramdisk fstab candidates:", fstabs or "none")
+        fstab_name = "first_stage_ramdisk/system/etc/fstab.android-desktop"
+        if fstab_name not in entries:
+            raise ValueError(f"Missing {fstab_name} in init_boot ramdisk")
+        packed_fstab = subprocess.check_output(
+            ["bsdtar", "-xOf", archive, fstab_name]
+        )
+        expected_fstab = (top / "device/sony/ps4/fstab.android-desktop").read_bytes()
+        if packed_fstab != expected_fstab:
+            raise ValueError("Packed first-stage fstab differs from the PS4 product fstab")
+        print("Packed first-stage fstab matches the PS4 product fstab")
+        if "init.android-desktop.rc" in entries:
+            raise ValueError("Stale second-stage mount actions in first-stage ramdisk")
         listing = subprocess.check_output(
             ["bsdtar", "--numeric-owner", "-tvf", archive, "init"], text=True
         ).splitlines()
@@ -353,12 +383,12 @@ def packed_text(image, path):
     if facts["type"] != "regular file":
         raise ValueError(f"Expected a regular file at {path} in {image}")
     return subprocess.check_output(
-        [dump_erofs_with_cat(), "--cat", f"--path={path}", image]
+        [dump_erofs_with_cat(image), "--cat", f"--path={path}", image]
     ).decode()
 
 
 @lru_cache(maxsize=1)
-def dump_erofs_with_cat():
+def dump_erofs_with_cat(image):
     """Find a dump.erofs that can extract file bytes, not just inode metadata.
 
     lunch prepends AOSP's host tools to PATH. Some pinned Android builds carry
@@ -385,16 +415,86 @@ def dump_erofs_with_cat():
         )
         help_text = result.stdout + result.stderr
         if result.returncode == 0 and re.search(r"(^|\s)--cat(?:[=,\s]|$)", help_text):
-            return candidate
+            probe = subprocess.run(
+                [candidate, "--cat", "--path=/system/build.prop", str(image)],
+                capture_output=True, env={**os.environ, "LC_ALL": "C"},
+            )
+            if probe.returncode == 0 and probe.stdout:
+                return candidate
         if configured:
             raise ValueError(
-                f"PS4_DUMP_EROFS lacks --cat support: {candidate}; "
+                f"PS4_DUMP_EROFS cannot extract /system/build.prop: {candidate}; "
                 "select a compatible erofs-utils binary"
             )
     raise ValueError(
         "No dump.erofs with --cat support was found on PATH. "
         "Install a compatible erofs-utils build or set PS4_DUMP_EROFS."
     )
+
+
+def verify_mount_actions(mount_rc, resize_rc):
+    commands = [line.strip() for line in mount_rc.splitlines()
+                if line.strip() and not line.lstrip().startswith("#")]
+    if commands != [
+        "on fs",
+        "mount_all /system/etc/fstab.android-desktop --early",
+        "on late-fs",
+        "exec_start ps4-resize-userdata",
+        "mount_all /system/etc/fstab.android-desktop --late",
+    ]:
+        raise ValueError("Expected early mounts and offline resize before late mounts")
+    service = "service ps4-resize-userdata /system/bin/resize2fs /dev/block/by-name/userdata"
+    if service not in resize_rc.splitlines() or not {"disabled", "oneshot"} <= {
+        line.strip() for line in resize_rc.splitlines()
+    }:
+        raise ValueError("Missing one-shot userdata resize service")
+
+
+def verify_service_contexts(text):
+    required = {
+        "mapper/minigbm": "hal_graphics_mapper_service",
+        "android.hardware.security.sharedsecret.ISharedSecret/gatekeeper": "hal_gatekeeper_service",
+    }
+    rows = [line.partition("#")[0].split() for line in (text or "").splitlines()]
+    for name, kind in required.items():
+        matches = [row for row in rows if row and row[0] == name]
+        if matches != [[name, f"u:object_r:{kind}:s0"]]:
+            raise ValueError(f"Missing, wrong or duplicate service label for {name}")
+
+
+def verify_audio_services(root):
+    manifest = ET.parse(root / "etc/vintf/android.hardware.audio.service-aidl.xml")
+    declared = {(hal.findtext("name"), fq.text)
+                for hal in manifest.findall("./hal[@format='aidl']") for fq in hal.findall("fqname")}
+    required = {("android.hardware.audio.core", name) for name in
+                ("IModule/default", "IModule/r_submix", "IModule/bluetooth", "IConfig/default")}
+    required.add(("android.hardware.audio.effect", "IFactory/default"))
+    if missing := required - declared:
+        raise ValueError(f"Missing AIDL audio declarations: {sorted(missing)}")
+    rc = (root / "etc/android.hardware.audio.service-aidl.example.rc").read_text()
+    for service, binary in (("vendor.audio-hal-aidl", "android.hardware.audio.service-aidl.example"),
+                            ("vendor.audio-effect-hal-aidl",
+                             "android.hardware.audio.effect.service-aidl.example")):
+        exe = root / "bin/hw" / binary
+        command = ["service", service, f"/apex/com.android.hardware.audio/bin/hw/{binary}"]
+        if not any(line.split() == command for line in rc.splitlines()) or not exe.is_file():
+            raise ValueError(f"Missing audio service or binary: {service}")
+        with exe.open("rb") as stream:
+            if stream.read(4) != b"\x7fELF":
+                raise ValueError(f"Invalid audio binary: {binary}")
+
+
+def verify_prng_service(platform_rc, ps4_rc):
+    # Preserve the platform socket and credentials. The existing early-init
+    # action starts the later system_ext definition by name.
+    def tokens(text):
+        return [args for line in text.splitlines() if (args := line.partition("#")[0].split())]
+
+    base = tokens(platform_rc)
+    command = ["service", "prng_seeder", "/system/bin/prng_seeder"]
+    if (base[:3] != [["on", "early-init"], ["start", "prng_seeder"], command] or
+            tokens(ps4_rc) != [command + ["--timeout-ms", "60000"], ["override"], *base[3:]]):
+        raise ValueError("Check prng_seeder startup, retry window and service options")
 
 
 def verify_system(out, product, security_patch):
@@ -409,7 +509,7 @@ def verify_system(out, product, security_patch):
         if source is not None:
             subprocess.run(["cmp", source, installed], check=True)
         packed = subprocess.check_output(
-            [dump_erofs_with_cat(), "--cat", f"--path=/system/{relative}", image]
+            [dump_erofs_with_cat(image), "--cat", f"--path=/system/{relative}", image]
         )
         if packed != installed.read_bytes():
             raise ValueError(f"system.img differs from {installed}")
@@ -429,7 +529,6 @@ def verify_system(out, product, security_patch):
                         VENDOR_PROPERTIES)
     print("Later partition properties keep the system and vendor values")
     verify_selinux_labels(image)
-    # No ODM-specific labels yet. The generated file must still be packed.
     compare("vendor/odm/etc/selinux/odm_file_contexts", allow_empty=True)
     for lock in ("17068098.sha256", "17068098-libraries.sha256"):
         for line in (RUBY / lock).read_text().splitlines():
@@ -439,6 +538,30 @@ def verify_system(out, product, security_patch):
             compare(relative)
     for path in MESA:
         compare(f"vendor/lib64/{path}", out / "ps4-mesa/prebuilts" / Path(path).name)
+    device = RUBY.parent
+    for path in ("/metadata", "/data"):
+        facts = erofs_lookup(image, path)
+        if not facts or facts["type"] != "directory":
+            raise ValueError(f"Missing mount directory {path} on read-only system root")
+    compare("etc/fstab.android-desktop", device / "fstab.android-desktop")
+    mount_rc = device / "init.android-desktop.rc"
+    resize_rc = device / "init.ps4-data-resize.rc"
+    for rc in (mount_rc, resize_rc):
+        compare(f"etc/init/{rc.name}", rc)
+    verify_mount_actions(mount_rc.read_text(), resize_rc.read_text())
+    compare("etc/init/prng_seeder.rc")
+    compare("system_ext/etc/init/init.ps4-prng.rc", device / "init.ps4-prng.rc")
+    verify_prng_service((product / "system/etc/init/prng_seeder.rc").read_text(),
+                        (device / "init.ps4-prng.rc").read_text())
+    compare("vendor/etc/selinux/vendor_service_contexts")
+    verify_service_contexts(packed_text(image, "/system/vendor/etc/selinux/vendor_service_contexts"))
+    compare("vendor/etc/audio_policy_configuration.xml", device / "audio_policy_configuration.xml")
+    vendor_contexts = packed_text(image, "/system/vendor/etc/selinux/vendor_file_contexts")
+    for name in ("metadata", "userdata"):
+        if not re.search(rf"^/dev/block/by-name/{name}\s+u:object_r:{name}_block_device:s0$",
+                         vendor_contexts or "", re.MULTILINE):
+            raise ValueError(f"Missing packed {name} block device label")
+    print("Verified second-stage mounts, offline resize, metadata and userdata labels")
     for path in (
         "bin/init", "lib64/libvulkan.so", "vendor/lib64/hw/mapper.minigbm.so",
         "vendor/lib64/libminigbm_gralloc.so", "vendor/lib64/libminigbm_gralloc4_utils.so",
@@ -449,6 +572,17 @@ def verify_system(out, product, security_patch):
         "vendor/etc/vintf/manifest.xml", "vendor/etc/vintf/compatibility_matrix.xml",
         "vendor/etc/selinux/vendor_file_contexts", "vendor/etc/selinux/precompiled_sepolicy",
         "vendor/etc/init/composer-service.rc", "vendor/etc/init/allocator.rc",
+        "vendor/bin/hw/android.hardware.security.keymint-service.nonsecure",
+        "vendor/etc/init/android.hardware.security.keymint-service.nonsecure.rc",
+        "vendor/etc/vintf/manifest/android.hardware.security.keymint-service.xml",
+        "vendor/etc/vintf/manifest/android.hardware.security.sharedsecret-service.xml",
+        "vendor/etc/vintf/manifest/android.hardware.security.secureclock-service.xml",
+        "vendor/apex/com.android.hardware.gatekeeper.nonsecure.apex",
+        "vendor/apex/com.android.hardware.audio.apex",
+        "vendor/etc/audio_effects_config.xml",
+        "vendor/etc/audio_policy_volumes.xml", "vendor/etc/default_volume_tables.xml",
+        "vendor/etc/r_submix_audio_policy_configuration.xml",
+        "vendor/etc/bluetooth_with_le_audio_policy_configuration_7_0.xml",
         "system_ext/bin/hwservicemanager", "system_ext/etc/init/hwservicemanager.rc",
         "system_ext/bin/hw/android.hidl.allocator@1.0-service",
         "system_ext/etc/init/android.hidl.allocator@1.0-service.rc",
@@ -460,6 +594,15 @@ def verify_system(out, product, security_patch):
         "system_ext/etc/permissions/privapp-permissions-ps4-ruby-system_ext.xml",
     ):
         compare(path)
+    host = out / "host/linux-x86/bin"
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory) / "audio"
+        subprocess.run([host / "deapexer", "--debugfs_path", host / "debugfs_static",
+                        "--fsckerofs_path", host / "fsck.erofs", "extract",
+                        product / "system/vendor/apex/com.android.hardware.audio.apex", root],
+                       check=True)
+        verify_audio_services(root)
+    print("Checked the audio APEX service definitions, binaries and VINTF declarations")
 
 
 def main():

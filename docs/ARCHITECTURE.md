@@ -1,23 +1,37 @@
 # PS4 Googlebook architecture
 
-Last checked 2026-12-17 against this repository's `main` checkout and Android 17 product files. This repository contains the device-specific layer, not the full AOSP source tree.
+Updated 18 December 2026. This repository contains the PS4 device layer. The Android 17 and ACK checkouts live separately.
 
 ## Product and source boundaries
 
 | Area | Current implementation | Boundary and status |
 | --- | --- | --- |
-| Android product | `device/sony/ps4/AndroidProducts.mk`, `BoardConfig.mk` and `ps4_android.mk` define `ps4_android-cp2a-eng`, x86-64 and desktop product inheritance. The product requests boot, init-boot and EROFS system images for verification; vendor-boot and recovery generation remain disabled. | Product and component build integration exists. Image freshness, installed contents, AVB metadata and reproducibility are pending [product verification](../BUILDING.md#nvme-resume). |
-| Kernel and boot | `BoardConfig.mk` sets `TARGET_NO_KERNEL := false` and `TARGET_NO_BOOTLOADER := true`. `tools/build_product.sh` accepts only a hash-checked ACK 6.18.21 `bzImage` and stages it as the product kernel input. Kernel source and Kbuild outputs remain in a separate checkout. | The product has a kernel artifact handoff and requests verification boot containers. The selected kernel's full qualification, PS4 loader contract, partition mapping, AVB policy and physical boot remain unverified. Liverpool PCI identity, AMDGPU initialization and kernel display behavior also remain unverified. |
-| Native fences and scanout | PS4 helpers import linear minigbm buffers and submit DRM framebuffers. | Nine host graphics tests passed. PS4 display timing and HDMI link training remain unverified. |
-| Composer and Android display | The AIDL Composer3 V5 service handles client targets, hotplug and DRM teardown. | The service compiled and linked. Verify SurfaceFlinger startup, callback reentry, disconnect, restart and buffer lifetime on the target. |
+| Android product | `device/sony/ps4/AndroidProducts.mk`, `BoardConfig.mk` and `ps4_android.mk` define `ps4_android-cp2a-eng`, x86-64 and desktop product inheritance. The product requests boot, init-boot and EROFS system images for verification; vendor-boot and recovery generation remain disabled. | The full build and the product 12 image checks passed. See the [current checkpoint](HANDOFF.md#current-checkpoint) for the image under test. |
+| Kernel and boot | `BoardConfig.mk` sets `TARGET_NO_KERNEL := false` and `TARGET_NO_BOOTLOADER := true`. `tools/build_product.sh` accepts only a hash-checked ACK 6.18.21 `bzImage` and stages it as the product kernel input. Kernel source and Kbuild outputs remain in a separate checkout. | The external loader reached Android userspace on Baikal with ACK 6.18.21. The verified mount and startup evidence applies to that configuration only. |
+| Native fences and scanout | PS4 helpers import linear minigbm buffers and submit DRM framebuffers. | Nine host graphics tests passed. Baikal reported bridge enablement after a link recovery error. Frame timing and stable scanout remain open. |
+| Composer and Android display | The AIDL Composer3 V5 service handles client targets, hotplug and DRM teardown. | Both services started on Baikal. SurfaceFlinger aborted on the mapper lookup. Retest startup, callback reentry, disconnect, restart and buffer lifetime on the target. |
 | RadeonSI and RADV | Soong builds the platform dependencies. Meson and NDK r30 build the five drivers with platform libc++ headers, mapper 5 and Android strict mode. | Android checked the ELFs and all staged SHA-256 values matched. See the [library record](../hardware/ps4/graphics/mesa/patches/README.md#product10-libraries). |
 | DRM and memory | Android's libdrm, minigbm and Mesa provide intended interfaces. PS4 scanout helpers import minigbm handles and submit KMS buffers. | No PS4 kernel or allocator runtime is in this repository. Buffer modifier, memory-domain, DMA-BUF and synchronization compatibility on Liverpool remain open. |
 | AOSP framework and services | The product inherits Android desktop and system product definitions. HAL contracts come from Android AIDL interfaces in the separate AOSP tree. | No Android framework, SurfaceFlinger, SystemUI, launcher or AOSP service source is vendored here. Preserve desktop behavior and verify interfaces against Android 17 source. |
 | SELinux and VINTF | The device manifest targets FCM 202604. Service fragments declare graphics HALs. The product includes vendor and ODM policy under the system image. | The scratch image passed VINTF and packed label checks. AOSP skipped the separate Treble labeling test for the nested vendor layout. |
-| Other PS4 devices | No PS4-specific audio, USB, SATA, Wi-Fi, Bluetooth, storage, controller or peripheral implementation is present in this repository snapshot. | Determine whether Android upstream or another maintained repository supplies each component before calling it missing or replacing it. |
+| Audio | Android's vendor AIDL APEX provides the core and effects HALs. Device policy selects an attached stereo speaker on HDA card 0, PCM 3. | The kernel enumerated HD Audio. Confirm the selected HDMI PCM and actual playback. |
+| Storage | The installed layout has 14 GiB super, 64 MiB metadata and 32 GiB userdata. The host prepares the GPT and Android resizes ext4 before its late mount. | Both filesystems mounted read-write on Baikal. The compact seed still needs a first-boot expansion test. |
+| Other PS4 devices | Peripheral support depends on the ACK driver and the corresponding Android service. | USB enumeration alone does not establish an Android camera, keyboard or controller session. |
 | CPU and apps | The product uses an x86-64 baseline. PS4 graphics modules target Jaguar `btver2` and disable AVX2, BMI2 and FMA. | No instruction translator or ARM64 app execution layer is present here. Native x86-64 build support does not establish ARM64 application compatibility. |
 | VM and terminal | No PS4 VM or terminal integration module is defined in the local product files. | Use existing Ruby Desktop and platform behavior where present in the wider source tree. Do not replace it without evidence. |
-| Security and updates | AOSP provides the platform security framework. | This checkout does not define AVB keys, verified boot, a PS4 recovery path or an update mechanism. Do not weaken platform security as a workaround. |
+| Security and updates | AOSP provides the platform security framework. | The engineering build uses development AVB signing, dm-verity, enforcing SELinux and software KeyMint and Gatekeeper. Production signing, hardware key protection and recovery remain open. |
+
+## Early Android services
+
+First-stage init consumes the ramdisk fstab. After switching root, init reads
+the mount actions in `/system/etc/init`. The second copy of the fstab controls
+the early mounts and the late userdata mount. A system_ext service override
+gives the PRNG seeder 60 seconds to acquire the delayed PS4 hardware source.
+
+Android's service manager uses vendor service labels for the mapper lookup
+and Gatekeeper's shared-secret participant. File labels on the mapper library
+alone cannot authorize that lookup. The [boot report](BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts)
+connects the individual failures to crash reports and the matching product.
 
 ## Graphics path
 

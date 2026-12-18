@@ -29,6 +29,13 @@ Run only after the specific runtime test is authorized. Physical deployment/test
 6. Map the failing service to its `Android.bp`, init `.rc`, VINTF declaration, file labels, SELinux domain and required kernel device. Check whether the same dependency also blocks SurfaceFlinger or the desktop shell.
 7. Change the narrowest failing layer, build only the affected module and repeat the same test. Keep the before and after logs.
 
+If ADB never starts, correlate the netconsole timestamps and vbmeta digest
+with the [Baikal diagnostics](../../../docs/BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts).
+Replay a dirty ext4 journal only on a disposable offline copy when collecting
+evidence. Use matching unstripped binaries to resolve tombstone addresses.
+The [SAMU checker](../../../docs/BOOT-INTEGRATION.md#checking-a-samu-discovery-fault)
+expects a single kernel boot and reports ambiguous captures.
+
 ## 3. Resolve an SELinux denial safely
 
 1. Capture the exact `avc: denied` record and note `scontext`, `tcontext`, `tclass`, permission, path and operation. Use `adb logcat -b all -v threadtime -d` or the kernel audit log.

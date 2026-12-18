@@ -1,0 +1,9 @@
+# The ACK registers ps4-trng 30 s after late init, once SAMU is available.
+# Keep AOSP's early-init start action and socket. Retry in the daemon while
+# init continues bringing up Android. The default timeout is zero.
+service prng_seeder /system/bin/prng_seeder --timeout-ms 60000
+    override
+    user prng_seeder
+    group prng_seeder
+    stdio_to_kmsg
+    socket prng_seeder stream+listen 0666 prng_seeder prng_seeder
