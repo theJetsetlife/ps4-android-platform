@@ -18,6 +18,38 @@ BOARD_KERNEL_PAGESIZE := 4096
 BOARD_INIT_BOOT_HEADER_VERSION := 4
 BOARD_MKBOOTIMG_INIT_ARGS += --header_version $(BOARD_INIT_BOOT_HEADER_VERSION)
 
+# Match the observed PS4 GPT: 14 GiB super, 128 MiB boot, 16 MiB init_boot,
+# 8 MiB vbmeta slots and a 32 GiB userdata partition.
+BOARD_BOOTIMAGE_PARTITION_SIZE := 134217728
+BOARD_INIT_BOOT_IMAGE_PARTITION_SIZE := 16777216
+BOARD_SUPER_PARTITION_SIZE := 15032385536
+BOARD_SUPER_PARTITION_ALIGNMENT := 1048576
+BOARD_SUPER_PARTITION_GROUPS := ps4_dynamic_partitions
+BOARD_PS4_DYNAMIC_PARTITIONS_PARTITION_LIST := system
+# Match the existing super reserve: leave 4 MiB for LP metadata/alignment.
+BOARD_PS4_DYNAMIC_PARTITIONS_SIZE := 15028191232
+BOARD_BUILD_SUPER_IMAGE_BY_DEFAULT := true
+BOARD_USERDATAIMAGE_PARTITION_SIZE := 34359738368
+BOARD_USERDATAIMAGE_FILE_SYSTEM_TYPE := ext4
+TARGET_USERIMAGES_USE_EXT4 := true
+
+# Use AOSP's development AVB key, but keep the system hashtree enforced in eng.
+BOARD_AVB_ENABLE := true
+BOARD_AVB_ALGORITHM := SHA256_RSA4096
+BOARD_AVB_KEY_PATH := external/avb/test/data/testkey_rsa4096.pem
+BOARD_AVB_SYSTEM_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
+BOARD_AVB_DISABLE_HASHTREE_FOR_ENG := false
+
+# Keep the Android boot-container command line aligned with the external loader bundle.
+BOARD_KERNEL_CMDLINE += console=tty0 panic=0 mem=5G ignore_loglevel loglevel=8 \
+    printk.devkmsg=on printk.time=1 log_buf_len=8M drm.debug=0x1e \
+    androidboot.hardware=android-desktop \
+    androidboot.hardware.platform=android-desktop \
+    androidboot.slot_suffix=_a androidboot.force_normal_boot=1 \
+    androidboot.verifiedbootstate=orange androidboot.veritymode=enforcing \
+    androidboot.selinux=enforcing \
+    androidboot.boot_part_uuid=461befee-a437-4cde-9d9d-b3d8a7d3f5a1
+
 # Build the read-only system payload using the Ruby filesystem format.
 # The PS4 loader and physical partition layout are qualified separately.
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := erofs

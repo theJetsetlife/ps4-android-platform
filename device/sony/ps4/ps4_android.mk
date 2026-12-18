@@ -47,8 +47,12 @@ ifneq ($(TARGET_BUILD_VARIANT),user)
 PRODUCT_SYSTEM_PROPERTIES += ro.adb.secure=1
 endif
 
-# Size system.img from its contents without assuming a super partition.
+# Put the system-as-root image in the PS4 super partition and build a
+# 32 GiB ext4 userdata image matching the PS4 GPT layout.
+PRODUCT_USE_DYNAMIC_PARTITIONS := true
 PRODUCT_USE_DYNAMIC_PARTITION_SIZE := true
+PRODUCT_BUILD_SUPER_PARTITION := true
+PRODUCT_BUILD_USERDATA_IMAGE := true
 
 # Build Android product boot containers for verification. Header v4 and this
 # kernel/init_boot linkage are not claims about the PS4 loader contract.
@@ -56,6 +60,12 @@ PRODUCT_BUILD_BOOT_IMAGE := true
 PRODUCT_BUILD_INIT_BOOT_IMAGE := true
 PRODUCT_BUILD_VENDOR_BOOT_IMAGE := false
 PRODUCT_BUILD_RECOVERY_IMAGE := false
+
+# First-stage init reads the hardware-suffixed fstab from init_boot's generic
+# ramdisk. Keep a copy in system for second-stage fs_mgr callers as well.
+PRODUCT_COPY_FILES += \
+    device/sony/ps4/fstab.android-desktop:$(TARGET_COPY_OUT_RAMDISK)/fstab.android-desktop \
+    device/sony/ps4/fstab.android-desktop:$(TARGET_COPY_OUT_SYSTEM)/etc/fstab.android-desktop
 
 # Mount only a verified private Ruby desktop input tree. A partial tree must
 # fail on the missing APKs instead of silently selecting a different launcher.

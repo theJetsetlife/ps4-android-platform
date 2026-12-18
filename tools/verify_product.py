@@ -8,11 +8,13 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
 import struct
 import subprocess
 import sys
 import tempfile
+from functools import lru_cache
 
 
 RUBY = Path(__file__).resolve().parents[1] / "device/sony/ps4/ruby"
@@ -350,7 +352,49 @@ def packed_text(image, path):
         return None
     if facts["type"] != "regular file":
         raise ValueError(f"Expected a regular file at {path} in {image}")
-    return subprocess.check_output(["dump.erofs", "--cat", f"--path={path}", image]).decode()
+    return subprocess.check_output(
+        [dump_erofs_with_cat(), "--cat", f"--path={path}", image]
+    ).decode()
+
+
+@lru_cache(maxsize=1)
+def dump_erofs_with_cat():
+    """Find a dump.erofs that can extract file bytes, not just inode metadata.
+
+    lunch prepends AOSP's host tools to PATH. Some pinned Android builds carry
+    an older dump.erofs without --cat, while the host's installed erofs-utils
+    provides it. Probe candidates instead of trusting PATH's first match.
+    """
+    configured = os.environ.get("PS4_DUMP_EROFS")
+    candidates = []
+    if configured:
+        candidate = shutil.which(configured) or configured
+        candidates.append(candidate)
+    else:
+        for directory in os.environ.get("PATH", "").split(os.pathsep):
+            candidate = str(Path(directory or ".") / "dump.erofs")
+            if candidate not in candidates:
+                candidates.append(candidate)
+
+    for candidate in candidates:
+        if not os.path.isfile(candidate) or not os.access(candidate, os.X_OK):
+            continue
+        result = subprocess.run(
+            [candidate, "--help"], capture_output=True, text=True,
+            env={**os.environ, "LC_ALL": "C"},
+        )
+        help_text = result.stdout + result.stderr
+        if result.returncode == 0 and re.search(r"(^|\s)--cat(?:[=,\s]|$)", help_text):
+            return candidate
+        if configured:
+            raise ValueError(
+                f"PS4_DUMP_EROFS lacks --cat support: {candidate}; "
+                "select a compatible erofs-utils binary"
+            )
+    raise ValueError(
+        "No dump.erofs with --cat support was found on PATH. "
+        "Install a compatible erofs-utils build or set PS4_DUMP_EROFS."
+    )
 
 
 def verify_system(out, product, security_patch):
@@ -364,7 +408,9 @@ def verify_system(out, product, security_patch):
             raise ValueError(f"Missing or empty {installed}")
         if source is not None:
             subprocess.run(["cmp", source, installed], check=True)
-        packed = subprocess.check_output(["dump.erofs", "--cat", f"--path=/system/{relative}", image])
+        packed = subprocess.check_output(
+            [dump_erofs_with_cat(), "--cat", f"--path=/system/{relative}", image]
+        )
         if packed != installed.read_bytes():
             raise ValueError(f"system.img differs from {installed}")
         print(f"system.img matches /system/{relative}")

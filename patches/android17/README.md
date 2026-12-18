@@ -10,6 +10,12 @@ The Android 17 `build/make` checkout at `5ce6f787337d0223710bf7d4a16dbe6d2a35f77
 needs [kernel zstd extraction](kernel-zstd.patch) for ACK 6.18.21. This
 uses Android's host zstd target as an explicit build dependency.
 
+The PS4 product also applies [eng AVB hashtree enforcement](eng-avb-hashtree-override.patch)
+to `build/make` at the same commit. Android's default `eng` vbmeta sets the
+hashtree-disabled flag; the PS4 BoardConfig opts out so the 14 GiB super image
+is verified with dm-verity during hardware qualification. The upstream default
+is unchanged for products that do not set the board override.
+
 ## API 37 compiler and Java annotations
 
 Product10 started with the original cp2a Java toolchain. The following

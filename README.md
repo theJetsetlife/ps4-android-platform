@@ -7,10 +7,14 @@ input, terminal and Linux VM support.
 
 **Development checkpoint · 17 December 2026**
 
-The Android graphics build passed. All five new Mesa libraries passed
-Android’s ELF checks and matched the copies staged for the product.
-The full `ps4_android-cp2a-eng` image build is in progress.
-**No image has been qualified for deployment or boot-tested on a PS4.**
+The first full `ps4_android-cp2a-eng` build completed its `droid` target in
+9h22m, with 128,793 Ninja actions and exit status 0. A focused image pass is
+now building fresh boot, init_boot, system, vbmeta, super and 32 GiB userdata
+images from that existing output tree. The first attempt caught an AOSP target
+name mismatch before any image action ran; the same tree is resuming with the
+corrected target name. The kernel is already built and is not being recompiled.
+The new images and a complete disk package still need verification.
+**Nothing has been qualified for deployment or boot-tested on a PS4.**
 
 [Build status and next checks](docs/HANDOFF.md) · [Build guide](BUILDING.md) · [Architecture](docs/ARCHITECTURE.md) · [Compiler diagnostics](docs/BUILD-DEPRECATIONS.md)
 
@@ -20,8 +24,8 @@ The full `ps4_android-cp2a-eng` image build is in progress.
 | --- | --- | --- |
 | [Graphics](docs/ARCHITECTURE.md#graphics-path) | Mesa, minigbm, the Android Vulkan loader and Composer3 built. All nine host graphics tests passed. | GPU startup, shared buffers, fences, HDMI and sustained display on each console family. |
 | [Ruby Desktop](docs/RUBY-DESKTOP.md) | Four signed APKs and the serviceability client JAR match the build 17068098 locks in staging. | Final image bytes, permission grants, Binder services, login and launch. |
-| [Kernel and firmware](docs/PS4-GPU-FIRMWARE.md) | The staged kernel matches the selected ACK 6.18.21 build. Its embedded firmware table contains 39 files, including 25 PS4 GPU files. | Firmware selection by board and the Baikal IOMMU detection path. |
-| [Boot and system images](docs/BOOT-INTEGRATION.md#current-gate-status) | A scratch build exercised v4 boot containers, EROFS, VINTF, SELinux and init checks with retained inputs. | Fresh outputs, first-stage mounts, loader contract, partition map, AVB and reproducibility. |
+| [Kernel and firmware](docs/PS4-GPU-FIRMWARE.md) | The staged kernel matches the selected ACK 6.18.21 build. Its embedded firmware table contains 39 files, including 25 PS4 GPU files. The user confirms the external loader can run both 6.18.21 and 7.3.0. | Firmware selection by board, the Baikal IOMMU path and Android's ramdisk, mount and partition handoff. |
+| [Boot and system images](docs/BOOT-INTEGRATION.md#current-gate-status) | The `droid` build completed. The focused boot/super/data image pass is in progress with a first-stage fstab, AVB and 32 GiB userdata configured. | Finish and verify the images, confirm loader and partition compatibility, assemble the flash package, then run the authorized startup-menu boot test. |
 
 ## Graphics pipeline
 
@@ -63,9 +67,11 @@ lunch ps4_android-cp2a-eng
 ```
 
 The wrapper checks inputs, builds graphics, validates the five libraries,
-runs `droid` and checks the packed payloads. Keep images, proprietary
-inputs and keys outside Git. Physical deployment and testing require
-separate authorization.
+runs `droid` and checks the packed payloads. The current image-only pass and
+its watch command are recorded in [the handoff](docs/HANDOFF.md). Keep images,
+proprietary inputs and keys outside Git. SSD flashing and a physical boot to
+the Android startup menu have been authorized for this task; the images still
+need to pass the documented pre-flight checks first.
 
 ## Display integration reference
 

@@ -1,0 +1,11 @@
+--- a/core/Makefile
++++ b/core/Makefile
+@@ -5161,4 +5161,7 @@
+ ifeq (eng,$(filter eng, $(TARGET_BUILD_VARIANT)))
+-# We only need the flag in top-level vbmeta.img.
++# Keep the platform default for eng builds, unless a device explicitly requires
++# dm-verity enforcement for hardware qualification.
++ifneq ($(BOARD_AVB_DISABLE_HASHTREE_FOR_ENG),false)
+ BOARD_AVB_MAKE_VBMETA_IMAGE_ARGS += --set_hashtree_disabled_flag
++endif
+ endif

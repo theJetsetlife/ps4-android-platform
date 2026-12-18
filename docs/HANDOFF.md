@@ -5,9 +5,22 @@
 **17 December 2026 · Android 17 · `ps4_android-cp2a-eng` · x86-64**
 
 [Inspect the NVMe job](../BUILDING.md#nvme-resume) before starting anything.
-At 14:12 PST, the full `droid` phase was running. Product10 began at
-12:24 PST and entered `droid` at 13:33. A percentage belongs to one build
-phase and its action count can change as dependencies resolve.
+Product10 entered `droid` at 13:33 PST and Ninja finished at 22:55 after
+9h22m: 128,793 steps, exit 0. The wrapper then exited 1 because lunch put
+AOSP's `dump.erofs` 1.8.3 first on `PATH`; that binary lacks `--cat`.
+The verifier now searches for a compatible version. Its read-only rerun
+passed all recorded payload checks using host `dump.erofs` 1.9.4.
+
+A focused image-completion pass started at 23:36 PST in the existing NVMe
+output tree. The first invocation stopped at 23:49 before any image action
+because it used `fastboot-info`; AOSP's target is `fastboot_info`. The same
+tree is now resuming with `m bootimage initbootimage systemimage userdataimage
+vbmetaimage superimage fastboot_info`. It does not rebuild the kernel or rerun
+`droid`. Watch with:
+
+```sh
+tail -f /home/majorxghost/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/product10-boot-images.log
+```
 
 | Evidence | Result |
 | --- | --- |
@@ -19,11 +32,17 @@ phase and its action count can change as dependencies resolve.
 | Graphics | Soong completed 6,957 prerequisite actions. Meson completed 1,487 steps. All five Android ELF checks passed. The [recorded libraries](../hardware/ps4/graphics/mesa/patches/README.md#product10-libraries) match staging. |
 | Incremental builds | The two later Soong invocations reloaded 3,783 and 3,805 unique dependency records. A clean no-change product run remains unmeasured. |
 | Product inputs | The [ACK kernel](BOOT-INTEGRATION.md#current-gate-status), four [Ruby APKs and JAR](RUBY-DESKTOP.md) match their hashes in the NVMe product tree. |
-| Final acceptance | Await the job exit and fresh image verification. No console was flashed or boot-tested. |
+| Android `droid` build | Ninja succeeded with 128,793 steps. The three original images passed the read-only product payload verifier. Their hashes are retained below as historical outputs; the focused pass is expected to replace them. |
+| Active image pass | Session 95976 resumed in `/mnt/boot28/cleanroom/android17-full`, with relative `out-ps4` mapped to the NVMe product tree. Targets: `bootimage initbootimage systemimage userdataimage vbmetaimage superimage fastboot_info`. Current log is `work/product10-boot-images.log`. |
+| Current image configuration | Boot 128 MiB; init_boot 16 MiB; super 14 GiB with one `system` dynamic partition; userdata ext4 32 GiB; AVB enabled with the AOSP development key and system hashtree enforcement retained for `eng`. The fstab is selected as `android-desktop`. These are configured values pending artifact checks. |
+| Earlier payload hashes | Prior `droid` outputs: `boot.img` `c0188fd46178e24fae6e67bcc185df41c27366e2a97055b9d5f44d4e2c8acdca`; `init_boot.img` `832eb8686074118c6970a91a7e566a18dbf028e7337fa642037c4bf701d8103e`; `system.img` `23a2693ca0a1e81a7bc649db3ea89e101b1ec85bb6cf7b6e0a5a844e48b2803c`. These do not identify the new image set. |
+| Disk packaging | No fresh `super.img`, `userdata.img`, or whole-disk `.raw` is verified yet. The attached 250 GB Crucial MX500 (serial `1826E145FB36`) is read-only (`RO=1`); its existing GPT has 14 GiB super, 128 MiB boot slots, 16 MiB init_boot slots, 8 MiB vbmeta slots, and about 214.5 GiB userdata. |
+| Loader and boot gate | The user confirms the external loader can run both kernel 6.18.21 and 7.3.0; the 7.3.0 restriction is in a legacy assembler script. Android's current kernel/initramfs/system handoff and the complete GPT-to-image mapping still need artifact-level verification. No disk was modified and no PS4 has been boot-tested. |
 
 The [warning report](BUILD-DEPRECATIONS.md) separates graphics results,
 upstream warnings and Java tests. Keep the current build inputs stable.
-Follow the [next steps](#immediate-next-work) after the job ends.
+Follow the [next steps](#immediate-next-work); do not restart the build just
+to repeat the completed payload check.
 
 ## Product10 pre-flight
 
@@ -278,11 +297,15 @@ Open items from the review:
 
 ## Immediate next work
 
-1. **Follow product10 through verification.** Use the [job instructions](../BUILDING.md#nvme-resume).
-   Check the full log for errors and warnings. Host fixtures rejected
-   stale init, wrong boot versions and patch dates, a debug marker, modified
-   RADV and altered Ruby inputs. No real product images have passed these
-   checks. Verify freshness, AVB, the loader contract and reproducibility separately.
+1. **Finish the image-completion pass.** Watch the active log above and keep
+   the existing NVMe output tree. After success, inspect the new boot and
+   init_boot headers and ramdisk fstab; run the product verifier; inspect
+   `vbmeta.img`, its hashtree descriptor and key, `super.img` LP metadata,
+   `userdata.img` filesystem size, and `fastboot-info.txt`. Then reconcile
+   those outputs and the loader's loose-file handoff with the complete GPT
+   before creating the requested flash-ready artifact. The user has already
+   authorized SSD flashing and a physical boot test to the startup menu once
+   these checks pass. A successful build alone is not boot evidence.
 
 2. **Resolve firmware qualification.** Preserve the compiled kernel and both local firmware sets. Trace provenance and Gladius A/B selection for all three target families before selecting or replacing blobs. Record physical PCI identity and AMDGPU firmware/IP-block probe evidence when hardware testing is authorized.
 3. **Validate graphics per hardware family.** Keep RADV prioritized and RadeonSI/GLES available. Obtain truthful driver-reported Vulkan API/extensions and run targeted rendering, memory, synchronization, presentation and Android conformance checks on Aeolia, Belize and Baikal. Do not force HWUI/SurfaceFlinger Vulkan or publish feature XML before those checks pass.
@@ -295,7 +318,9 @@ Check space before and after builds and take corrective action if low. Preserve 
 - On 2026-12-16 the user authorized wiping/flashing the supplied SSD when the
   build and deployment-readiness checks are complete. The user says there is
   no user data to preserve and reports the installed system does not boot.
-  This does not authorize booting/testing a physical PS4.
+  The user later explicitly authorized physical boot tests. The current scope
+  is the prepared SSD and the initial Android startup-menu milestone; it does
+  not authorize unrelated storage or full desktop/performance testing.
   The host identified an unmounted 232.9 GB Crucial MX500 over USB with a GPT
   layout containing `userdata`, `super`, `boot_a/b`, `init_boot_a/b`,
   `vendor_boot_a/b`, `vbmeta_a/b`, and Googlebook/BOOT28 partitions. No disk
@@ -308,13 +333,15 @@ Check space before and after builds and take corrective action if low. Preserve 
   loose-file bundle for its separate 7.3.0 recovery path. This is evidence
   about the old path, not acceptance evidence for the ACK 6.18.21 product.
   Re-identify the target by stable device identity immediately before any
-  authorized write; `/dev/sdb` can change after reconnecting.
-- Flashing is not ready: product verification is incomplete, and the actual PS4
-  loader acceptance of the new ACK product, its image-to-partition mapping,
-  AVB requirements and size limits remain unverified. Do not wipe or write
-  until those facts are established and the exact target is reconfirmed. Use
-  only verified artifacts and record the command, hashes, capacity checks and
-  result.
+  authorized write; `/dev/sdb` can change after reconnecting. The current
+  read-only inventory reports serial `1826E145FB36`, 250,059,350,016 bytes and
+  `RO=1`; no contents have been modified.
+- Flashing is authorized but not ready to execute: the focused image pass and
+  checks are incomplete, and the exact Android-to-GPT mapping has not yet been
+  approved by artifact evidence. Once ready, re-identify the target by stable
+  serial, check capacity and partition boundaries, then record the write
+  command, hashes and result. Do not try to clear the current read-only state
+  before the package passes pre-flight.
 - Label each result as implemented, built, host-tested, virtually validated, boot-tested, physically validated or measured, with its exact scope. See [`docs/ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/BOOT-INTEGRATION.md`](BOOT-INTEGRATION.md) and [`BUILDING.md`](../BUILDING.md).
 
 ## Verification scope

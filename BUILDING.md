@@ -41,11 +41,18 @@ Ctrl+C stops this viewer. The service keeps running. Soong prerequisites,
 Meson, prebuilt ELF validation and `droid` each have their own counters.
 A successful stage can be followed by a new counter starting at zero.
 
+The image-completion pass is separate from `droid` and reuses the same
+incremental output tree. Its current targets and log are recorded in
+[`docs/HANDOFF.md`](docs/HANDOFF.md#current-checkpoint). Follow that log with
+the command shown there. Do not start another Soong invocation while its
+`soong_ui`, `ckati`, `siso` or `ninja` process is active.
+
 | Where the job stopped | First check | Resume point |
 | --- | --- | --- |
 | Graphics prerequisites or Meson | First failing action and pinned source checks | Correct the source, then use the integrated wrapper. It rebuilds the staged set. |
 | Prebuilt ELF checks | SONAME, vendor dependencies, alignment and the first unresolved import | Complete the Mesa build and verify its record before running `droid`. |
 | Full product | First failed command, output mapping, kernel and Mesa record | With unchanged graphics inputs and a valid record, resume `m droid` inside the mapping. Run the payload verifier afterward. |
+| Image completion | Current targets and log in `docs/HANDOFF.md`; inspect the first failed image action | Resume only the failed image target and its dependencies in the same output tree. Do not rerun `droid` or rebuild the kernel without evidence that either input changed. |
 | Payload verification | First mismatched file or property | Recheck existing images directly. Rebuild only what failed and the images that depend on it. |
 
 In a normal host shell, this read-only check uses the physical tree. It
@@ -195,7 +202,10 @@ the frozen framework compatibility entries used by `vintffm`.
 
 The wrapper runs the following checks after `droid`. Run them directly
 after an incremental resume to avoid starting another build. The host
-needs `bsdtar`, GNU `readelf`, `fsck.erofs` and `dump.erofs` with `--cat`.
+needs `bsdtar`, GNU `readelf`, `fsck.erofs` and a `dump.erofs` that
+supports `--cat`. The verifier probes every PATH candidate because lunch
+may place an older AOSP host binary ahead of the installed erofs-utils.
+Set `PS4_DUMP_EROFS` to a compatible binary to override selection.
 From a normal shell, pass the physical NVMe tree. Inside the job, the
 same files are available through the relative mapping.
 Never pass `$old` outside the namespace. It names the stale HDD tree.
