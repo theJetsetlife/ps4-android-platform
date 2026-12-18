@@ -31,8 +31,10 @@ The SSD held 39 crash reports. The first two rows describe all of them.
 | [Boot services](docs/BOOT-INTEGRATION.md#current-gate-status) | Gatekeeper couldn't register a service. The random-number service gave up before PS4 hardware was ready. | The product supplies the missing Binder policy and gives the random-number service time to retry. |
 | [GPU](docs/PS4-GPU-FIRMWARE.md) | The kernel logged a GPU memory fault as the PS4 hardware random-number generator came online. | Both captures match the kernel's expected SAMU probe. A log checker flags unexpected faults. The driver still reports them. |
 
-The next physical test needs to confirm that these services stay up and
-HDMI reaches the startup menu. A successful build alone can't answer that.
+The repaired images built successfully. Android's interface compatibility
+and SELinux checks passed, along with 77 host tests and nine graphics tests.
+The test SSD passed readback after the update. The next physical test needs
+to confirm that these services stay up and HDMI reaches the startup menu.
 
 ## Graphics pipeline
 

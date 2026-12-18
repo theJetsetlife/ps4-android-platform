@@ -6,11 +6,13 @@
 
 ### Product 13 repair
 
-The incremental job uses the existing NVMe output, the pinned ACK kernel
-and the product 10 Mesa artifacts. The first pass builds the vendor audio
-APEX and policy. A follow-up pass adds the seeder retry and runs the
-[image and policy targets](../BUILDING.md#incremental-image-build).
-Check the latest start and exit in the local log before using any output.
+Both incremental builds passed on the preserved NVMe output. The first
+pass built the vendor audio APEX and SELinux policy in 33m19s. The final
+pass took 14m12s and included the seeder override and the
+[audio bounds patch](../patches/android17/README.md#audio-range-checks).
+The [image and policy targets](../BUILDING.md#incremental-image-build)
+completed at 12:14 Pacific with exit code 0. VINTF reported `COMPATIBLE`
+after reading the extracted audio manifest. The local log covers both runs.
 
 ```sh
 tail -n 30 -F "$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/product13.log"
@@ -20,6 +22,31 @@ All 77 host checks passed with the pinned ACK sources required, as did
 the nine graphics tests and the Mesa provenance check. Android 17's
 generated XML parser read the primary, remote submix and Bluetooth modules
 and the 48 kHz stereo route. That host test cannot establish PCM playback.
+
+The compiled policy passed 11 access checks for the graphics, audio and
+key services. All six PCI identity labels are present in vendor CIL.
+The final `system.img` is 1,270,591,488 bytes. Identify a new boot by
+`androidboot.vbmeta.digest`
+`f706a483608f754e64dd905d786cd5d6fb6efe35c6c2cf25193c244e43411e5d`.
+
+### Product 13 storage and retest
+
+Both packaging runs produced the same 19,858,980,864-byte compact image,
+SHA-256 `9ab659b9891256ac19528e730dee89e651b92431a4c96d337894d6cf10e2e204`.
+The private diagnostic FAT matched on both runs. The verifier checked
+both loader configurations, the AVB signatures and system hashtree,
+the EROFS payload, all three LP copies and the system extent. On a scratch
+file the host prepared a target-sized GPT, expanded the seed to 32 GiB,
+checked ext4 and confirmed that a second resize made no change.
+
+At 12:18 Pacific the designated external MX500 passed full readback of
+`super`, `init_boot_a`, `vbmeta_a` and `EFI-SYSTEM`. The original `boot_a`
+already matched. Both the FAT command line and the first 3,328 bytes of
+`vbmeta_a` matched the new digest. GPT, metadata and userdata were left
+in place. The updater checked their identities and sizes, flushed writes
+and confirmed all partitions were unmounted. See `work/product13-ssd.log`
+and `work/boot13/revisions.json` on the build host. The next step is one
+controlled PS4 boot. No product 13 startup-menu result has been recorded.
 
 ### 11:17 Pacific physical test on Baikal
 
@@ -39,7 +66,7 @@ the [SAMU discovery sequence](BOOT-INTEGRATION.md#checking-a-samu-discovery-faul
 The driver mapped the expected shared page and registered the hardware RNG.
 Check any later faults independently.
 
-The next image needs a fresh capture with its own vbmeta digest. Check
+Product 13 needs a fresh capture with its own vbmeta digest. Check
 the mapper lookup, stable SurfaceFlinger and AudioServer, Gatekeeper,
 hardware RNG, HDMI output and the startup menu. An early attempt at DP
 clock recovery failed before the bridge reported success. UprobeStats
@@ -159,8 +186,8 @@ Read [`requests.md`](../requests.md), [`AGENTS.md`](../AGENTS.md), the relevant 
 - [Verification-only evidence](BOOT-INTEGRATION.md#verification-only-evidence-2026-12-15) records a historical byte-identical Android v4 pack/unpack test using a K27 kernel. It is not a product image or hardware test and does not supersede the current Gate 2 verification build.
 - The legacy ACK patch applies to its pinned 6.18.21 base but produces a tree different from both the clean G02 commit and its dirty working tree. The historical [source reconciliation](BOOT-INTEGRATION.md#verification-only-evidence-2026-12-15) records those differences. The current selected source, untracked firmware and built artifact are recorded in [GPU firmware evidence](PS4-GPU-FIRMWARE.md); preserve them and do not infer equivalence to either historical tree.
 - Current ACK 6.18.21 `bzImage` is built with AMDGPU, the firmware loader and 39 embedded files. A read-only `.builtin_fw` comparison matched all payloads against the selected local inputs; 25 are PS4 GPU files. Nine blobs in an alternate local set differ from the embedded input hashes; provenance and applicability are unresolved. Do not replace or combine the sets. [GPU firmware and initialization evidence](PS4-GPU-FIRMWARE.md) records source revisions, paths, artifact checks and remaining hardware work.
-- The isolated ACK patch-tree `olddefconfig` trial and corrected fragment checker pass for the candidate only. The external ACK 6.18.21 worktree has since been built as `6.18.21-ps4-boot-test+`; it contains local IOMMU changes and an untracked firmware directory, all of which must be preserved. See the [GPU firmware evidence](PS4-GPU-FIRMWARE.md) for source/output paths and artifact hash. Compilation does not validate IOMMU initialization, DMA isolation, GPU execution or boot compatibility. The product file does not explicitly select a PS4 audio HAL or policy; audio playback remains unverified. An older Android 6.12 reference comparison has 11 diagnostic mismatches; the pinned 6.18 references are empty. ICC access and SELinux still need review.
-- Baikal source review exposed an additional isolation gate: in the selected ACK patch tree, `amd_iommu_detect()` bypasses normal detection when `ps4_is_baikal()` is true. If the loader selects `X86_SUBARCH_PS4`, early setup sets that flag before the later IOMMU allocation path. The loader's actual subarchitecture and inherited IOMMU state are unverified. Strict DMA settings and the candidate default-domain patch therefore do not establish IOMMU initialization or translated DMA on Baikal. Trace initialization and resolve this before making a Baikal security or boot compatibility claim; do not substitute identity DMA as a workaround.
+- The isolated ACK patch-tree `olddefconfig` trial and corrected fragment checker pass for the candidate only. The external ACK 6.18.21 worktree has since been built as `6.18.21-ps4-boot-test+`; it contains local IOMMU changes and an untracked firmware directory, all of which must be preserved. See the [GPU firmware evidence](PS4-GPU-FIRMWARE.md) for source/output paths and artifact hash. Compilation does not validate IOMMU initialization, DMA isolation, GPU execution or boot compatibility. Product 13 selects Android's AIDL audio APEX and a PS4 output policy. Actual HDMI playback remains unverified. An older Android 6.12 reference comparison has 11 diagnostic mismatches; the pinned 6.18 references are empty. ICC access and SELinux still need review.
+- Baikal source review exposed an additional isolation gate: in the selected ACK patch tree, `amd_iommu_detect()` bypasses normal detection when `ps4_is_baikal()` is true. If the loader selects `X86_SUBARCH_PS4`, early setup sets that flag before the later IOMMU allocation path. The 11:17 capture confirms PS4 early setup and the Baikal flag. The inherited IOMMU state remains unverified. Strict DMA settings and the candidate default-domain patch therefore do not establish IOMMU initialization or translated DMA on Baikal. Trace initialization and resolve this before making a Baikal security or boot compatibility claim; do not substitute identity DMA as a workaround.
 
 The [Ruby compatibility review](RUBY-DESKTOP.md) identifies the four desktop entry APKs, Quickstep callbacks, distinct EC and serviceability parcel layouts and the native bridge profiles. The conditional desktop imports passed host selection and signature checks. Check the staged product graph, permission dependencies and installed bytes before claiming integration.
 
@@ -357,20 +384,16 @@ Open items from the review:
 
 ## Immediate next work
 
-1. **Verify the complete image set.** Require a successful final build,
-   packed loader and service checks, reproducible package hashes and
-   readback of each updated SSD partition. Preserve the GPT, userdata and
-   metadata. Never install a mixture of different build outputs.
-2. **Test the repair on Baikal.** Capture a single boot, check its vbmeta
+1. **Test the repair on Baikal.** Capture a single boot, check its vbmeta
    digest and confirm that Gatekeeper publishes its shared secret, the RNG
    comes online, and AudioServer and SurfaceFlinger stop restarting.
    Record the first visible Android frame and whether the startup menu
    appears. Review any later GPU fault separately.
-3. **Resolve firmware qualification.** Preserve the compiled kernel and both
+2. **Resolve firmware qualification.** Preserve the compiled kernel and both
    local firmware sets. Trace provenance and Gladius A/B selection for all
    three target families before selecting or replacing blobs. Record physical
    PCI identity and AMDGPU firmware/IP-block probe evidence.
-4. **Validate graphics per hardware family.** Keep RADV prioritized and
+3. **Validate graphics per hardware family.** Keep RADV prioritized and
    RadeonSI/GLES available. Obtain truthful driver-reported Vulkan
    API/extensions and run targeted rendering, memory, synchronization,
    presentation and Android conformance checks on Aeolia, Belize and Baikal.

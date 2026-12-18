@@ -42,6 +42,19 @@ Ctrl+C stops this viewer. The build keeps running. Soong prerequisites,
 Meson, prebuilt ELF validation and `droid` each have their own counters.
 A successful stage can be followed by a new counter starting at zero.
 
+During a quiet stretch, watch the process CPU time alongside the log.
+On 18 December the two Soong graph passes ran for 6m15s and 6m23s.
+Progress can continue with no new terminal output while the graph is
+being generated. CPU time is cumulative across threads.
+
+```sh
+watch -n 2 'ps -C soong_build,soong_ui,ckati,siso,clang++-real -o comm,etime,time,%cpu,rss'
+```
+
+If both CPU time and output stay flat, check disk activity, free space,
+the current process holding the output lock and the latest entries in
+`$nv/soong.log` and `$nv/error.log` before considering a restart.
+
 The image-completion pass is separate from `droid` and reuses the same
 incremental output tree. Its current targets and log are recorded in
 [`docs/HANDOFF.md`](docs/HANDOFF.md#current-checkpoint). Follow that log with
@@ -195,6 +208,9 @@ Package checks do not validate product images or a desktop session.
 ## Integrated product build
 
 Stage the canonical board and hardware directories in the same AOSP view.
+Review the [Android 17 patch list](patches/android17/README.md), including
+the [AIDL audio range checks](patches/android17/README.md#audio-range-checks),
+against the pinned repositories. Check for applied patches before staging.
 Keep the legacy `vendor/boot28/mesa` prebuilts outside that view and mount
 verified Ruby inputs as described above. Reuse the existing product tree
 through the [output mapping](#output-directory-for-every-build). Set the

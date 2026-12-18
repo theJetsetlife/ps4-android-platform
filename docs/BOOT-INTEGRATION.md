@@ -136,6 +136,14 @@ five changed partitions and confirmed that the separate boot partition
 already matched. The 11:17 Pacific boot used that matching build.
 See [the handoff](HANDOFF.md#current-checkpoint) for image identifiers.
 
+**Product 13 was installed on 18 December at 12:18 Pacific.** Both
+incremental passes completed. The Android compatibility and policy checks
+passed. The private package reproduced from the same product outputs.
+Readback verified the four changed partitions and the existing kernel slot.
+The next test must establish runtime behavior. Use the
+[current digest](HANDOFF.md#current-checkpoint) to distinguish this boot
+from the 11:17 capture.
+
 ### Diagnosing the Baikal service restarts
 
 The 11:17 boot mounted the MX500 metadata partition read-write at 6.19 s
@@ -280,7 +288,7 @@ The original checker incorrectly reported all four files passed: `ps4-ack.cfg` c
 
 Merging the candidate into the Build 28 base and rerunning native `olddefconfig` completed without Kconfig warnings. The 173 candidate settings, including built-in HDA/HDMI audio requirements, pass the corrected fragment checker. The resolved config SHA-256 is `56c11c32ec34e695d68c6790594fb5c75ac90dee632847d49d5d3f7aea46fdd5`; the candidate file SHA-256 is `e0e1663bbe4af6e0ea9e81018ce1cdf041a76aeff31920cb9827cbb109a9a675`. The config, commands and logs are retained in `/mnt/boot28/ps4-ack-config-014b67bc`. This resolves the profile conflict for the candidate only; patch review, the Android base reference, compiler selection, firmware/board mapping and security review remain open. No kernel was compiled or booted.
 
-**Audio handoff.** The historical Build 17 report records an HDA card and HDMI ELD on one Baikal system, but playback was not tested. The ACK config now explicitly checks its built-in sound, PCM, HDA and ATI HDMI codec options. The canonical PS4 product file does not explicitly select a PS4 audio HAL or audio policy; final product contents are still pending. Android 17's AOSP AIDL example uses TinyALSA but can select a stub stream and defaults to card 0/device 0 when no address is supplied. Neither the correct PS4 card/device mapping nor an Android audio service is established by that example. Integrate and validate the actual ALSA, audio-policy, VINTF and SELinux paths without treating a stub as playback.
+**Audio handoff.** The historical Build 17 report recorded an HDA card and HDMI ELD on Baikal. The ACK config checks the built-in sound, PCM, HDA and ATI HDMI codec options. Product 13 supplies the Android 17 AIDL audio service. The [device policy](../device/sony/ps4/audio_policy_configuration.xml) specifies `CARD_0_DEV_3` to select the first HDA HDMI playback PCM instead of relying on TinyALSA's default device. Confirm device numbering, ELD and actual playback on hardware.
 
 **IOMMU source review.** The recovered IRQ/IOMMU, SDHCI and decompressor `--check` utilities passed on the isolated patch tree; the legacy hardware-profile checker also accepted the resolved candidate when its explicit settings were supplied. These are focused source/config checks, not complete patch review or hardware validation. The candidate requests `CONFIG_IOMMU_DEFAULT_DMA_STRICT=y` in place of the legacy lazy default. The PS4 additions in `drivers/iommu/amd/iommu.c` otherwise return `IOMMU_DOMAIN_IDENTITY` for eligible non-Baikal devices and a range of Baikal Sony devices, after the untrusted-device check. Driver-selected domains can override the strict default.
 

@@ -26,6 +26,29 @@ types. No framework null check, Mesa overlay change or AMDGPU workaround
 is needed for these failures. Run the [image and policy checks](../../BUILDING.md#incremental-image-build)
 after syncing.
 
+## Audio range checks
+
+[audio-aidl-float-bounds.patch](audio-aidl-float-bounds.patch) applies to
+`hardware/interfaces` at `0162af698935100a590b7359581ac8b1b80693e5`.
+The NDK backend generates anonymous integer enums for the AIDL bounds.
+The patch converts the limits to `constexpr float` before comparing
+voice volume, HFP volume, input gain, output volume and the RS2 threshold.
+The integer endpoints 0, 1, 80 and 100 are exactly representable as floats.
+The comparison operators, AIDL files and error results are unchanged.
+
+From the PS4 checkout, use a clean matching source revision and apply
+the patch once before [building the images](../../BUILDING.md#incremental-image-build).
+
+```sh
+patchfile="$PWD/patches/android17/audio-aidl-float-bounds.patch"
+git -C "$ANDROID_BUILD_TOP/hardware/interfaces" apply --check "$patchfile"
+git -C "$ANDROID_BUILD_TOP/hardware/interfaces" apply "$patchfile"
+```
+
+If a reverse check succeeds, the patch is already present.
+The [warning log](../../docs/BUILD-DEPRECATIONS.md) distinguishes this
+change from the Bluetooth IPC and stream compatibility warnings.
+
 ## API 37 compiler and Java annotations
 
 Product10 started with the original cp2a Java toolchain. The following

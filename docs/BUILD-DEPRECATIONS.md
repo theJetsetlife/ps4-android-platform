@@ -19,6 +19,22 @@ Each waits for `registerCallbacks` and marks `sendPacket` one-way. Changing
 the IPC behavior needs a coordinated review of both endpoints. The PS4
 product leaves the upstream interfaces and diagnostic enabled.
 
+The first image pass took 33m19s. The following incremental pass took
+14m12s and completed with `check-vintf-all` at 182/182. Both returned zero.
+
+The initial audio build emitted ten Clang diagnostics for comparisons
+between floats and constants generated as unnamed enums. The
+[audio patch](../patches/android17/README.md#audio-range-checks) gives
+each limit its numeric comparison type. The final pass recompiled all four
+changed C++ files with zero float-to-enum diagnostics. Three separate deprecations
+concern the earlier mmap descriptor and two legacy bus connection checks.
+Keep the compatibility behavior until the supported client versions and
+device routes have been tested.
+
+The policy compiler also reports an empty permission set for
+`hal_vm_capabilities_default.te`. In this tree the `fd` class has only
+`use`, so its complement is empty. The upstream assertion stays in place.
+
 The [Baikal service crashes](BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts)
 were runtime failures after compilation. Symbolization requires the retained
 binaries from that boot. Rebuilding the same source can change addresses.

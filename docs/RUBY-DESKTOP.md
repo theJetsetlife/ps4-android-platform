@@ -2,7 +2,7 @@
 
 The [18 December image checks](HANDOFF.md#current-checkpoint) matched all
 four locked APKs, the serviceability JAR, the shared-library declaration
-and both privileged-permission files in the packed product. The Baikal
+and both privileged-permission files in the packed product 13 image. The Baikal
 test reached writable userdata, then SurfaceFlinger and AudioServer kept
 restarting. The startup menu, permission grants, setup, login and launcher
 still require a successful run. The earlier BOOT28 desktop was a separate
