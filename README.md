@@ -7,28 +7,57 @@ and mouse support, a terminal and a Linux VM.
 
 ## Where the project stands
 
-**19 December 2026** · Physical tests on a Baikal console now show the boot
-logo on the TV, and Android's system server stays up for minutes instead of
-seconds. The startup menu is not reached yet.
+**19 December 2026** · Android now boots to completion on a Baikal console.
+`sys.boot_completed` is set at 143 seconds, the first time the system has
+reached it, and the system then ran for about ten minutes without a crash until
+it was shut down: no process kill, fatal signal, panic or Watchdog in that
+window. The display runs at 12 frames a second, up from under 4. The startup
+menu is not reached yet: the screen is black because the setup wizard crashes
+on startup.
 
 The earlier restart loop came from four mismatches between Java classes and
 their native graphics code, all fixed and confirmed on the console. Four more
 faults surfaced behind them, each read from a crash report or a dropbox entry
-on the drive:
+on the drive, and all four are now fixed and confirmed on hardware:
 
 1. No health service, which made `system_server` exit at about two minutes.
 2. A graphics format Skia cannot import, which made SurfaceFlinger abort every
-   five seconds. The display now takes an RGBA target and converts each frame
-   for the PS4's scanout hardware.
+   five seconds.
 3. No power service, which made `HintManagerService` throw a null pointer at
    133 seconds.
 4. No precompiled code. The `eng` build defaults turn dexpreopt off, so the
    framework ran interpreted and the framework Watchdog killed `system_server`
-   at 296 seconds.
+   at 296 seconds. Compiling the system server's code in full carried the boot
+   past the permission work that had been killing it.
 
-The image that fixes the fourth is written to the test drive and has not been
-booted. One known gap remains: the `eng` variant ships the debug ART runtime,
-which the product cannot override.
+### The display no longer converts every frame
+
+The console had been copying and recolouring each frame in software, which held
+the display to 3.7 frames a second. The hardware had never refused anything: the
+PS4's display engine can swap the red and blue channels during scanout at no
+cost, but the kernel was not advertising those formats on its primary plane, so
+Android's buffer was rejected and the copy stood in.
+
+The code for this already existed in the kernel tree and had never been compiled
+into a shipped kernel. Separately, the composer sent every affected buffer
+straight to the converter without ever asking the kernel whether it could display
+it directly. Both halves were needed; neither works alone. The flip interval fell
+from 267 ms to 83.5 ms.
+
+That is an improvement, not a finish. 83.5 ms is almost exactly five display
+refreshes at 60 Hz, so frames are still waiting on something; about another
+fivefold gain is available before a frame lands on every refresh.
+
+### What is blocking the desktop
+
+The screen is black after the boot animation ends. The setup wizard is the
+focused activity but draws nothing, because it crash-loops on a null pointer in
+the framework's bitmap code: a shared-memory bitmap copy fails, returns nothing,
+and the result is used without being checked. Why that copy fails on this device
+is the next thing to find out.
+
+One known gap remains: the `eng` variant ships the debug ART runtime, which the
+product cannot override. A `userdebug` build is the clean remedy.
 
 ### What failed on the console
 
@@ -43,17 +72,13 @@ The SSD held 39 crash reports. The first two rows describe all of them.
 | [App launcher](docs/HANDOFF.md#the-fourth-zygote-abort-callpositionchanged2) | Once the three repairs above held, Android's app process launcher aborted every 39 seconds instead. Four times over, a Java class and its native graphics code disagreed about a method's name or arguments, and each disagreement aborted the process that loads the library. | All four now agree. The [source check](tools/check_jni_registration.py) that missed two of them has been repaired and compares names, signatures, constructors and nested classes before a build starts. |
 
 The repaired images built successfully. Android's interface compatibility
-and SELinux checks passed, along with 117 host tests. The test drive passed
-readback after each update. The next physical test needs to confirm that the
-launcher survives startup and that HDMI reaches the startup menu.
+and SELinux checks passed, along with the host tests. The test drive passed
+readback after each update, and the console now boots from it to completion.
 
 Diagnosis no longer depends on reading crash reports from the drive between
-boots. adbd runs from about 14 seconds into every boot, but it was
-unreachable: the device had no authorised host key, and the network interface
-had no address, because Android assigns addresses from a service that lives
-inside the process that keeps aborting. The key is installed, and the
-diagnostic boot volume now carries a kernel-configured address, so the next
-boot can be read live.
+boots. ADB now answers over the network on a booted console, so logs, crash
+reports and screen captures can be read live while it runs. This is how the
+black screen above was traced to the setup wizard.
 
 ## Graphics pipeline
 

@@ -82,6 +82,20 @@ The adapter depends on this allocator's private handle layout. The mapper
 and composer must keep these handles valid throughout scanout. Format support
 depends on the display controller.
 
+For the BGR orders, ADDFB2 is the authoritative test and the import attempts it
+first. `ps4_import_framebuffer` registers the buffer directly, and only if the
+kernel refuses it does the library fall back to converting each frame into an
+ARGB copy. Do not route a BGR target to the converter without trying the direct
+import: a kernel whose primary plane advertises those formats scans the buffer
+out unchanged, and the DCE8 red and blue crossbars make the channel order free
+at scanout time. Routing past the test is what held the console to 3.7 frames a
+second while the hardware was capable of displaying the buffer as it stood.
+
+Both paths are confirmed on PS4 hardware. With a kernel that advertises the BGR
+formats the direct import succeeds and no copy is made; the flip interval
+measured 83.5 ms rather than 267 ms. A kernel without them still works through
+the converter, so the library runs correctly on either.
+
 For raw composer client targets, use one zero-initialized `ps4_client_target`
 per slot. Pass the loaded Minigbm AIMapper and the output's display state to
 `ps4_import_client_target`. Present the returned framebuffer only on success.

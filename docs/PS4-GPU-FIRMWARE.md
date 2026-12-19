@@ -51,7 +51,18 @@ The built kernel contains 39 `.builtin_fw` records, including all 25 PS4 GPU
 files listed below. A read-only parser matched all 39 embedded payloads in the
 extracted `bzImage` against the selected local input files (39 matches, zero
 mismatches). Kernel artifact SHA-256:
-`8d7622db45e9c81b1c7362367f7b0f673661c42763e3b1043b5268e79eb9bd94`.
+`95b65c4465d54402c4de7ef4054a299a3828855552f77dc3029a5890ce261c20`, the
+kernel that advertises the Android-compatible scanout formats on the primary
+plane. The kernel it replaced,
+`8d7622db45e9c81b1c7362367f7b0f673661c42763e3b1043b5268e79eb9bd94`, carries the
+same 39 records.
+
+These 39 records are the only surviving copy of several of the blobs: no source
+tree on disk still holds them, so `CONFIG_EXTRA_FIRMWARE` cannot be satisfied
+from the trees alone and a rebuild fails on `mrvl/sd8897_uapsta.bin`. They can be
+recovered from any kernel that embeds them by walking the `.builtin_fw` table of
+name, data and size triples and resolving each virtual address to a file offset
+through the ELF program headers.
 This verifies embedding and byte identity only. It does not validate firmware
 origin, licensing, hardware compatibility, successful loading by AMDGPU, or
 GPU operation.
