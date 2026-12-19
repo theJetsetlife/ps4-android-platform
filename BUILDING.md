@@ -94,6 +94,56 @@ m -j6 selinux_policy check-vintf-all bootimage initbootimage systemimage \
     vbmetaimage superimage userdataimage fastboot_info
 ```
 
+### The API 37 d8/r8 compiler
+
+The tree's pinned `prebuilts/r8` (`65fe8f9f`) supports API 36 at most. This
+product is API 37, so every `d8` and `r8` action prints
+
+```text
+Warning: An API level of 37 is not supported by this compiler.
+         Please use an API level of 36 or earlier)
+```
+
+and the compiler clamps the level it compiles against. Point `PS4_R8_API37`
+at an AOSP `prebuilts/r8` checkout at `7966fc3f199dd167c1a7acc9ea5fa62241e58b7a`
+and `tools/build_product.sh` re-executes itself through
+[the compiler wrapper](tools/with_android17_r8.sh), which verifies both Git
+revisions and the SHA-256 of `r8.jar`, `r8.jar.map` and `r8.spdx.json` before
+mounting them read-only. Without the variable the build still runs and warns.
+
+```sh
+export PS4_R8_API37="$HOME/Documents/Codex/android17-qpr2-r8"
+```
+
+For a bare `m` invocation, add the three mounts to the same `bwrap` command as
+the output mapping rather than nesting a second namespace:
+
+```sh
+r8=$PS4_R8_API37
+bwrap --bind / / --dev /dev --bind "$nv" "$top/out-ps4" \
+    --ro-bind "$r8/r8.jar"       "$top/prebuilts/r8/r8.jar" \
+    --ro-bind "$r8/r8.jar.map"   "$top/prebuilts/r8/r8.jar.map" \
+    --ro-bind "$r8/r8.spdx.json" "$top/prebuilts/r8/r8.spdx.json" \
+    --chdir "$top" -- /usr/bin/bash -ec '...'
+```
+
+Confirm the compiler in use before trusting a quiet log: the mounted
+`prebuilts/r8/r8.jar` must hash to `de0485f1d89852a1…`.
+
+Before a build, check the JNI tables against their Java classes. A registered
+native method that the Java class does not declare compiles cleanly on both
+sides and then aborts the first process that loads the library, which in
+zygote is a boot loop. The check is part of `tools/build_product.sh` and runs
+standalone against any tree.
+
+```sh
+python3 -B tools/check_jni_registration.py "$ANDROID_BUILD_TOP"
+```
+
+It prints the registering file and line for each unmatched method. Treat a
+failure as a build error. Add a `--pair <cpp> <java>` argument when a new
+registration table is introduced.
+
 The last target is `fastboot_info`. Leave the kernel and Mesa outputs in place
 when their pinned inputs are unchanged. A new audio APEX can compile many
 dependencies. Soong, Make and Ninja report their own counters. Confirm the

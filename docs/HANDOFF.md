@@ -4,6 +4,84 @@
 
 **18 December 2026 · Android 17 · `ps4_android-cp2a-eng` · x86-64**
 
+### Product 14: the zygote abort on the 12:23 Pacific Baikal boot
+
+The product 13 boot (`androidboot.vbmeta.digest`
+`f706a483608f754e64dd905d786cd5d6fb6efe35c6c2cf25193c244e43411e5d`) confirmed
+the product 13 service repairs and exposed one remaining blocker. In 305 s of
+continuous kernel uptime, with no kernel restart:
+
+- SurfaceFlinger started once and never aborted. `servicemanager` reported
+  `Found mapper/minigbm in device VINTF manifest`. The 20 gralloc-mapper
+  aborts of the 11:17 capture did not recur.
+- Gatekeeper registered and stayed up.
+- AudioServer no longer crashed on its own. Each of its 7 starts followed a
+  zygote restart, which kills it by `onrestart`.
+- `zygote` aborted 6 times with `SIGABRT`, about every 39 s, at 80.8, 119.7,
+  158.9, 197.9, 236.9 and 275.6 s. `init` reported `process with updatable
+  components 'zygote' exited 4 times before boot completed`.
+
+The tombstones replayed from the SSD name the cause. `libhwui` aborts while
+registering Bitmap's native methods:
+
+```text
+JNI DETECTED ERROR IN APPLICATION: JNI GetObjectClass called with pending
+exception java.lang.NoSuchMethodError: no static or non-static method
+"Landroid/graphics/Bitmap;.nativeSkipFromParcel(Landroid/os/Parcel;)V"
+  #12 register_android_graphics_Bitmap(_JNIEnv*)+174 /system/lib64/libhwui.so
+```
+
+`frameworks/base/libs/hwui/jni/Bitmap.cpp` is locally modified and
+uncommitted; `graphics/java/android/graphics/Bitmap.java` was not. The JNI
+table registered `nativeSkipFromParcel`, changed `nativeCreateFromParcel` to
+`(Landroid/os/Parcel;J)` and the constructor to `(JJJIIIZ[B…)`, and dropped
+`nativeCopyAshmemConfig`, `nativeGetSourceId` and `nativeSetSourceId`.
+Upstream Android 17 `r1` has `nativeSkipFromParcel` on neither side, so this
+is a local adaptation, not a tree-sync skew. The Java half was completed
+rather than reverting the native work:
+
+- `Bitmap.java`: the constructor takes the native `sourceId` instead of
+  calling the no-longer-registered `nativeGetSourceId`, which would otherwise
+  throw `UnsatisfiedLinkError` for every bitmap; `nativeCreateFromParcel`
+  gains its `long`; `nativeSkipFromParcel` is declared; `UNDEFINED_BITMAP_ID`
+  matches `libs/hwui/hwui/Bitmap.h`.
+- `HardwareRenderer.java`: the same diff also registered `nEnableOopr` and
+  `nIsOoprEnabled` under `android/graphics/HardwareRenderer` with no Java
+  declaration. `RegisterMethodsOrDie` aborts on the first missing method, so
+  this would have reproduced the identical abort once Bitmap was fixed. Both
+  are declared package-private, since error-prone rejects unused private
+  methods.
+
+`frameworks/native`, `frameworks/av` and `system/core` have no registration
+changes, so the defect class is confined to hwui. `Paint.cpp`'s added
+`nGetRunCharacterAdvance` matches the existing Robolectric overload.
+
+**Built**, not yet boot-tested. `framework-minus-apex` and `libhwui`
+returned 0; the rebuilt `framework.jar` dex contains `nativeSkipFromParcel`,
+`nEnableOopr` and `nIsOoprEnabled`, and `libhwui.so` registers the same
+three. No compiler diagnostic names either changed file.
+
+To keep this class of defect out of a boot, `tools/check_jni_registration.py`
+compares every `JNINativeMethod` table with its Java class and now runs in
+`tools/build_product.sh` before Soong. It reports the exact file and line,
+and reproduces this failure when the declaration is removed. 86 host tests
+pass.
+
+Two denials remain open and were deliberately not changed. `zygote` reading
+`proc_pid_max` is denied upstream too (only `dumpstate`, `shell` and
+`incidentd` are granted it), so it is benign. `hal_audio_default` writing
+`memfd:MessageQueue` on generic `tmpfs` is real: `vendor/hal_audio_default.te`
+never calls `tmpfs_domain()`, so the HAL cannot write its own FMQ. That
+breaks the audio data path, not the startup menu. The narrow fix follows
+`device/sony/ps4/sepolicy/ps4_composer.te`, but the client is a platform
+domain while the type would be vendor-defined, so it needs its own review.
+
+`CONFIG_NET_KEY=y` and `CONFIG_SUSPEND=y` are set in the built kernel, so the
+earlier `synchronizeKernelRCU failed: -97` system_server failure does not
+apply. The `/sys/power/state` write failure in the log is an `onrestart`
+command and is harmless. SAMU remains one kernel event per boot with no
+established link to the Android aborts.
+
 ### Product 13 repair
 
 Both incremental builds passed on the preserved NVMe output. The first

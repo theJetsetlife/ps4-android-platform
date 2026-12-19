@@ -79,9 +79,7 @@ endif
 
 # First stage reads the ramdisk fstab. Second stage parses /system/etc/init
 # after switching root, when the ramdisk is no longer visible.
-# The PS4 seeder override belongs in system_ext, parsed after system.
 PRODUCT_COPY_FILES += \
-    device/sony/ps4/init.ps4-prng.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.ps4-prng.rc \
     device/sony/ps4/init.android-desktop.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.android-desktop.rc \
     device/sony/ps4/fstab.android-desktop:$(TARGET_COPY_OUT_RAMDISK)/first_stage_ramdisk/system/etc/fstab.android-desktop \
     device/sony/ps4/fstab.android-desktop:$(TARGET_COPY_OUT_SYSTEM)/etc/fstab.android-desktop \

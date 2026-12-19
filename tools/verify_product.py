@@ -484,19 +484,6 @@ def verify_audio_services(root):
                 raise ValueError(f"Invalid audio binary: {binary}")
 
 
-def verify_prng_service(platform_rc, ps4_rc):
-    # Preserve the platform socket and credentials. The existing early-init
-    # action starts the later system_ext definition by name.
-    def tokens(text):
-        return [args for line in text.splitlines() if (args := line.partition("#")[0].split())]
-
-    base = tokens(platform_rc)
-    command = ["service", "prng_seeder", "/system/bin/prng_seeder"]
-    if (base[:3] != [["on", "early-init"], ["start", "prng_seeder"], command] or
-            tokens(ps4_rc) != [command + ["--timeout-ms", "60000"], ["override"], *base[3:]]):
-        raise ValueError("Check prng_seeder startup, retry window and service options")
-
-
 def verify_system(out, product, security_patch):
     # This product nests product, system_ext and vendor in /system.
     image = product / "system.img"
@@ -550,9 +537,8 @@ def verify_system(out, product, security_patch):
         compare(f"etc/init/{rc.name}", rc)
     verify_mount_actions(mount_rc.read_text(), resize_rc.read_text())
     compare("etc/init/prng_seeder.rc")
-    compare("system_ext/etc/init/init.ps4-prng.rc", device / "init.ps4-prng.rc")
-    verify_prng_service((product / "system/etc/init/prng_seeder.rc").read_text(),
-                        (device / "init.ps4-prng.rc").read_text())
+    if erofs_lookup(image, "/system/system_ext/etc/init/init.ps4-prng.rc"):
+        raise ValueError("Unexpected PS4 SAMU seeder override")
     compare("vendor/etc/selinux/vendor_service_contexts")
     verify_service_contexts(packed_text(image, "/system/vendor/etc/selinux/vendor_service_contexts"))
     compare("vendor/etc/audio_policy_configuration.xml", device / "audio_policy_configuration.xml")

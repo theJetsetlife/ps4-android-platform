@@ -1,5 +1,36 @@
 # Compiler diagnostics: PS4 product builds
 
+## Product 14 framework rebuild, 18 December
+
+The `framework-minus-apex` and `libhwui` passes for the
+[JNI registration repair](HANDOFF.md#product-14-the-zygote-abort-on-the-1223-pacific-baikal-boot)
+returned zero. No diagnostic names `Bitmap.java`, `HardwareRenderer.java` or
+`libs/hwui/jni/Bitmap.cpp`. The two `error:` matches in the log are the
+`thiserror` crate name, not diagnostics.
+
+This repair is the case that compiler diagnostics cannot catch. A
+`JNINativeMethod` table and its Java class compile independently, so a
+registered method with no declaration produces no warning and aborts the
+process at run time instead. `tools/check_jni_registration.py` closes that
+gap at the source level and runs before Soong in `tools/build_product.sh`.
+Treat a failure from it as a build error, not a warning: it means the next
+boot would loop.
+
+The metalava diagnostics in this pass are upstream documentation checks, all
+`ErrorWhenNew` and none from PS4 code: 1,562 `UnresolvedLink`, 116
+`RequiresPermission`, 46 `EqualsAndHashCode`, 30 `UnexportedFlaggedApi`, 24
+`MalformedDocReference`, and single-digit `UserHandle`, `UnflaggedApi` and
+`MissingGetterMatchingBuilder`. Two `EqualsAndHashCode` warnings fall in
+`graphics/java/android/graphics/Region.java:389`, which this project did not
+change; `Region` defines `equals` without `hashCode` upstream. Changing it
+alters collection behavior for every caller, so the upstream behavior stays
+and the diagnostic stays enabled.
+
+`javac` also reports that the `UnsupportedAppUsageProcessor` annotation
+processor supports `RELEASE_17` while the build passes `-source 21`. That is
+an upstream processor metadata gap, not a PS4 configuration error. Review it
+again when the annotation processor is updated; do not suppress it.
+
 ## Image builds, 18 December
 
 The first full Android 17 `droid` target completed in 9h22m with 128,793

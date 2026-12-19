@@ -49,21 +49,12 @@ class SystemProductTest(unittest.TestCase):
             with self.subTest(broken=broken), self.assertRaisesRegex(ValueError, "service label"):
                 product.verify_service_contexts(broken)
 
-    def test_seeder_retry(self):
-        override = (product.RUBY.parent / "init.ps4-prng.rc").read_text()
-        platform = """on early-init
-    start prng_seeder
-service prng_seeder /system/bin/prng_seeder
-    user prng_seeder
-    group prng_seeder
-    stdio_to_kmsg
-    socket prng_seeder stream+listen 0666 prng_seeder prng_seeder
-"""
-        product.verify_prng_service(platform, override)
-        for broken in ("", override.replace("override", ""), override.replace("60000", "0"),
-                       override.replace("stream+listen", "stream"), override.replace("user", "group")):
-            with self.subTest(broken=broken), self.assertRaisesRegex(ValueError, "prng_seeder"):
-                product.verify_prng_service(platform, broken)
+    def test_no_ps4_samu_clients(self):
+        device = product.RUBY.parent
+        config = (device / "kernel/ps4-ack-android.config").read_text()
+        for name in ("CONFIG_PS4_TRNG", "CONFIG_PS4_CCP"):
+            self.assertNotIn(name, config)
+        self.assertNotIn("init.ps4-prng.rc", (device / "ps4_android.mk").read_text())
 
     def test_second_stage_mounts(self):
         device = product.RUBY.parent

@@ -1,0 +1,159 @@
+diff --git a/arch/x86/Kconfig b/arch/x86/Kconfig
+index a0db2391e..a0e9bbc43 100644
+--- a/arch/x86/Kconfig
++++ b/arch/x86/Kconfig
+@@ -598,12 +598,4 @@ config X86_PS4
+ 	  Select to include support for the Sony PlayStation 4 game console.
+ 
+-config PS4_CCP
+-	bool "PS4 SAMU CCP hardware crypto engine"
+-	depends on X86_PS4 && DRM_AMDGPU=y && BLK_DEV_DM=y
+-	depends on CRYPTO_XTS=y && CRYPTO_AES=y && BLK_DEV_INITRD
+-	help
+-	  Enable the PS4 SAMU AES-XTS bulk storage crypto driver (ps4-ccp).
+-	  Experimental: validate on physical hardware before use.
+-
+ config PS4_ICCNODE
+ 	bool "PS4 /dev/icc character device node"
+@@ -613,12 +605,4 @@ config PS4_ICCNODE
+ 	  Optional userspace ICC ioctl interface. Not required for kernel ICC.
+ 
+-config PS4_TRNG
+-	bool "PS4 SAMU hardware random number generator"
+-	depends on X86_PS4
+-	depends on DRM_AMDGPU=y
+-	depends on HW_RANDOM=y
+-	help
+-	  Enable the PS4 SAMU true random number generator driver (ps4-trng).
+-
+ config X86_VSMP
+ 	bool "ScaleMP vSMP"
+diff --git a/arch/x86/include/asm/ps4.h b/arch/x86/include/asm/ps4.h
+index 87614e65c..b9e75b6c6 100644
+--- a/arch/x86/include/asm/ps4.h
++++ b/arch/x86/include/asm/ps4.h
+@@ -41,11 +41,4 @@ extern void aeolia_free_irqs(unsigned int virq, unsigned int nr_irqs);
+ typedef void (*ps4sb_icc_event_fn)(void *ctx, u16 minor, const u8 *data,
+ 				   u16 length);
+-extern void ps4_samu_lock(void);
+-extern void ps4_samu_unlock(void);
+-extern void *ps4_samu_data(u64 *va, size_t *size);
+-extern int ps4_samu_map(struct page **pages, unsigned int count, u64 *va);
+-extern void ps4_samu_unmap(void);
+-extern int ps4_samu_rng(void *buf, size_t len);
+-extern int ps4_samu_ccp(void *op);
+ extern bool ps4sb_initialized;
+ extern int ps4sb_status(void);
+diff --git a/drivers/gpu/drm/amd/amdgpu/Makefile b/drivers/gpu/drm/amd/amdgpu/Makefile
+index 983ca503b..f68f5544c 100644
+--- a/drivers/gpu/drm/amd/amdgpu/Makefile
++++ b/drivers/gpu/drm/amd/amdgpu/Makefile
+@@ -78,5 +78,5 @@ amdgpu-$(CONFIG_DRM_AMDGPU_CIK)+= cik.o cik_ih.o \
+ 	vce_liverpool.o vce_liverpool_compat.o vce_gladius.o vce_gladius_compat.o
+ 
+-amdgpu-$(CONFIG_X86_PS4) += liverpool_clk.o liverpool_smu.o ps4_bridge.o ps4_samu_vm.o
++amdgpu-$(CONFIG_X86_PS4) += ps4_bridge.o
+ 
+ amdgpu-$(CONFIG_DRM_AMDGPU_SI)+= si.o gmc_v6_0.o gfx_v6_0.o si_ih.o si_dma.o dce_v6_0.o \
+diff --git a/drivers/gpu/drm/amd/amdgpu/cik.c b/drivers/gpu/drm/amd/amdgpu/cik.c
+index a255d2bab..b136cd42e 100644
+--- a/drivers/gpu/drm/amd/amdgpu/cik.c
++++ b/drivers/gpu/drm/amd/amdgpu/cik.c
+@@ -44,6 +44,4 @@
+ #include "gfx_v7_0.h"
+ #include "cik_sdma.h"
+-#include "liverpool_smu.h"
+-#include "liverpool_clk.h"
+ #include "uvd_v4_2.h"
+ #include "uvd_v5_0.h"
+@@ -2587,5 +2585,5 @@ static int cik_common_early_init(struct amdgpu_ip_block *ip_block)
+ 
+ /* Golden, ASPM, and reported clocks. No SPLL program. */
+-static int cik_common_hw_init_no_smu(struct amdgpu_ip_block *ip_block)
++static int cik_common_hw_init(struct amdgpu_ip_block *ip_block)
+ {
+ 	struct amdgpu_device *adev = ip_block->adev;
+@@ -2612,19 +2610,4 @@ static int cik_common_hw_init_no_smu(struct amdgpu_ip_block *ip_block)
+ }
+ 
+-static int cik_common_hw_init(struct amdgpu_ip_block *ip_block)
+-{
+-	struct amdgpu_device *adev = ip_block->adev;
+-
+-	cik_common_hw_init_no_smu(ip_block);
+-
+-	if (adev->asic_type == CHIP_LIVERPOOL ||
+-	    adev->asic_type == CHIP_GLADIUS) {
+-		liverpool_clk_force_max(adev);
+-		liverpool_smu_sysfs_init(adev);
+-	}
+-
+-	return 0;
+-}
+-
+ static int cik_common_hw_fini(struct amdgpu_ip_block *ip_block)
+ {
+@@ -2632,10 +2615,4 @@ static int cik_common_hw_fini(struct amdgpu_ip_block *ip_block)
+ }
+ 
+-static int cik_common_resume(struct amdgpu_ip_block *ip_block)
+-{
+-	/* First boot only: gladius_spll_911 / liverpool_clk_force_max. */
+-	return cik_common_hw_init_no_smu(ip_block);
+-}
+-
+ static bool cik_common_is_idle(struct amdgpu_ip_block *ip_block)
+ {
+@@ -2666,5 +2643,5 @@ static const struct amd_ip_funcs cik_common_ip_funcs = {
+ 	.hw_init = cik_common_hw_init,
+ 	.hw_fini = cik_common_hw_fini,
+-	.resume = cik_common_resume,
++	.resume = cik_common_hw_init,
+ 	.is_idle = cik_common_is_idle,
+ 	.soft_reset = cik_common_soft_reset,
+diff --git a/drivers/gpu/drm/amd/amdgpu/gmc_v7_0.c b/drivers/gpu/drm/amd/amdgpu/gmc_v7_0.c
+index e182b2f30..97f19c829 100644
+--- a/drivers/gpu/drm/amd/amdgpu/gmc_v7_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/gmc_v7_0.c
+@@ -28,5 +28,4 @@
+ #include <drm/drm_cache.h>
+ #include "amdgpu.h"
+-#include "ps4_samu_vm.h"
+ #include "cikd.h"
+ #include "cik.h"
+@@ -719,5 +718,4 @@ static int gmc_v7_0_gart_enable(struct amdgpu_device *adev)
+ 		gmc_v7_0_set_fault_enable_default(adev, true);
+ 
+-	ps4_samu_vm_enable(adev);
+ 
+ 	if (adev->asic_type == CHIP_KAVERI) {
+@@ -1071,8 +1069,4 @@ static int gmc_v7_0_sw_init(struct amdgpu_ip_block *ip_block)
+ 		return r;
+ 
+-	r = ps4_samu_vm_init(adev);
+-	if (r)
+-		return r;
+-
+ 	dev_info(adev->dev, "Done gart\n");
+ 
+@@ -1112,5 +1106,4 @@ static int gmc_v7_0_sw_fini(struct amdgpu_ip_block *ip_block)
+ 	amdgpu_vm_manager_fini(adev);
+ 	kfree(adev->gmc.vm_fault_info);
+-	ps4_samu_vm_fini(adev);
+ 	amdgpu_gart_table_vram_free(adev);
+ 	amdgpu_bo_fini(adev);
+@@ -1322,5 +1315,4 @@ static int gmc_v7_0_process_interrupt(struct amdgpu_device *adev,
+ 	vmid = REG_GET_FIELD(status, VM_CONTEXT1_PROTECTION_FAULT_STATUS,
+ 			     VMID);
+-	ps4_samu_vm_fault(adev, vmid, addr);
+ 	if (amdgpu_amdkfd_is_kfd_vmid(adev, vmid)
+ 		&& !atomic_read_acquire(&adev->gmc.vm_fault_info_updated)) {
+diff --git a/drivers/ps4/Makefile b/drivers/ps4/Makefile
+index ed665577c..9a8f70eb2 100644
+--- a/drivers/ps4/Makefile
++++ b/drivers/ps4/Makefile
+@@ -13,4 +13,2 @@ obj-y += ps4-led.o
+ obj-y += ps4-fan.o
+ obj-y += ps4-buzzer.o
+-obj-$(CONFIG_PS4_TRNG) += ps4-trng.o
+-obj-$(CONFIG_PS4_CCP) += ps4-ccp.o

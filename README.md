@@ -10,9 +10,20 @@ and mouse support, a terminal and a Linux VM.
 **18 December 2026** · The latest physical test on a Baikal console reached
 Android userspace. The kernel started, Android mounted the verified system
 image and the external SSD's data partitions, and the graphics services
-started. The console stayed in the same kernel for over three minutes while
-Android kept restarting services. We haven't reached the startup menu on
+started. The console stayed in the same kernel for over five minutes while
+Android kept restarting one process. We haven't reached the startup menu on
 this Android 17 build yet.
+
+That test confirmed the display, audio and boot-service repairs below:
+SurfaceFlinger, Gatekeeper and AudioServer each started and stayed up. A
+single remaining fault restarted Android about every 39 seconds — the app
+process launcher aborted while connecting Java's bitmap class to its native
+graphics code, because the two halves disagreed about which methods exist.
+Both halves now agree, and a second instance of the same mistake in the
+renderer was found and fixed before it could run. A new source check
+compares every such connection before a build starts, so this kind of fault
+cannot reach the console again. The repaired images are built but not yet
+tested on hardware.
 
 An earlier BOOT28 experiment reached a desktop with bugs. This project uses
 a separate Android 17 source tree and a rebuilt graphics stack. We're tracking
@@ -30,9 +41,10 @@ The SSD held 39 crash reports. The first two rows describe all of them.
 | [Audio](docs/BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts) | AudioServer crashed 19 times when it called a missing audio service. | The product includes Android's AIDL audio and effects services, with a stereo HDMI playback route to test. |
 | [Boot services](docs/BOOT-INTEGRATION.md#current-gate-status) | Gatekeeper couldn't register a service. The random-number service gave up before PS4 hardware was ready. | The product supplies the missing Binder policy and gives the random-number service time to retry. |
 | [GPU](docs/PS4-GPU-FIRMWARE.md) | The kernel logged a GPU memory fault as the PS4 hardware random-number generator came online. | Both captures match the kernel's expected SAMU probe. A log checker flags unexpected faults. The driver still reports them. |
+| [App launcher](docs/HANDOFF.md#product-14-the-zygote-abort-on-the-1223-pacific-baikal-boot) | On the next boot the three repairs above held, and Android's app process launcher aborted every 39 seconds instead. Java's bitmap class and its native graphics code disagreed about which methods exist. | Both halves now list the same methods. The renderer had the same mistake and was fixed before it ran. A [source check](tools/check_jni_registration.py) now compares every such connection before a build starts. |
 
 The repaired images built successfully. Android's interface compatibility
-and SELinux checks passed, along with 77 host tests and nine graphics tests.
+and SELinux checks passed, along with 86 host tests and nine graphics tests.
 The test SSD passed readback after the update. The next physical test needs
 to confirm that these services stay up and HDMI reaches the startup menu.
 

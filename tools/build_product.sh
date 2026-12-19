@@ -9,6 +9,22 @@ tools_dir=$(dirname "$(realpath "$0")")
     exit 1
 }
 cd "$ANDROID_BUILD_TOP"
+
+# The tree's pinned prebuilts/r8 stops at API 36 and warns on every d8/r8
+# action for this API 37 product, so it clamps the level it compiles against.
+# PS4_R8_API37 points at AOSP prebuilts/r8 7966fc3f..., which supports 37. The
+# wrapper verifies both revisions and the compiler hashes, then mounts the
+# compiler read-only for this build only. PS4_R8_APPLIED stops the re-exec
+# from recursing.
+if [[ -n ${PS4_R8_API37:-} && -z ${PS4_R8_APPLIED:-} ]]; then
+    export PS4_R8_APPLIED=1
+    exec "$tools_dir/with_android17_r8.sh" "$PS4_R8_API37" "$0" "$@"
+fi
+if [[ -z ${PS4_R8_API37:-} ]]; then
+    echo "PS4_R8_API37 is unset: building with the API 36 d8/r8 compiler." >&2
+    echo "Every dex action will warn about API level 37. See BUILDING.md." >&2
+fi
+
 ruby=device/sony/ps4/ruby
 : "${PS4_KERNEL_IMAGE:?Set PS4_KERNEL_IMAGE to the qualified ACK 6.18.21 bzImage}"
 : "${PS4_KERNEL_SHA256:?Set PS4_KERNEL_SHA256 to the expected bzImage SHA-256}"
@@ -73,6 +89,11 @@ if ! cmp -s "$PS4_KERNEL_IMAGE" "$ANDROID_PRODUCT_OUT/kernel"; then
 fi
 printf '%s  %s\n' "$PS4_KERNEL_SHA256" "$ANDROID_PRODUCT_OUT/kernel" | sha256sum -c -
 printf 'Linked kernel release: %s\n' "$kernel_release"
+
+# A JNI table that registers a method the Java class does not declare compiles
+# cleanly on both sides and then aborts the first process that loads the
+# library. In zygote that is a boot loop, so check the source before building.
+python3 -B "$tools_dir/check_jni_registration.py" "$ANDROID_BUILD_TOP"
 
 # The Android libraries consumed by Meson and the independent product modules
 # can share one Soong invocation. Mesa prebuilts must exist before droid.
