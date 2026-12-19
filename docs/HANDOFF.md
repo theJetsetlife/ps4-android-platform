@@ -4,6 +4,39 @@
 
 **18 December 2026 · Android 17 · `ps4_android-cp2a-eng` · x86-64**
 
+### Products 15 to 18: four zygote aborts, one cause
+
+Every boot since product 13 reaches Android userspace and holds the kernel
+indefinitely while `zygote` aborts about every 39 s. Four distinct
+registration disagreements have been found, each read from a tombstone on the
+console rather than inferred:
+
+| # | Abort message | Fixed in |
+| --- | --- | --- |
+| 1 | `NoSuchMethodError ... Bitmap;.nativeSkipFromParcel` | product 14 |
+| 2 | `Unable to find method <init>` in `register_android_graphics_ImageDecoder` | product 15 |
+| 3 | `NoSuchMethodError ... ImageDecoder;.nDecodeBitmap` -- name matched, signature did not | product 16 |
+| 4 | `Unable to find static method callPositionChanged2` | product 18 |
+
+Products 16 and 17 were both written to the drive and both still looped, so
+only the first three are known to be past; the fourth is built but untested on
+hardware. Product 17 additionally cleared the `RELEASE_17` annotation
+processor warning: zero warning lines across 61 recompiled framework shards,
+confirmed by `grep -c 'Supported source version'` on the build log rather than
+by the processor source alone.
+
+The checker that was meant to stop these reached the console with two of them
+still in the tree. Its defects, the proof that it now reproduces the fourth
+abort, and the 190-table sweep are recorded in
+[Why the checker passed four aborts in a row](#why-the-checker-passed-four-aborts-in-a-row).
+
+Live diagnosis is now possible: see
+[A kernel-configured address for the diagnostic volume](#a-kernel-configured-address-for-the-diagnostic-volume).
+Deferred, with reasons: the
+[vold storage guard](#the-vold-ps4-storage-guard-rejects-every-disk), the
+`zygote` `proc_pid_max` denial, and the `hal_audio_default`
+`memfd:MessageQueue` denial, which crosses a Treble boundary.
+
 ### Product 14: the zygote abort on the 12:23 Pacific Baikal boot
 
 The product 13 boot (`androidboot.vbmeta.digest`

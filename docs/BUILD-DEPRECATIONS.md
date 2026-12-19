@@ -906,3 +906,35 @@ It affected `framework-minus-apex` (every javac shard), `SettingsProviderLib`,
 `ChangeIdProcessor`, beside it in the same directory, already declared
 `RELEASE_21`, so the value was simply stale. Raising it to `RELEASE_21` matches
 its sibling and clears every occurrence.
+
+### The `RELEASE_17` fix, confirmed in a rebuild
+
+Raising `UnsupportedAppUsageProcessor` to `RELEASE_21` cleared the warning.
+The product 17 build recompiled 61 `framework-minus-apex` javac shards -- the
+modules that produced every occurrence -- and emitted none:
+
+```
+$ grep -c 'Supported source version' product17-images.log
+0
+```
+
+The only `RELEASE_17` string left in that log is the run's own header line, so
+a count of the bare token reports 1 and a count of the warning text reports 0.
+Counting the token is the wrong check.
+
+That build also emitted 101 warnings in total, against 7,391 for the
+comparable product 14 build, and its `error:`-matching lines are the three
+pre-existing VINTF probes:
+
+```
+getDeviceHalManifest: -2 VINTF parse error: Cannot resolve path /vendor/manifest.xml
+```
+
+`libvintf` tries a legacy path, then finds the manifest at
+`/vendor/etc/vintf/manifest.xml`; `check-vintf-all` passes. These lines appear
+in every build, including those that produced working images.
+
+The processor change alters no bytecode, so product 17's `super` was
+byte-identical to product 16's and the updater wrote zero bytes to that slot
+while reporting a full readback match. A zero-byte write is the expected
+result of an unchanged payload, not a skipped one.
