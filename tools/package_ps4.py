@@ -17,6 +17,15 @@ SECTOR = 512
 DATA_START = 35115008
 DATA_SEED = 1792 * MIB
 DATA_TARGET = 32 * GIB
+# ip=<client>::<gateway>:<netmask>:<hostname>:<device>:<autoconf>. autoconf is
+# restricted to off/none: any other value makes the kernel wait for a DHCP or
+# BOOTP reply before it continues booting.
+STATIC_IP_RE = re.compile(
+    r"(?:\d{1,3}(?:\.\d{1,3}){3})?::"
+    r"(?:\d{1,3}(?:\.\d{1,3}){3})?:"
+    r"(?:\d{1,3}(?:\.\d{1,3}){3})?:"
+    r"[A-Za-z0-9-]*:eth0:(?:off|none)"
+)
 BOOT_UUID = "461befee-a437-4cde-9d9d-b3d8a7d3f5a1"
 IMAGE_BYTES = DATA_START * SECTOR + DATA_SEED + MIB
 ENV = dict(os.environ, LC_ALL="C", TZ="UTC", SOURCE_DATE_EPOCH="1735689600")
@@ -58,8 +67,9 @@ def loader_args(boot, vbmeta, avbtool):
                        ("androidboot.selinux", "enforcing")]:
         require([w for w in words if w.startswith(key + "=")] == [key + "=" + value],
                 f"Missing or ambiguous boot argument {key}")
-    require(not any(w.startswith(("androidboot.vbmeta.", "netconsole=", "rdinit=",
-                                  "init=", "selinux=", "enforcing=")) for w in words),
+    require(not any(w.startswith(("androidboot.vbmeta.", "netconsole=", "ip=",
+                                  "rdinit=", "init=", "selinux=", "enforcing="))
+                    for w in words),
             "Unexpected loader override in product boot header")
     data = vbmeta.read_bytes()
     require(data[:4] == b"AVB0" and not struct.unpack_from(">I", data, 120)[0],
@@ -185,6 +195,11 @@ def main():
     ap.add_argument("kernel_sha256")
     ap.add_argument("stage", type=Path, help="new, private output directory")
     ap.add_argument("--netconsole", help="also prepare a separate private diagnostic FAT volume")
+    ap.add_argument(
+        "--static-ip",
+        help="kernel ip= argument for the diagnostic volume, so the interface "
+             "is addressable before the framework configures it",
+    )
     args = ap.parse_args()
     stage = args.stage.resolve()
     stage.mkdir(mode=0o700)
@@ -204,7 +219,18 @@ def main():
     if args.netconsole:
         require(re.fullmatch(r"[0-9a-fA-F@.,/:]+/eth0,[0-9a-fA-F@.,/:]+", args.netconsole),
                 "Invalid netconsole target")
-        loader_volume(stage / "diagnostic", product, cmdline + " netconsole=" + args.netconsole,
+        diagnostic = cmdline + " netconsole=" + args.netconsole
+        if args.static_ip:
+            # Android assigns addresses from ConnectivityService, inside
+            # system_server, so adbd listens on an unaddressed interface
+            # whenever the framework has not started. A kernel-configured
+            # address keeps the device reachable through a zygote crash loop.
+            # autoconf must be off: any other value makes the kernel wait for
+            # a DHCP or BOOTP reply at boot.
+            require(STATIC_IP_RE.fullmatch(args.static_ip),
+                    "Invalid static ip= argument")
+            diagnostic += " ip=" + args.static_ip
+        loader_volume(stage / "diagnostic", product, diagnostic,
                       "EFI-SYSTEM-netconsole.img")
     meta, seed = storage(stage, product, host)
     super_raw = unpack_super(stage, product, host)

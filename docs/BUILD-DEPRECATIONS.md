@@ -847,3 +847,62 @@ compiler's differently formatted warning is covered.
 [3 occurrence(s)] system/tools/sysprop/Common.cpp:259:41: warning: 'System' is deprecated [-Wdeprecated-declarations]
 ```
 </details>
+
+## Full-build warning audit
+
+A full `droid` build emits about 11,400 warnings. They were grouped by the
+project that owns the source, because that decides who can fix them.
+
+| Origin | Count | Ours? |
+| --- | --- | --- |
+| `frameworks/base` (mostly SystemUI Kotlin) | ~5,500 | no |
+| `packages/apps`, `packages/providers` | ~1,560 | no |
+| metalava stub resolution (`ErrorWhenNew`) | ~1,130 | no |
+| `libplatformprotos` generated protobuf code | 296 | no |
+| `frameworks/av`, `frameworks/native`, `system/core` | ~184 | no |
+| `hardware/interfaces` AIDL | 29 | no |
+| `device/sony/ps4`, `hardware/ps4`, `vendor/ps4` | **0** | — |
+| Files this project edits (graphics, hwui) | **0** | — |
+
+No warning in a full build comes from PS4 platform code or from a file this
+project has modified. One build-configuration defect was found and fixed: see
+the `RELEASE_17` section below.
+
+### Why the rest are not fixed here
+
+* **Kotlin annotation targets (~2,190).** "this annotation is currently applied
+  to the value parameter only". Silencing them means
+  `-Xannotation-default-target=param-property` platform-wide, which changes
+  where annotations land rather than correcting a defect. Not a warning fix.
+* **SystemUI deprecations (~1,500).** Upstream is mid-migration to the scene
+  container; the deprecated symbols are the ones still wired up. Fixing them
+  means rewriting upstream UI code.
+* **metalava `ErrorWhenNew` (~1,130).** Stub-generation classpath gaps in
+  `packages/services/Car` and `external/apache-http`. These do become errors in
+  a later metalava, but the fix belongs to those modules' dependencies.
+* **Generated code (296).** `-Wredundant-name` and friends come from the
+  protobuf and AIDL generators, not from checked-in source.
+
+Patching these would mean editing hundreds of upstream files, against the
+source-first rule in `CLAUDE.md`, and would conflict on the next pin bump
+without changing behaviour. The PS4 surface is already warning-free, so the
+useful guard is keeping it that way, not driving the upstream total to zero.
+
+### The `RELEASE_17` annotation processor
+
+`tools/platform-compat`'s `UnsupportedAppUsageProcessor` declared
+`@SupportedSourceVersion(SourceVersion.RELEASE_17)` while the platform compiles
+with `-source 21`, so javac warned once per compiled shard:
+
+```
+warning: Supported source version 'RELEASE_17' from annotation processor
+'android.processor.compat.unsupportedappusage.UnsupportedAppUsageProcessor'
+less than -source '21'
+```
+
+It affected `framework-minus-apex` (every javac shard), `SettingsProviderLib`,
+`android.multiuser.flags-aconfig-java-host` and `framework-bluetooth.impl`:
+255 warnings in the product 14 framework build, 65 in a full build.
+`ChangeIdProcessor`, beside it in the same directory, already declared
+`RELEASE_21`, so the value was simply stale. Raising it to `RELEASE_21` matches
+its sibling and clears every occurrence.

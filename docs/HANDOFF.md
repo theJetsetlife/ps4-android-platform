@@ -497,3 +497,126 @@ The [current checkpoint](#current-checkpoint) lists host and physical evidence
 separately. IOMMU unit tests use mocked devices. No desktop session,
 accelerated Android rendering or HDMI playback has been confirmed on the
 current product.
+
+### The vold PS4 storage guard rejects every disk
+
+`system/vold/Ps4StorageGuard.h`'s `AllowDisk` establishes disk identity by
+requiring that `/oem` is the `GBRUNCH` partition and `/vendor` is the
+`GBVENDOR` partition:
+
+```c
+if (stat("/oem", &oem) != 0 || stat("/vendor", &vendor) != 0 ||
+    ... || oem.st_dev != oemDev || vendor.st_dev != vendorDev || ...) {
+    *reason = "BOOT28 disk identity unavailable or inconsistent";
+    return false;
+}
+```
+
+Both partitions exist in the 33-partition layout, but this product does not
+mount either one. `device/sony/ps4/fstab.android-desktop` mounts `/system`,
+`/boot`, `/init_boot`, `/vbmeta`, `/data` and `/metadata`, and nests
+`vendor`, `product` and `system_ext` inside `/system`, so `stat("/vendor")`
+reports the system image's device and the comparison can never hold.
+
+The first condition therefore always fails and the guard denies every disk:
+
+```
+vold: PS4 storage guard: rejected /devices/.../block/sdb: BOOT28 disk identity
+unavailable or inconsistent
+```
+
+The boot disk stays protected, but through the identity check failing rather
+than through the `"protected BOOT28 disk"` branch written for it, and no
+external USB disk can ever be admitted either.
+
+This does not block boot: `/data` and `/metadata` come from the first-stage
+fstab, not from vold. It is left unfixed on purpose while the zygote abort is
+being bisected, because the guard decides which disks vold will admit and a
+change to it belongs in its own reviewed step, not folded into a boot fix.
+
+The fix is to identify the boot disk from the partitions this product actually
+uses -- `super`, `userdata` and `metadata` sharing one parent disk -- instead
+of from `/oem` and `/vendor` mount identity, keeping the deny-by-default
+behaviour and the whole-disk USB test that follow it.
+
+### The fourth zygote abort: callPositionChanged2
+
+`register_android_view_RenderNode` aborted the runtime with
+
+```
+Abort message: 'Unable to find static method callPositionChanged2'
+```
+
+`android_graphics_RenderNode.cpp` looks the method up with fourteen
+parameters, passing `isRotated90or270(transform)` after `shouldDisableClip`:
+
+```c
+gPositionListener.callPositionChanged2 = GetStaticMethodIDOrDie(
+        env, clazz, "callPositionChanged2",
+        "(Ljava/lang/ref/WeakReference;JIIIIIIIIIIZZ)Z");
+```
+
+`RenderNode.java` declared thirteen. AOSP `android-17.0.0_r1` has thirteen on
+both sides, so the extra argument is this tree's deviation and the Java
+declaration was adapted to it, as for `ImageDecoder`. Nothing on the Java side
+consumes a rotation flag -- `PositionUpdateListener.positionChanged`,
+`RenderNode` and `SurfaceView` all stop at `shouldDisableClip` -- so the
+parameter is accepted and not forwarded, leaving positioning behaviour
+unchanged.
+
+### Why the checker passed four aborts in a row
+
+`check_jni_registration.py` reported no problem for this file while the tree
+was in the state that aborted. Five defects in the tool, found by following
+each false result back to its cause:
+
+1. `_java_class_of` matched only a string literal in `RegisterMethodsOrDie`.
+   Forty-four files in `libs/hwui/jni` and `core/jni` name their class through
+   a constant (`RegisterMethodsOrDie(env, kClassPathName, ...)`), so none of
+   their constructor or method-ID lookups were ever checked. RenderNode is one
+   of them.
+2. A lookup whose name existed was accepted without comparing its signature,
+   so a registration taking fourteen arguments matched a thirteen-argument
+   declaration. This is the defect that let the fourth abort through.
+3. Nested classes such as `RenderNode$PositionUpdateListener` resolved to no
+   file and were skipped silently.
+4. Constructor arity was taken from the registered class rather than the
+   variable's own class, reporting `ImageDecoder$DecodeException`'s
+   constructor against `ImageDecoder`'s.
+5. `_NATIVE_DECL` required annotations to follow `native` immediately, so
+   `private native final @NonNull PlaybackParams native_get_playback_params()`
+   read as undeclared.
+
+With those fixed, reverting the Java change reproduces the hardware abort:
+
+```
+android_graphics_RenderNode.cpp:909: looks up 'callPositionChanged2' taking 14
+argument(s) "(Ljava/lang/ref/WeakReference;JIIIIIIIIIIZZ)Z" but
+RenderNode.java declares it with [13]
+```
+
+A sweep then covered every table in `libs/hwui/jni`, `core/jni` and
+`media/jni` against the Java class each table registers against: 190 tables,
+no problems, plus the three `MessageQueue` variants checked individually. The
+sweep reads each `JNINativeMethod` array separately, because a file may hold
+one table per class -- `ColorFilter.cpp` holds six -- and comparing a whole
+file's registrations against one class reports every other class's methods as
+missing.
+
+### A kernel-configured address for the diagnostic volume
+
+adbd runs from about 14s into every boot and listens on `tcp:5555` and
+`vsock:5555`: with no USB gadget, `main.cpp`'s `else if (!is_usb)` branch
+takes `DEFAULT_ADB_LOCAL_TRANSPORT_PORT`. It was still unreachable, for two
+reasons. `/data/misc/adb/adb_keys` was empty, and with `ro.adb.secure=1` and
+no UI to approve the prompt every connection was rejected; the host key is now
+installed there, labelled `adb_keys_file`. Second, the interface had no
+address at all: Android assigns addresses from `ConnectivityService` inside
+`system_server`, which never starts while zygote is crash looping. netconsole
+works regardless because it is raw one-way UDP from the kernel.
+
+`package_ps4.py --static-ip` now appends a kernel `ip=` argument to the
+diagnostic volume only, so the kernel configures the interface before Android
+runs. autoconf is restricted to `off` or `none`: `dhcp`, `bootp`, `rarp` and
+`on` make the kernel wait for a reply before continuing to boot. `ip=` is also
+rejected in the product boot header, where it would collide.

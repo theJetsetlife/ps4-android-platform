@@ -56,7 +56,8 @@ class BootMediaTest(unittest.TestCase):
         vbmeta.write_bytes(vb)
         expected = hashlib.sha256(vb[:3328]).hexdigest()
         for extra in (b"", b" netconsole=test", b" androidboot.selinux=permissive",
-                      b" androidboot.vbmeta.digest=stale", b" init=unexpected"):
+                      b" androidboot.vbmeta.digest=stale", b" init=unexpected",
+                      b" ip=192.0.2.21::192.0.2.1:255.255.255.0:ps4:eth0:off"):
             boot.write_bytes(header[:44] + (args + extra).ljust(1540, b"\0"))
             with patch.object(pack, "capture", return_value=expected.encode()):
                 if extra:
@@ -71,3 +72,36 @@ class BootMediaTest(unittest.TestCase):
         with patch.object(pack, "capture", return_value=b"stale"):
             with self.assertRaisesRegex(ValueError, "digest"):
                 pack.loader_args(boot, vbmeta, "avbtool")
+
+
+class StaticIpArgumentTest(unittest.TestCase):
+    """The diagnostic volume's kernel ip= argument."""
+
+    GOOD = "192.0.2.21::192.0.2.1:255.255.255.0:ps4:eth0:off"
+
+    def test_accepts_a_static_configuration(self):
+        self.assertTrue(pack.STATIC_IP_RE.fullmatch(self.GOOD))
+        self.assertTrue(
+            pack.STATIC_IP_RE.fullmatch(
+                "192.0.2.21::192.0.2.1:255.255.255.0:ps4:eth0:none"
+            )
+        )
+
+    def test_rejects_autoconf_that_waits_for_a_reply(self):
+        # dhcp, bootp, rarp and on all make the kernel block at boot waiting
+        # for a server, which would cost a boot rather than buy a shell.
+        for autoconf in ("dhcp", "bootp", "rarp", "on", "any"):
+            value = self.GOOD.rsplit(":", 1)[0] + ":" + autoconf
+            with self.subTest(autoconf=autoconf):
+                self.assertIsNone(pack.STATIC_IP_RE.fullmatch(value))
+
+    def test_rejects_a_wrong_interface_or_junk(self):
+        for value in (
+            "192.0.2.21::192.0.2.1:255.255.255.0:ps4:wlan0:off",
+            "192.0.2.21:192.0.2.1:255.255.255.0:ps4:eth0:off",  # server field used
+            "not-an-address",
+            "",
+            "192.0.2.21::192.0.2.1:255.255.255.0:ps4:eth0:off extra=1",
+        ):
+            with self.subTest(value=value):
+                self.assertIsNone(pack.STATIC_IP_RE.fullmatch(value))
