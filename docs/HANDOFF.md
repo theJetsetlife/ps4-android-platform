@@ -737,3 +737,113 @@ on TCP once the ethernet network registers, and what the framework Watchdog
 reports if it fires again. Remaining items: measure and tune the converter,
 review the vold storage-guard denial, and decide on the `userdebug` variant.
 
+## The 4 fps: measured, and why the copy was never necessary
+
+Boots 21, 22 and 23 all flipped at the same rate. Measured from the
+`amdgpu_display_crtc_page_flip_target` timestamps in the netconsole capture:
+
+| Boot | Flips | Window | Median interval | p10 / p90 | Rate |
+| --- | --- | --- | --- | --- | --- |
+| 21 | 1449 | 20-406 s | 267.2 ms | 261.0 / 269.2 | 3.7 fps |
+| 22 | 1195 | 19-334 s | 267.1 ms | 250.7 / 268.8 | 3.7 fps |
+| 23 | 822 | 20-238 s | 267.3 ms | 260.3 / 269.1 | 3.7 fps |
+
+Three independent boots agree to within 0.2 ms, and 266.7 ms is exactly
+sixteen vsync periods at 60 Hz. The flips are therefore vsync-quantised: each
+frame's conversion finishes somewhere between the fifteenth and sixteenth
+vsync, so the flip always lands on the sixteenth. The watchdog report's CPU
+table shows the composer at 93% of a core throughout, and a 1920x1080 client
+target is 8.29 MB, so a read and a write per frame inside 267 ms is about
+62 MB/s -- the order one expects from the uncached USWC memory minigbm
+allocates for a scanout buffer. The three figures corroborate each other: the
+per-frame copy is the limit, and nothing else is.
+
+The copy should never have existed. `dce_v8_0_crtc_do_set_base` already
+programs `DRM_FORMAT_ABGR8888` and `DRM_FORMAT_XBGR8888` by setting the GRPH
+red and blue crossbars, so the display engine exchanges the two channels
+during scanout for free. What rejected the format was the plane's advertised
+format list. `drm_any_plane_has_format()` walks the planes on every ADDFB2,
+found no BGR entry and returned `-EINVAL`. That is the `AB24` rejection
+recorded against boot 19; the hardware had refused nothing.
+
+### The kernel fix already existed and had never been built
+
+The kernel tree already carried `ps4_crtc_init()` with `ps4_primary_formats`
+advertising `XRGB8888`, `ARGB8888`, `XBGR8888` and `ABGR8888` on the primary
+plane for `CHIP_LIVERPOOL` and `CHIP_GLADIUS`. It had never been compiled into
+a shipped kernel. This was established by searching both images for the packed
+four-fourcc array: present in a kernel built from that tree, absent from the
+kernel the console had been running. Same method, opposite results.
+
+Userspace was the other half. `ps4_import_framebuffer` routed every BGR target
+straight to the converter without ever calling ADDFB2, so the kernel's plane
+support would not have been exercised even once it existed. It now attempts the
+direct import first and falls back to the converter only when ADDFB2 refuses.
+ADDFB2 is the authoritative test of what the plane accepts, so the right path is
+chosen at run time and an older kernel keeps working. Host tests cover both.
+
+Neither half could have worked alone.
+
+### Boot 24: a failed handoff, caused by building the wrong tree
+
+Boot 24 never reached netconsole: white LED, zero bytes captured. The kernel had
+been built from a source tree that is not the one this product uses -- it lacks
+`PS4_TRNG` and `PS4_CCP` and has no PS4 crtc init -- and with GCC and GNU ld
+instead of the Android clang and LLD the working kernel uses. The image grew
+610 KB and silently lost PS4 drivers. Version banner, patch symbol and checksum
+all passed on a kernel that could not boot, because none of those checks
+compared the build against the kernel known to work.
+
+The lesson is recorded as a rule: verify a kernel by diffing its extracted
+config and its toolchain identity against the last kernel that booted, not by
+confirming the change you intended is present.
+
+### Rebuilding required recovering the built-in firmware
+
+The working config builds 39 blobs into the kernel through
+`CONFIG_EXTRA_FIRMWARE`, and no tree on disk still had them, so the rebuild
+failed outright. They were recovered byte-identical from the working kernel's
+own `.builtin_fw` section by parsing its name/data/size triples and resolving
+each virtual address through the ELF program headers. They include the Liverpool
+microcode the display path needs. Keep them: without them that tree cannot
+rebuild its kernel.
+
+### Boot 25: Android boots, and the frame rate improves 3.2x
+
+The corrected kernel carries the plane formats, with a config that differs from
+the booting kernel's extracted config by zero lines.
+
+| Boot | Flips | Window | Median interval | p10 / p90 | Rate |
+| --- | --- | --- | --- | --- | --- |
+| 21-23 | 822-1449 | varies | 267.2 ms | 261.0 / 269.2 | 3.7 fps |
+| 25 | 1236 | 21-122 s | 83.53 ms | 82.8 / 83.8 | 12.0 fps |
+
+`sys.boot_completed=1` at 143.65 s, the first time the system has reached it.
+`system_server` survived `PermissionPolicyService`, which had killed boot 23 at
+about 160 s. No zygote, SurfaceFlinger or system_server kill, no fatal signal,
+no panic and no Watchdog after boot_completed. ADB answers over TCP. The format
+rejection is gone: no `could not create framebuffer`, no `unsupported pixel
+format`, no `AB24`.
+
+The frame rate is improved but not resolved. 83.53 ms is 5.01 vsync periods at
+60 Hz, so flips are still quantised, at five vsyncs rather than sixteen. Roughly
+another 5x remains before the single-vsync target of 16.7 ms. The measurement
+covers the pre-boot_completed window; a steady-state idle figure is not yet
+recorded.
+
+### Open defect: SetupWizard crash loop leaves the screen black
+
+After the boot animation exits the display is black.
+`com.google.android.setupwizard` is the focused activity but `mCurrentFocus` is
+null, because the process is crash-looping on SIGSEGV, `SEGV_MAPERR`, fault
+address 0x88 on a read, in `android::bitmap::createBitmap` in `libhwui.so`,
+reached from `Bitmap.asShared` through `Bitmap.createAshmemBitmap` and
+`Bitmap_copyAshmem`.
+
+The null is produced in `frameworks/base/libs/hwui/jni/Bitmap.cpp`:
+`Bitmap_copyAshmemImpl` returns `NULL` when `bitmapCopyTo` fails, and
+`Bitmap_copyAshmem` passes that result straight into `createBitmap`, which
+dereferences it in `assert_premultiplied(bitmap->info(), ...)`. The allocation
+failing is the trigger; the missing null check is the defect. Why the ashmem
+copy fails on this device is not yet established and is the next thing to
+determine.
