@@ -2,6 +2,29 @@
 
 ## Current checkpoint
 
+Boot 25 reached `sys.boot_completed=1` on Baikal after 143.65 seconds.
+ADB captured a black 1920×1080 frame. [Boot 25 measurements](#boot-25-android-boots-and-the-frame-rate-improves-32x)
+cover the boot animation. Setup and desktop usability remain unverified.
+
+### Product 26 candidate
+
+The diagnostic loader digest matches boot 25. Tombstones 29, 30 and 32
+show Setup Wizard crashing in shared bitmap creation. Reports 30 and 32
+also log a missing ashmem device. System UI independently aborted twice
+(31 and 33) because HWUI required an internal panel to query wide color.
+All five traces match the staged libhwui build ID.
+
+The PS4 product now selects memfd before Zygote starts and keeps the speed
+compiler filters from the working build. The [HWUI patch](../patches/android17/hwui-shared-bitmap-hdmi.patch)
+guards failed bitmap copies and selects the first physical display when
+no internal panel exists. Composer continues to report HDMI as external.
+The host suite passed 117 tests with the two unmodified ACK files from
+`297a0452`. The next console boot must verify that Setup Wizard draws,
+System UI stays alive, and the keyboard and mouse work. Check the crash
+buffer again after login and measure interactive frame timing.
+
+## Historical checkpoints
+
 **18 December 2026 · Android 17 · `ps4_android-cp2a-eng` · x86-64**
 
 ### Products 15 to 18: four zygote aborts, one cause
@@ -813,15 +836,27 @@ rebuild its kernel.
 The corrected kernel carries the plane formats, with a config that differs from
 the booting kernel's extracted config by zero lines.
 
-| Boot | Flips | Window | Median interval | p10 / p90 | Rate |
-| --- | --- | --- | --- | --- | --- |
-| 21-23 | 822-1449 | varies | 267.2 ms | 261.0 / 269.2 | 3.7 fps |
-| 25 | 1236 | 21-122 s | 83.53 ms | 82.8 / 83.8 | 12.0 fps |
+| Boot | Flips | Window | Median interval | Rate |
+| --- | --- | --- | --- | --- |
+| 21-23 | 822-1449 | varies | 267.2 ms | 3.7 fps |
+| 25 | 1231 | 21-122 s, boot animation | 83.5 ms | 12.0 fps |
+| 25 | 26 | after boot_completed | 16.42 ms | 60.9 fps |
+
+Measure the window deliberately. The boot animation runs from 18.7 s to 122 s,
+so a measurement taken across that span reports the animation's own render
+cost, not the display pipeline's. The 83.5 ms figure is bootanim. After
+boot_completed the intervals are 16.2, 17.1, 16.2, 16.4 ms and so on for 26
+samples, against a 16.67 ms vsync: one flip per refresh. The per-frame copy is
+gone.
+
+That sample is bursts of flips against a static screen, so it establishes that
+the pipeline flips at one vsync when there is content, not that a busy desktop
+sustains 60 fps. A desktop measurement needs the black screen fixed first.
 
 `sys.boot_completed=1` at 143.65 s, the first time the system has reached it.
 `system_server` survived `PermissionPolicyService`, which had killed boot 23 at
-about 160 s. No zygote, SurfaceFlinger or system_server kill, no fatal signal,
-no panic and no Watchdog after boot_completed. ADB answers over TCP. The format
+about 160 s. Netconsole showed no later Zygote, SurfaceFlinger or system_server
+restart, panic or Watchdog. App crashes appear in the SSD reports below. ADB answers over TCP. The format
 rejection is gone: no `could not create framebuffer`, no `unsupported pixel
 format`, no `AB24`.
 
@@ -843,7 +878,4 @@ reached from `Bitmap.asShared` through `Bitmap.createAshmemBitmap` and
 The null is produced in `frameworks/base/libs/hwui/jni/Bitmap.cpp`:
 `Bitmap_copyAshmemImpl` returns `NULL` when `bitmapCopyTo` fails, and
 `Bitmap_copyAshmem` passes that result straight into `createBitmap`, which
-dereferences it in `assert_premultiplied(bitmap->info(), ...)`. The allocation
-failing is the trigger; the missing null check is the defect. Why the ashmem
-copy fails on this device is not yet established and is the next thing to
-determine.
+dereferences it in `assert_premultiplied(bitmap->info(), ...)`. The SSD reports and the proposed fix are in the [current checkpoint](#current-checkpoint).

@@ -9,11 +9,10 @@ and mouse support, a terminal and a Linux VM.
 
 **19 December 2026** · Android now boots to completion on a Baikal console.
 `sys.boot_completed` is set at 143 seconds, the first time the system has
-reached it, and the system then ran for about ten minutes without a crash until
-it was shut down: no process kill, fatal signal, panic or Watchdog in that
-window. The display runs at 12 frames a second, up from under 4. The startup
-menu is not reached yet: the screen is black because the setup wizard crashes
-on startup.
+reached it. Core services stayed up and ADB responded. During the boot
+animation, the measured flip rate rose from 3.7 to 12 frames per second.
+The screen went black before the startup menu appeared. Crash reports
+show failures in both Setup Wizard and System UI.
 
 The earlier restart loop came from four mismatches between Java classes and
 their native graphics code, all fixed and confirmed on the console. Four more
@@ -50,11 +49,11 @@ fivefold gain is available before a frame lands on every refresh.
 
 ### What is blocking the desktop
 
-The screen is black after the boot animation ends. The setup wizard is the
-focused activity but draws nothing, because it crash-loops on a null pointer in
-the framework's bitmap code: a shared-memory bitmap copy fails, returns nothing,
-and the result is used without being checked. Why that copy fails on this device
-is the next thing to find out.
+Setup Wizard crashed while sharing a bitmap through a missing ashmem
+device. System UI also aborted when Android tried to query an internal
+panel on a console with only HDMI. The [next build](docs/HANDOFF.md#current-checkpoint)
+selects memfd for shared memory and lets Android query the HDMI display.
+Both changes need confirmation on the console.
 
 One known gap remains: the `eng` variant ships the debug ART runtime, which the
 product cannot override. A `userdebug` build is the clean remedy.

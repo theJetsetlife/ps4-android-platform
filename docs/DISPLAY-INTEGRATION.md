@@ -92,8 +92,8 @@ at scanout time. Routing past the test is what held the console to 3.7 frames a
 second while the hardware was capable of displaying the buffer as it stood.
 
 Both paths are confirmed on PS4 hardware. With a kernel that advertises the BGR
-formats the direct import succeeds and no copy is made; the flip interval
-measured 83.5 ms rather than 267 ms. A kernel without them still works through
+formats the direct import succeeds and no copy is made; once the display has
+content the flip interval measured 16.42 ms, one vsync, rather than 267 ms. A kernel without them still works through
 the converter, so the library runs correctly on either.
 
 For raw composer client targets, use one zero-initialized `ps4_client_target`
