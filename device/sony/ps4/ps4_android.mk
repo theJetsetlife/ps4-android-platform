@@ -1,3 +1,11 @@
+# The eng default (runtime_libart.mk) turns off every build-time dexpreopt and every
+# on-device dexopt to speed up platform iteration. On this CPU that leaves system_server,
+# the framework and every app running in the interpreter: system_server needs minutes to
+# start, and the framework Watchdog kills it before it finishes. Compile the boot image,
+# system_server and the preinstalled apps at build time. This is a plain make variable
+# read with ?= in runtime_libart.mk, so it applies from here.
+OVERRIDE_DISABLE_DEXOPT_ALL := false
+
 $(call inherit-product, $(SRC_TARGET_DIR)/product/desktop_common.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
 # Supply first-stage /init and the Android ramdisk tools for init_boot.img.
@@ -21,7 +29,39 @@ PRODUCT_PACKAGES += \
     selinux_policy_vendor \
     selinux_policy_odm \
     hwservicemanager \
-    android.hidl.allocator@1.0-service
+    android.hidl.allocator@1.0-service \
+    shell_and_utilities_vendor
+
+# base_vendor.mk is deliberately NOT inherited: it would pull in the recovery modules
+# (PRODUCT_BUILD_RECOVERY_IMAGE := false) and set ro.zygote?=zygote32, which is wrong on
+# a core_64_bit_only product. shell_and_utilities_vendor is the one piece of it that is
+# a real gap - it supplies /vendor/bin/sh and /vendor/bin/toybox for vendor init scripts.
+
+# This product inherits no vendor makefile layer, which is where upstream
+# installs the system feature declarations. Without them hasSystemFeature()
+# is false for everything: no EthernetService is created, so the wired
+# interface is never given an address by the framework, and UsbService never
+# starts.
+PRODUCT_COPY_FILES += \
+    device/sony/ps4/permissions/ps4_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/ps4_core_hardware.xml \
+    frameworks/native/data/etc/android.hardware.ethernet.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.ethernet.xml \
+    frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml \
+    frameworks/native/data/etc/android.hardware.gamepad.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.gamepad.xml
+
+# system_server cannot start without a health HAL: BatteryService.onStart
+# rethrows the NoSuchElementException HealthServiceWrapper.create() raises when
+# neither the AIDL nor the HIDL service exists, which kills system_server and
+# with it zygote. The console has no battery; the default implementation reports
+# that, and its VINTF fragment and SELinux labels ship with the module.
+PRODUCT_PACKAGES += \
+    android.hardware.health-service.example
+
+# HintManagerService's constructor reads mSupportInfo.headroom without a null check, and
+# mSupportInfo is only assigned when an IPower service exists, so system_server dies in
+# startOtherServices without one. The reference implementation reports every optional
+# capability, headroom included, as unsupported.
+PRODUCT_PACKAGES += \
+    android.hardware.power-service.example
 
 PRODUCT_PACKAGES += \
     android.hardware.graphics.composer3-service.ps4 \
@@ -54,6 +94,23 @@ PRODUCT_VENDOR_PROPERTIES += \
 # authentication even when adbd selects its fallback network transport.
 ifneq ($(TARGET_BUILD_VARIANT),user)
 PRODUCT_SYSTEM_PROPERTIES += ro.adb.secure=1
+
+# adbd takes the USB transport whenever the FunctionFS endpoint exists, and init.usb.rc
+# creates it before adbd starts. This console has no USB gadget, so name the TCP port
+# explicitly; adbd then listens on it whichever transport it selects. Authentication
+# still applies through ro.adb.secure.
+PRODUCT_SYSTEM_PROPERTIES += service.adb.tcp.port=5555
+
+# With ro.adb.secure=1 and no UI to approve a host, adb works only for a key
+# already authorised. Install the one named by PS4_ADB_KEYS into the image so
+# it survives a userdata wipe, which the fstab permits. It is read from the
+# environment so that no key or path is recorded in this tree.
+ifneq ($(PS4_ADB_KEYS),)
+ifeq ($(wildcard $(PS4_ADB_KEYS)),)
+$(error PS4_ADB_KEYS names a file that does not exist: $(PS4_ADB_KEYS))
+endif
+PRODUCT_ADB_KEYS := $(PS4_ADB_KEYS)
+endif
 endif
 
 # Put the system-as-root image in the PS4 super partition and build a

@@ -22,10 +22,14 @@ int ps4_register_framebuffer(int fd, const struct ps4_scanout_buffer *buffer,
  * users. Both fds are borrowed. Layout.handle must be zero. Registration
  * status and temporary handle cleanup status are independent. On cleanup
  * error retire any returned framebuffer and reopen the display connection. */
+struct ps4_converter;
 struct ps4_import_result {
     uint32_t framebuffer;
     int cleanup_error;
     uint32_t width, height;
+    /* Set when the buffer is RGBA-ordered and the framebuffer is a separate
+     * scanout buffer that ps4_converter_run() fills from it. */
+    struct ps4_converter *converter;
 };
 struct native_handle;
 /* Borrow a mapper-imported Android 17 r1 Minigbm handle. Keep the buffer
@@ -36,6 +40,16 @@ int ps4_import_minigbm(int kms_fd, const struct native_handle *buffer,
 int ps4_import_framebuffer(int kms_fd, int dma_buf_fd,
                            const struct ps4_scanout_buffer *layout,
                            struct ps4_import_result *result);
+
+/* The legacy DCE8 primary plane scans out ARGB8888/XRGB8888 only, while the
+ * client target is RGBA-ordered (DRM ABGR8888/XBGR8888) because Skia's GL
+ * backend cannot wrap BGRA hardware buffers. An RGBA-ordered import therefore
+ * allocates a scanout buffer, registers it, and returns a converter that
+ * swaps the red and blue channels from the client target into it. Run the
+ * converter after the client target's acquire fence signals and before the
+ * flip. Destroy it after the framebuffer is removed. */
+int ps4_converter_run(struct ps4_converter *converter);
+int ps4_converter_destroy(int kms_fd, struct ps4_converter *converter);
 
 /* Call after the last display using this framebuffer has retired it. */
 int ps4_remove_framebuffer(int fd, uint32_t framebuffer);

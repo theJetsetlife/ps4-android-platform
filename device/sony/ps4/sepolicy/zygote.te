@@ -1,0 +1,12 @@
+# art/runtime/mirror/class-inl.h:630 (Class::SetClinitThreadId, kIsDebugBuild only)
+# opens /proc/sys/kernel/pid_max once per process as a paranoia check on the thin-lock
+# tid bits. It handles failure with `CHECK_EQ(errno, EACCES); LOG(WARNING) << "Cannot
+# read pid_max"; return;` - EACCES is exactly what an SELinux denial returns, so the
+# denial is tolerated by design and ART discards the value either way.
+#
+# Do NOT convert this to an allow rule. With read access ART proceeds to CHECK_GE and
+# CHECK_EQ, which are hard CHECKs that abort the process, in the one process that is
+# already the subject of an abort investigation. Silence the audit record instead.
+# This build reaches the code only because the debug ART APEX is installed
+# (com.android.art.debug.capex); a user build would never open the file.
+dontaudit zygote proc_pid_max:file read;

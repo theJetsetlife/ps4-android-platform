@@ -221,6 +221,11 @@ int ComposerDisplay::appendClientTargetProperty(
         return cache.connection_error;
     ClientTargetPropertyWithBrightness property;
     property.display = displayId;
+    // RenderEngine draws with Skia's GL backend, which can only wrap RGBA-ordered
+    // AHardwareBuffer formats; it aborts SurfaceFlinger on BGRA_8888 ("Failed to
+    // create a valid texture ... format:5"). The client target therefore stays
+    // RGBA_8888. The legacy DCE8 scanout plane takes only ARGB8888/XRGB8888, so
+    // getting this buffer onto the screen needs a conversion on the scanout side.
     property.clientTargetProperty.pixelFormat = PixelFormat::RGBA_8888;
     property.clientTargetProperty.dataspace = Dataspace::SRGB;
     property.brightness = 1.0f;
@@ -357,6 +362,13 @@ int ComposerDisplay::presentWithFence(PreparedTarget &prepared, uint64_t cookie,
             if (acquire.revents)
                 return -EIO;
         }
+    }
+    // The scanout plane cannot take the RGBA client target directly, so the
+    // frame about to be flipped is copied into its scanout buffer first.
+    if (!retained && prepared.framebuffer) {
+        const int converted = ps4_convert_target(&cache, prepared.framebuffer);
+        if (converted < 0)
+            return converted;
     }
     // A retained frame has no flip event. Observe a vblank like SETCRTC.
     int status = retained ? 1 : present(prepared, cookie, cleanupError);

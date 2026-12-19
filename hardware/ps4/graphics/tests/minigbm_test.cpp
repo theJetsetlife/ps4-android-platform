@@ -40,7 +40,7 @@ int main() {
     h.numInts = (sizeof(h) - sizeof(native_handle_t)) / sizeof(int) - 1;
     h.fds[0] = 12;
     h.magic = 0xABCDDCBA;
-    h.format = format = DRM_FORMAT_ABGR8888;
+    h.format = format = DRM_FORMAT_ARGB8888;
     h.width = 8;
     h.height = 2;
     h.strides[0] = 64;
@@ -49,7 +49,7 @@ int main() {
     h.total_size = 144;
     ps4_import_result r;
     assert(!ps4_import_minigbm(7, &h, &r) && r.framebuffer == 54 && !r.cleanup_error);
-    h.format = format = DRM_FORMAT_XBGR8888;
+    h.format = format = DRM_FORMAT_XRGB8888;
     h.numFds++;
     h.numInts--;
     h.fds[1] = 13;

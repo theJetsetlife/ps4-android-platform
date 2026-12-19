@@ -18,12 +18,13 @@ console rather than inferred:
 | 3 | `NoSuchMethodError ... ImageDecoder;.nDecodeBitmap` -- name matched, signature did not | product 16 |
 | 4 | `Unable to find static method callPositionChanged2` | product 18 |
 
-Products 16 and 17 were both written to the drive and both still looped, so
-only the first three are known to be past; the fourth is built but untested on
-hardware. Product 17 additionally cleared the `RELEASE_17` annotation
-processor warning: zero warning lines across 61 recompiled framework shards,
-confirmed by `grep -c 'Supported source version'` on the build log rather than
-by the processor source alone.
+Product 16 was written to the drive and still looped; product 17 built no
+partition images, so the boot recorded for it re-tested product 16. The fourth
+abort was fixed in product 18, and that boot confirmed it: zygote survived
+and `system_server` started for the first time. Product 17 did clear the
+`RELEASE_17` annotation processor warning: zero warning lines across 61
+recompiled framework shards, confirmed by `grep -c 'Supported source version'`
+on the build log rather than by the processor source alone.
 
 The checker that was meant to stop these reached the console with two of them
 still in the tree. Its defects, the proof that it now reproduces the fourth
@@ -653,3 +654,86 @@ diagnostic volume only, so the kernel configures the interface before Android
 runs. autoconf is restricted to `off` or `none`: `dhcp`, `bootp`, `rarp` and
 `on` make the kernel wait for a reply before continuing to boot. `ip=` is also
 rejected in the product boot header, where it would collide.
+
+## Boots 18 to 22: from the restart loop to a display and a surviving system_server
+
+Each step below was found from a console log, a crash report or a dropbox
+entry read off the drive, not inferred.
+
+| Product | Boot result | Cause found | Fix |
+| --- | --- | --- | --- |
+| 18 | zygote survived all four JNI aborts. `system_server` died at about 125 s. | No health HAL, and `BatteryService` rethrows `NoSuchElementException`. | `android.hardware.health-service.example` added to the product. |
+| 20 | SurfaceFlinger aborted about every 5 s from 18 s into boot. | The composer advertised a `BGRA_8888` client target. Skia's GL backend maps no BGRA `AHardwareBuffer` format (`AHardwareBufferGL.cpp`), so texture creation fails with `format:5`. | Reverted to `RGBA_8888`. The suggestion had been taken from an audit without checking Skia. |
+| 21 | Boot logo on the TV. `system_server` died at 133 s on every cycle. | `HintManagerService.<init>` reads `mSupportInfo.headroom` without a null check, and `mSupportInfo` is only set when an IPower service exists. | `android.hardware.power-service.example` added. |
+| 22 | `system_server` survived to about 296 s, then the framework Watchdog killed it. | The image held no precompiled code at all. The eng default `OVERRIDE_DISABLE_DEXOPT_ALL ?= true` in `runtime_libart.mk` disables every build-time dexpreopt and on-device dexopt, so `system_server`, the framework and the apps ran in the interpreter. The Watchdog's "blocked in handler on main thread for 15s" report showed the main thread runnable and busy inside `startOtherServices`. | `OVERRIDE_DISABLE_DEXOPT_ALL := false` in `ps4_android.mk`. The image now carries 20 boot images and 304 odex/vdex files. |
+
+### Scanout of an RGBA client target
+
+The legacy DCE8 display path (`dce_v8_0`, selected because `amdgpu_dc`
+returns false for Liverpool and `amdgpu_dm` has no `CHIP_LIVERPOOL` case)
+scans out only `ARGB8888` and `XRGB8888`. minigbm maps the HAL's
+`RGBA_8888` to `DRM_FORMAT_ABGR8888`, and Skia accepts no BGRA target, so a
+channel swap is unavoidable. `scanout.c` now routes `ABGR8888` and `XBGR8888`
+client targets through a converter: a dumb buffer is created and registered
+as `ARGB8888`/`XRGB8888`, and each frame is copied from the dma-buf with the
+red and blue channels exchanged (SSE4.1 streaming loads and stores, with a
+scalar fallback for unaligned rows) between `DMA_BUF_IOCTL_SYNC` calls. The
+converter is released with the client target, after `RMFB`. Host tests cover
+the byte-level swap for both formats, the sync calls, teardown order and
+rejection of a layout that does not fit. Page flips ran at about four per
+second in boot 21; the cost of the copy has not been measured separately.
+
+### Other changes in these products
+
+- `mem=5G` was removed from the kernel command line. It is an address cap, not
+  a size, and on this memory map it dropped the 3 GiB of RAM above 4 GiB. Boot
+  22 showed about 2 GB free in the DMA32 zone and 561 MB in the Normal zone.
+  `boot_a` is now written by the flasher, because the loader reads the command
+  line from the `boot.img` header.
+- `service.adb.tcp.port=5555` is set in the product so adbd listens on TCP.
+  The console answered ping and ARP but dropped TCP while `system_server` was
+  not yet registering the ethernet network.
+- The audio FMQ memfd is labelled with a device-owned type
+  (`ps4_audio_fmq_tmpfs`, via `type_transition ... tmpfs:file`).
+  `policycap memfd_class` is not declared in AOSP policy, so `memfd_file`
+  rules would be inert, and `se_freeze_test` freezes the public policy at
+  202604, so a new public type fails the build.
+- bootanimation may `getattr` the graphics device node. This removed 92
+  denials per boot.
+- Feature permission XMLs for ethernet, USB host, gamepad and the core
+  hardware set are installed in the vendor partition.
+- The host key is staged inside the tree for Soong's `adb_keys` module, which
+  rejects paths outside the source directory.
+
+### Known gap: the eng variant ships the debug ART runtime
+
+`PRODUCT_ART_TARGET_INCLUDE_DEBUG_BUILD := false` has no effect from the
+product makefile. `_import-node` clears every product variable before it
+includes each node, so `runtime_libart.mk` reads its own empty value and the
+`eng` rule selects `com.android.art.debug` (`libartd`). The Soong variable
+reads `false` while the make side still installs the debug apex. Compiled
+application code is unaffected, but the runtime's own work (class loading,
+GC) is slower. If boot 23 is still too slow, the upstream-native remedy is a
+`userdebug` build, which uses the release runtime.
+
+### Process notes
+
+- A flash was reported as complete when the chain had refused it: the staleness
+  check had stopped on an unchanged `boot.img`, and the monitor printed the
+  previous flash's log. The check now covers `super`, `vbmeta` and the system
+  image only, and every flash is verified by comparing each written partition
+  against the fresh package, whose timestamp must be newer than the images.
+- A file-watch filter that de-duplicated with `awk` buffered its output until
+  the stream ended, so a `system_server` death produced no alert.
+- Audit findings are checked against source before they are applied. Three
+  were wrong: no HAL beyond health was fatal (the power HAL was), a missing
+  init rc, and the BGRA client target.
+
+### Next
+
+Boot 23 carries the compiled image. Check that `system_server` passes
+`RebootReadinessManagerService` and reaches `boot_completed`, that adb answers
+on TCP once the ethernet network registers, and what the framework Watchdog
+reports if it fires again. Remaining items: measure and tune the converter,
+review the vold storage-guard denial, and decide on the `userdebug` variant.
+

@@ -35,3 +35,9 @@
 /system/vendor/odm/etc/selinux/odm_service_contexts u:object_r:vendor_service_contexts_file:s0
 /system/vendor/odm/etc/selinux/odm_hwservice_contexts u:object_r:hwservice_contexts_file:s0
 /system/vendor/odm/etc/selinux/odm_mac_permissions\.xml u:object_r:mac_perms_file:s0
+
+# Partitions the PS4 storage guard reads to establish BOOT28 disk identity.
+# ueventd applies file_contexts to the by-name symlinks as well as the device
+# node, which is why the userdata/metadata entries above already work.
+/dev/block/by-name/GBRUNCH u:object_r:ps4_identity_block_device:s0
+/dev/block/by-name/GBVENDOR u:object_r:ps4_identity_block_device:s0

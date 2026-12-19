@@ -1,0 +1,14 @@
+# The PS4 storage guard confirms BOOT28 disk identity by stat()ing the GBRUNCH and
+# GBVENDOR partitions before admitting a disk. Those two nodes are the generic
+# `block_device` type, so the probe is denied and AllowDisk() can never succeed:
+#   avc: denied { getattr } for comm="binder:306_2" path="/dev/block/sdb11"
+#   scontext=u:r:vold:s0 tcontext=u:object_r:block_device:s0 tclass=blk_file
+# Give the two identity partitions their own type and grant vold exactly the one
+# permission that was denied. Deliberately narrow: if the guard later needs to read
+# a superblock rather than stat the node, that is a separate, reviewed change.
+type ps4_identity_block_device, dev_type;
+
+allow vold ps4_identity_block_device:blk_file getattr;
+
+# Nothing else on the device has any business touching these partitions.
+neverallow { domain -vold -init -ueventd } ps4_identity_block_device:blk_file ~getattr;

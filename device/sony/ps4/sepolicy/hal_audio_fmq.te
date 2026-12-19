@@ -1,0 +1,18 @@
+# Label for the FMQ message-queue memfds the audio HAL creates for its clients.
+#
+# The type is device-owned on purpose: the platform public policy is frozen at 202604
+# (se_freeze_test), so it cannot gain a new public type, and nothing platform-side has to
+# name this one. The client grant below is made from this vendor policy through the
+# public hal_audio_client attribute.
+#
+# The label comes from a type_transition on tmpfs:file because these memfds live on the
+# kernel's internal tmpfs and `fs_use_trans tmpfs` assigns their type from the creating
+# domain. A memfd_file rule would do nothing here: the kernel only labels memfd inodes as
+# memfd_file when the policy declares `policycap memfd_class`, which AOSP does not.
+type ps4_audio_fmq_tmpfs, file_type;
+
+type_transition hal_audio_default tmpfs:file ps4_audio_fmq_tmpfs;
+allow hal_audio_default ps4_audio_fmq_tmpfs:file { getattr map read write };
+
+# The queue fds travel back over binder to audioserver, which reads, writes and maps them.
+allow hal_audio_client ps4_audio_fmq_tmpfs:file { getattr map read write };

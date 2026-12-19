@@ -7,42 +7,28 @@ and mouse support, a terminal and a Linux VM.
 
 ## Where the project stands
 
-**18 December 2026** · Physical tests on a Baikal console reach Android
-userspace every time. The kernel starts, Android mounts the verified system
-image and the external SSD's data partitions, and the graphics services start
-and stay up. The console holds the same kernel for as long as we leave it
-running while Android restarts one process about every 39 seconds. We have
-not reached the startup menu on this Android 17 build yet.
+**19 December 2026** · Physical tests on a Baikal console now show the boot
+logo on the TV, and Android's system server stays up for minutes instead of
+seconds. The startup menu is not reached yet.
 
-The restart has one cause with four instances. Android's app process launcher
-connects each Java class to its native graphics code at startup, and the
-runtime aborts the whole process when the two halves disagree about a
-method's name or its arguments. Four such disagreements have been found, each
-confirmed from a crash report on the console rather than inferred:
-`Bitmap.nativeSkipFromParcel`, an `ImageDecoder` constructor, the signature
-of `ImageDecoder.nDecodeBitmap`, and the signature of
-`RenderNode.callPositionChanged2`. All four are fixed.
+The earlier restart loop came from four mismatches between Java classes and
+their native graphics code, all fixed and confirmed on the console. Four more
+faults surfaced behind them, each read from a crash report or a dropbox entry
+on the drive:
 
-An earlier version of this section said a source check made this class of
-fault unable to reach the console again. That was wrong: two further
-instances reached it afterwards, because the check itself had defects. It
-read only a class named by a string literal, so the forty-four files that
-name their class through a constant went unchecked, and it compared a
-method's name without comparing its signature — which is exactly how the
-third and fourth instances passed. Both are fixed, along with three narrower
-defects, and each fix is covered by a test that fails without it. The check
-now reproduces the fourth abort from source alone. A sweep of every
-registration table in the graphics, core and media layers — 190 tables —
-reports no remaining disagreement.
+1. No health service, which made `system_server` exit at about two minutes.
+2. A graphics format Skia cannot import, which made SurfaceFlinger abort every
+   five seconds. The display now takes an RGBA target and converts each frame
+   for the PS4's scanout hardware.
+3. No power service, which made `HintManagerService` throw a null pointer at
+   133 seconds.
+4. No precompiled code. The `eng` build defaults turn dexpreopt off, so the
+   framework ran interpreted and the framework Watchdog killed `system_server`
+   at 296 seconds.
 
-The images carrying all four fixes are built and written to the test drive.
-They have not been tested on hardware yet.
-
-An earlier BOOT28 experiment reached a desktop with bugs. This project uses
-a separate Android 17 source tree and a rebuilt graphics stack. We're tracking
-its progress independently.
-
-[Current build and retest plan](docs/HANDOFF.md#current-checkpoint) · [Build guide](BUILDING.md) · [Architecture](docs/ARCHITECTURE.md) · [Compiler diagnostics](docs/BUILD-DEPRECATIONS.md)
+The image that fixes the fourth is written to the test drive and has not been
+booted. One known gap remains: the `eng` variant ships the debug ART runtime,
+which the product cannot override.
 
 ### What failed on the console
 
@@ -85,7 +71,7 @@ Display               PS4 Composer3 → DRM/KMS → HDMI
 ```
 
 All five Mesa libraries passed Android's ELF checks and matched their
-packed copies. Nine host graphics tests passed. The product leaves HWUI and
+packed copies. Ten host graphics tests passed (including the RGBA scanout converter). The product leaves HWUI and
 SurfaceFlinger renderer choices in place. Driver loading, hardware buffer
 sharing, presentation and conformance need runtime evidence before the
 product can advertise Vulkan features or force a renderer.

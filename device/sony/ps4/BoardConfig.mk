@@ -43,7 +43,7 @@ BOARD_AVB_SYSTEM_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
 BOARD_AVB_DISABLE_HASHTREE_FOR_ENG := false
 
 # Keep the Android boot-container command line aligned with the external loader bundle.
-BOARD_KERNEL_CMDLINE += console=tty0 panic=0 mem=5G ignore_loglevel loglevel=8 \
+BOARD_KERNEL_CMDLINE += console=tty0 panic=0 ignore_loglevel loglevel=8 \
     printk.devkmsg=on printk.time=1 log_buf_len=8M drm.debug=0x1e \
     androidboot.hardware=android-desktop \
     androidboot.hardware.platform=android-desktop \

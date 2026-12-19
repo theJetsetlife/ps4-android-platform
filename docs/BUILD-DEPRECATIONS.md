@@ -934,7 +934,36 @@ getDeviceHalManifest: -2 VINTF parse error: Cannot resolve path /vendor/manifest
 `/vendor/etc/vintf/manifest.xml`; `check-vintf-all` passes. These lines appear
 in every build, including those that produced working images.
 
-The processor change alters no bytecode, so product 17's `super` was
-byte-identical to product 16's and the updater wrote zero bytes to that slot
-while reporting a full readback match. A zero-byte write is the expected
-result of an unchanged payload, not a skipped one.
+Product 17 did not build partition images. Its log ends at `check-vintf-all`
+(step 438 of 456) and contains no `Target super fs image`, `Target vbmeta
+image` or `build_super_image` step, all of which appear in the product 15, 16
+and 18 logs. The packaging step therefore reused product 16's artifacts, and
+the updater wrote zero bytes to `super` because the bytes already matched. Zero
+bytes written meant nothing new was built, not that an unchanged payload was
+rewritten. The warning count above is still sound -- it comes from the 61
+recompiled javac shards -- and product 18's full image build confirmed it
+again with none. The build chain now refuses to flash unless the image steps
+ran in the log and each image file is newer than the start of the build.
+
+## Eng defaults that disable dexpreopt and select the debug ART runtime
+
+`build/make/target/product/runtime_libart.mk` sets
+`OVERRIDE_DISABLE_DEXOPT_ALL ?= true` for the `eng` variant, which disables all
+build-time dexpreopt and on-device dexopt. On this CPU that left the whole
+framework interpreted and the framework Watchdog killed `system_server`. The
+product now sets `OVERRIDE_DISABLE_DEXOPT_ALL := false`. The same file selects
+`com.android.art.debug` for `eng` unless `PRODUCT_ART_TARGET_INCLUDE_DEBUG_BUILD`
+is `false`, but that variable cannot be set from the product makefile: the
+node importer clears product variables before each include. The image still
+installs the debug apex. The build chain prints this as a note and does not
+block on it.
+
+## Build checks added to the flash chain
+
+The chain refuses to flash when any of these fail: the image steps did not
+run in the log; the images predate the build; the health or power HAL binary
+or its VINTF fragment is missing; `libps4_scanout.so` lacks the converter
+symbol; the image has no boot image or fewer than 50 odex/vdex files;
+`service.adb.tcp.port` is absent from `build.prop`; or the loader command
+line still carries `mem=5G`.
+

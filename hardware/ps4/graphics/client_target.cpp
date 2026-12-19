@@ -30,6 +30,12 @@ int ps4_release_client_target(ps4_client_target *slot) {
             return status;
         slot->framebuffer = 0;
     }
+    if (slot->converter) {
+        int status = ps4_converter_destroy(slot->kms_fd, slot->converter);
+        slot->converter = nullptr;
+        if (status)
+            slot->cleanup_error = status;
+    }
     int status = mapper_status(slot->mapper->v5.freeBuffer(slot->buffer));
     if (!status)
         *slot = {};
@@ -53,7 +59,7 @@ int ps4_import_client_target(ps4_client_target *slot, const AIMapper *mapper,
     ps4_import_result result = {};
     status = ps4_import_minigbm(fd, imported, &result);
     *slot = {mapper, imported, display, fd, result.framebuffer, result.cleanup_error,
-             result.width, result.height, 0};
+             result.width, result.height, 0, result.converter};
     if (status) {
         int cleanup = ps4_release_client_target(slot);
         slot->cleanup_error = result.cleanup_error ? result.cleanup_error : cleanup;
@@ -122,6 +128,25 @@ int ps4_resolve_target(ps4_target_cache *cache, int32_t index, const native_hand
     return 0;
 }
 
+int ps4_convert_target(ps4_target_cache *cache, uint32_t framebuffer) {
+    if (!cache || !framebuffer)
+        return -EINVAL;
+    auto convert = [&](ps4_client_target &t) {
+        return t.framebuffer == framebuffer && t.converter ? ps4_converter_run(t.converter) : 1;
+    };
+    for (int32_t i = 0; i < cache->count; ++i) {
+        int status = convert(cache->slots[i]);
+        if (status <= 0)
+            return status;
+    }
+    for (auto &t : cache->displaced) {
+        int status = convert(t);
+        if (status <= 0)
+            return status;
+    }
+    return 0;
+}
+
 int ps4_clear_targets(ps4_target_cache *cache) {
     if (!cache || cache->count < 0 || (cache->count && !cache->slots))
         return -EINVAL;
@@ -146,9 +171,14 @@ int ps4_clear_closed_targets(ps4_target_cache *cache) {
     // Closing the DRM file releases its framebuffer registrations. Any
     // remaining driver references belong to the kernel.
     cache->scratch.framebuffer = 0;
-    for (auto &target : cache->displaced)
+    cache->scratch.kms_fd = -1;
+    for (auto &target : cache->displaced) {
         target.framebuffer = 0;
-    for (int32_t i = 0; i < cache->count; ++i)
+        target.kms_fd = -1;
+    }
+    for (int32_t i = 0; i < cache->count; ++i) {
         cache->slots[i].framebuffer = 0;
+        cache->slots[i].kms_fd = -1;
+    }
     return ps4_clear_targets(cache);
 }

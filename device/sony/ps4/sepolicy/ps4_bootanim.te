@@ -1,0 +1,4 @@
+# libEGL's loader stats the primary DRM node while choosing the render device for
+# the boot animation. Only the stat is needed; the render node is already allowed
+# through gpu_device.
+allow bootanim graphics_device:chr_file getattr;

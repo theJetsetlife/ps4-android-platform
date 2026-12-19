@@ -3,6 +3,7 @@
 
 struct AIMapper;
 struct native_handle;
+struct ps4_converter;
 
 #ifdef __cplusplus
 extern "C" {
@@ -19,6 +20,8 @@ struct ps4_client_target {
     int cleanup_error;
     uint32_t width, height;
     uint64_t command_sequence;
+    /* Non-null when framebuffer is a scanout copy of the client target. */
+    struct ps4_converter *converter;
 };
 
 /* raw is borrowed during import. On any error, release a populated slot
@@ -50,6 +53,9 @@ struct ps4_target_cache {
  * slot update. A connection_error requires teardown before further imports. */
 int ps4_resolve_target(struct ps4_target_cache *cache, int32_t slot,
                        const struct native_handle *raw, uint32_t *framebuffer);
+/* Fill the scanout buffer behind framebuffer from its client target. A
+ * framebuffer without a converter needs no work. Display thread only. */
+int ps4_convert_target(struct ps4_target_cache *cache, uint32_t framebuffer);
 /* Collect displaced targets after retirement. Clear after display disable.
  * Keep storage alive and retry clear on failure. */
 int ps4_collect_targets(struct ps4_target_cache *cache);
