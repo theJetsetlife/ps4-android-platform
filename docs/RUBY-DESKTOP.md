@@ -1,5 +1,33 @@
 # Ruby Desktop compatibility on PS4
 
+## Product 29: confirmed launcher crash
+
+Product 29 reached `sys.boot_completed=1` at 143.65 seconds on the PS4 Slim.
+The HOME role selected the locked `NexusLauncherRelease` package. Starting it
+showed a black home surface, and logcat recorded repeated crashes in its recent
+task preloader. The crash was not an AOSP launcher fallback.
+
+The launcher’s private `GroupedTaskInfo` reader consumes a trailing
+`TaskIdToExtraInfo` parcelable and dereferences its `info` map. Android 17
+Shell’s `GroupedTaskInfo` writer ends after the minimized-task ID array. This
+schema mismatch leaves the Ruby metadata null; the observed exceptions include
+a null `TaskIdToExtraInfo.info` in `GroupedTaskInfo.getExtraInfoById`. The
+launcher APK matches the pinned 17068098 input, so the proposed fix is in the
+framework producer, preserving the signed Ruby desktop.
+
+[`ruby-grouped-taskinfo-extras.patch`](../patches/android17/ruby-grouped-taskinfo-extras.patch)
+adds the expected per-task payload to the Shell parcel writer and a focused
+round-trip regression test. It is prepared only: the AOSP source checkout was
+unavailable on the host, so the patch has not been applied, compiled or run.
+Do not treat the black surface as fixed until the Shell unit test and targeted
+build pass, followed by a fresh PS4 boot that verifies Home, app drawer,
+keyboard/mouse navigation, recent tasks and idle/wake behavior.
+
+The operator then requested `adb reboot` and confirmed the console returned to
+Orbis. Android is currently off and ADB is expected to be unavailable. The
+earlier successful boot remains evidence that Product 29 can start Android; it
+does not establish a usable desktop.
+
 Product 28 diagnostic reached Ruby welcome. The earlier missing dimension
 and null WifiManager crashes did not recur in the observed run. Android
 validated Ethernet before the setup check-in failure. The image lacks

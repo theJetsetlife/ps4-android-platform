@@ -7,19 +7,28 @@ host tests passed, including the cleanroom-pinned ACK source check. The packed
 system verifier, AVB checks, `check-vintf-all`, product packaging and raw
 readback checks passed. The 19,858,980,864-byte release raw was created.
 The `wificond` verifier path was corrected to its `system_ext/bin` install.
+Product 29 then booted Android on the PS4 Slim and reported
+`sys.boot_completed=1` at 143.65 seconds.
 
 The operator-authorized Product 29 update was written to the identified MX500.
 The installer checked all input digests, read back super, boot_a, init_boot_a,
 vbmeta_a, EFI-SYSTEM, metadata and userdata, and retained the GPT. It recreated
-userdata and grew ext4 to 32 GiB. The boot watcher is active at
-`work/boot29/watch.py`, positioned after Product 28 netconsole output and
-waiting for Product 29's vbmeta digest. The disk is still attached to the
-laptop, so no Product 29 kernel output or physical boot result exists yet.
+userdata and grew ext4 to 32 GiB. The PS4 booted Android; after the launcher
+investigation the operator requested `adb reboot` and confirmed that the
+console returned to Orbis. Android is now off and ADB is unavailable by design.
+Netconsole ended with `reboot: machine restart`; it has no later Android boot
+records. Do not treat that as a new Android boot failure.
 
-After transfer and power-on, follow `journalctl --user -fu ps4-product29-watch`.
-Verify Android boot, AC-only health reporting, Ruby setup, local search,
-launcher stability and input. The image must still prove the desktop on the
-PS4. Keep the authenticated ADB key and diagnostic kernel provenance.
+The offline review found a confirmed parcel-schema mismatch: Android 17 Shell's
+`GroupedTaskInfo` writer omits the trailing `TaskIdToExtraInfo` object that the
+locked Ruby launcher reads. The resulting null metadata crashes Ruby's recent
+task preloader and leaves the Home surface black. A focused framework patch is
+prepared at `patches/android17/ruby-grouped-taskinfo-extras.patch`; it is not
+applied to the AOSP checkout, compiled or tested. The AOSP source tree is not
+currently available on the host. Once available, check the exact base, apply
+the patch, run the focused Shell unit test and build the shared Shell target
+before preparing another image. Then retest Home, app drawer, input, idle/wake
+and the remaining hardware checks on a clean Android boot.
 
 ### Product 29 acceptance
 

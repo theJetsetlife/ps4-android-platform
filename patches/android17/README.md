@@ -1,5 +1,22 @@
 # Android 17 integration patches
 
+## Ruby launcher recent-task parcel contract
+
+[`ruby-grouped-taskinfo-extras.patch`](ruby-grouped-taskinfo-extras.patch)
+targets the Android 17 `frameworks/base` Shell shared class
+`GroupedTaskInfo` and its unit test. Product 29 logcat showed the locked Ruby
+launcher crashing in recent-task preloading because its reader expects a
+trailing `TaskIdToExtraInfo`, while the Android 17 writer ends after
+`mMinimizedTaskIds`. The patch adds this payload and tests metadata retrieval
+and parcel consumption, including grouped tasks.
+
+The patch has not been applied to the build checkout or compiled. Check it
+against the exact Android 17 r1 source before applying. Run
+`atest WMShellUnitTests:GroupedTaskInfoTest` and build the shared Shell target
+before regenerating an image. A successful host round trip does not prove that
+the locked launcher works at runtime; verify Home, the app drawer and recent
+tasks on a clean PS4 boot.
+
 ## Product 29 batteryless status bar
 
 Apply [the SystemUI patch](systemui-batteryless.patch) from frameworks/base

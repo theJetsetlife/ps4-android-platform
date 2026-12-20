@@ -1,0 +1,261 @@
+--- a/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/GroupedTaskInfo.java
++++ b/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/GroupedTaskInfo.java
+@@ -25,6 +25,7 @@
+ import android.app.TaskInfo;
+ import android.os.Parcel;
+ import android.os.Parcelable;
++import android.util.SparseArray;
+ 
+ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+@@ -110,6 +111,12 @@
+      */
+     @Nullable
+     protected final List<GroupedTaskInfo> mGroupedTasks;
++
++    /**
++     * Per-task metadata consumed by the Ruby launcher through the shared Shell parcel contract.
++     */
++    @NonNull
++    private final TaskIdToExtraInfo mTaskExtras;
+ 
+     /**
+      * Create new for a stack of fullscreen tasks
+@@ -171,6 +178,7 @@
+         mSplitBounds = splitBounds;
+         mType = type;
+         mMinimizedTaskIds = minimizedFreeformTaskIds;
++        mTaskExtras = createTaskExtras(tasks);
+         ensureAllMinimizedIdsPresent(tasks, minimizedFreeformTaskIds);
+     }
+ 
+@@ -182,6 +190,19 @@
+         mSplitBounds = null;
+         mType = TYPE_MIXED;
+         mMinimizedTaskIds = null;
++        mTaskExtras = createTaskExtras(null);
++    }
++
++    @NonNull
++    private static TaskIdToExtraInfo createTaskExtras(@Nullable List<TaskInfo> tasks) {
++        SparseArray<ExtraTaskInfo> info = new SparseArray<>(tasks == null ? 0 : tasks.size());
++        if (tasks != null) {
++            for (TaskInfo task : tasks) {
++                info.put(task.taskId, new ExtraTaskInfo(
++                        task.lastActiveTime, /* cornerRadius = */ 0f));
++            }
++        }
++        return new TaskIdToExtraInfo(info);
+     }
+ 
+     private void ensureAllMinimizedIdsPresent(
+@@ -208,6 +229,8 @@
+         mSplitBounds = parcel.readTypedObject(SplitBounds.CREATOR);
+         mType = parcel.readInt();
+         mMinimizedTaskIds = parcel.createIntArray();
++        TaskIdToExtraInfo taskExtras = parcel.readTypedObject(TaskIdToExtraInfo.CREATOR);
++        mTaskExtras = taskExtras != null ? taskExtras : createTaskExtras(mTasks);
+     }
+ 
+     /**
+@@ -270,6 +293,23 @@
+         } else {
+             return mTasks;
+         }
++    }
++
++    /**
++     * Returns optional metadata for a task in this group.
++     */
++    @Nullable
++    public ExtraTaskInfo getExtraInfoById(int taskId) {
++        if (mType == TYPE_MIXED) {
++            for (GroupedTaskInfo groupedTask : mGroupedTasks) {
++                ExtraTaskInfo extraInfo = groupedTask.getExtraInfoById(taskId);
++                if (extraInfo != null) {
++                    return extraInfo;
++                }
++            }
++            return null;
++        }
++        return mTaskExtras.info.get(taskId);
+     }
+ 
+     /**
+@@ -416,6 +456,7 @@
+         parcel.writeTypedObject(mSplitBounds, flags);
+         parcel.writeInt(mType);
+         parcel.writeIntArray(mMinimizedTaskIds);
++        parcel.writeTypedObject(mTaskExtras, flags);
+     }
+ 
+     @Override
+--- /dev/null
++++ b/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/ExtraTaskInfo.java
+@@ -0,0 +1,62 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.wm.shell.shared;
++
++import android.os.Parcel;
++import android.os.Parcelable;
++
++/** Optional task metadata shared with desktop launchers. */
++public final class ExtraTaskInfo implements Parcelable {
++    public long lastFocusedTime;
++    public float cornerRadius;
++
++    public ExtraTaskInfo() {}
++
++    public ExtraTaskInfo(long lastFocusedTime, float cornerRadius) {
++        this.lastFocusedTime = lastFocusedTime;
++        this.cornerRadius = cornerRadius;
++    }
++
++    private ExtraTaskInfo(Parcel parcel) {
++        lastFocusedTime = parcel.readLong();
++        cornerRadius = parcel.readFloat();
++    }
++
++    @Override
++    public void writeToParcel(Parcel parcel, int flags) {
++        parcel.writeLong(lastFocusedTime);
++        parcel.writeFloat(cornerRadius);
++    }
++
++    @Override
++    public int describeContents() {
++        return 0;
++    }
++
++    public static final Parcelable.Creator<ExtraTaskInfo> CREATOR =
++            new Parcelable.Creator<>() {
++                @Override
++                public ExtraTaskInfo createFromParcel(Parcel parcel) {
++                    return new ExtraTaskInfo(parcel);
++                }
++
++                @Override
++                public ExtraTaskInfo[] newArray(int size) {
++                    return new ExtraTaskInfo[size];
++                }
++            };
++}
+--- /dev/null
++++ b/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/TaskIdToExtraInfo.java
+@@ -0,0 +1,70 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.wm.shell.shared;
++
++import android.os.BadParcelableException;
++import android.os.Parcel;
++import android.os.Parcelable;
++import android.util.SparseArray;
++
++/** Maps task ids to optional metadata for shared Shell parcelables. */
++public final class TaskIdToExtraInfo implements Parcelable {
++    public final SparseArray<ExtraTaskInfo> info;
++
++    public TaskIdToExtraInfo(SparseArray<ExtraTaskInfo> info) {
++        this.info = info;
++    }
++
++    private TaskIdToExtraInfo(Parcel parcel) {
++        int size = parcel.readInt();
++        if (size < 0) {
++            throw new BadParcelableException("Negative task metadata count: " + size);
++        }
++        info = new SparseArray<>(size);
++        for (int i = 0; i < size; i++) {
++            info.put(parcel.readInt(), ExtraTaskInfo.CREATOR.createFromParcel(parcel));
++        }
++    }
++
++    @Override
++    public void writeToParcel(Parcel parcel, int flags) {
++        int size = info.size();
++        parcel.writeInt(size);
++        for (int i = 0; i < size; i++) {
++            parcel.writeInt(info.keyAt(i));
++            info.valueAt(i).writeToParcel(parcel, flags);
++        }
++    }
++
++    @Override
++    public int describeContents() {
++        return 0;
++    }
++
++    public static final Parcelable.Creator<TaskIdToExtraInfo> CREATOR =
++            new Parcelable.Creator<>() {
++                @Override
++                public TaskIdToExtraInfo createFromParcel(Parcel parcel) {
++                    return new TaskIdToExtraInfo(parcel);
++                }
++
++                @Override
++                public TaskIdToExtraInfo[] newArray(int size) {
++                    return new TaskIdToExtraInfo[size];
++                }
++            };
++}
+--- a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/recents/GroupedTaskInfoTest.kt
++++ b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/recents/GroupedTaskInfoTest.kt
+@@ -161,6 +161,8 @@
+         assertThat(taskInfoFromParcel.isBaseType(TYPE_FULLSCREEN)).isTrue()
+         assertThat(taskInfoFromParcel.taskInfo1?.taskId).isEqualTo(1)
+         assertThat(taskInfoFromParcel.taskInfo2).isNull()
++        assertThat(taskInfoFromParcel.getExtraInfoById(1)?.lastFocusedTime).isEqualTo(1000L)
++        assertThat(parcel.dataPosition()).isEqualTo(parcel.dataSize())
+     }
+ 
+     @Test
+@@ -242,8 +244,11 @@
+             .isEqualTo(arrayOf(5).toIntArray())
+         for (i in 1..6) {
+             assertThat(taskInfoFromParcel.containsTask(i)).isTrue()
++            assertThat(taskInfoFromParcel.getExtraInfoById(i)?.lastFocusedTime)
++                .isEqualTo(i * 1000L)
+         }
+         assertThat(taskInfoFromParcel.taskInfoList).hasSize(taskInfo.taskInfoList.size)
++        assertThat(parcel.dataPosition()).isEqualTo(parcel.dataSize())
+     }
+ 
+     @Test
+@@ -316,6 +321,7 @@
+     private fun createTaskInfo(id: Int) =
+         ActivityManager.RecentTaskInfo().apply {
+             taskId = id
++            lastActiveTime = id.toLong() * 1000L
+             token = WindowContainerToken(mock(IWindowContainerToken::class.java))
+         }
+ 

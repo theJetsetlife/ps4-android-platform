@@ -7,48 +7,43 @@ and mouse support, a terminal and a Linux VM.
 
 ## Where the project stands
 
-**19 December 2026 · Product 29 is built and installed, awaiting its PS4 boot.**
-The first attempt lost HDMI and sent no kernel messages. The second used a
-[diagnostic ACK kernel](docs/HANDOFF.md#product-28-diagnostic) with netconsole
-ahead of AMDGPU and SAMU excluded. Android completed boot around 151 seconds
-and displayed “Hi there” at 1920×1080. The animation ran once for 96.8 seconds.
-The first failure remains unexplained.
+**19 December 2026 · Product 29 booted Android on the PS4 Slim.**
+`sys.boot_completed=1` arrived at 143.65 seconds, and the desktop user was
+provisioned for offline use. Product 29 passed 125 host tests, packed-image
+and AVB checks, and was installed on the identified MX500 with partition
+readback. `/data` was recreated and resized to 32 GiB.
 
-Product 29 passed 125 host tests, packed-image and AVB checks, and was written
-to the identified MX500 with partition readback. `/data` was recreated and
-resized to 32 GiB. The boot watcher is armed for the operator's transfer and
-power-on. The new image still needs a physical boot, completed setup and a
-usable Ruby desktop.
+The desktop is not usable yet. The selected Home role is the locked Ruby
+`NexusLauncherRelease`, but its task-list preloader crashes while reading
+recent-task metadata from Android Shell. The AOSP Android 17 Shell parcel
+does not include the trailing `TaskIdToExtraInfo` object that this Ruby
+launcher expects. This is why the home surface can go black and the app drawer
+never becomes usable; the device is not falling back to the AOSP launcher.
+A focused framework patch is prepared in
+[`patches/android17/ruby-grouped-taskinfo-extras.patch`](patches/android17/ruby-grouped-taskinfo-extras.patch).
+It has not yet been applied to the build tree or compiled.
 
-The offline wizard stopped on wallpaper while trying to launch a missing
-Google services screen. Marking the ENG owner provisioned over ADB allowed
-Android Settings to open. SetupWizard still held the Home role.
+After `adb reboot`, the console returned to Orbis. Android is currently off,
+so ADB and live Android services are unavailable until the operator starts the
+Android loader again. The latest Android session had completed boot; this
+reboot did not produce evidence of an Android kernel boot failure.
 
-The desktop is still blocked. The signed launcher tried to create a search
-session with no Android search UI service. Two earlier taskbar crashes and
-two SystemUI input timeouts also need retesting. Product 29 adds local app
-search and selects gesture navigation for Ruby. The signed APKs are unchanged.
-
-The console correctly reported AC power and no battery. Setup still read
-the numeric level of zero and refused to proceed. The new health service
-reports 100 only when AC is online and the battery is absent. A SystemUI
-patch handles the question mark drawn separately from the status icon list.
-
-Ethernet passed Android Internet validation. Setup’s slow-connection screen
-coincided with a failed account check-in and a missing device identifier.
+Product 29 adds local app search and selects gesture navigation for Ruby.
+Ethernet passed Android Internet validation during setup. The slow-connection
+page coincided with a failed account check-in and missing device identifier;
 Google services are absent. Wi-Fi exposed `wlan0`, but its generic vendor HAL
-failed to start. The next image uses Android’s existing-interface path.
+failed to start. The image uses Android's existing-interface path, while
 MT7668 calibration data remains missing. Bluetooth reached ON. Wi-Fi
 association and Bluetooth pairing still need testing.
 
-One SystemUI startup ANR appears in Product 27 DropBox at 171 seconds, during
-heavy boot CPU load. It did not repeat in the retained reports. Product 27 has
-no native tombstone; the earlier Boot 25 `libhwui` bitmap crash was fixed in
-Product 26. AudioServer's earlier crashes came from missing AIDL audio
-services. Product 27 started those services; its final AudioServer `SIGKILL`
-was part of an orderly shutdown, not a crash. HDMI audio playback remains
-untested. All 121 host tests pass when the separately pinned kernel source tree
-and built product output are supplied. The completed `droid` log contains 1,269 AOSP
+The health service reports AC power, no battery and level 100. Confirm the
+question-mark battery indicator is gone on a fresh Android boot. The earlier
+taskbar and SystemUI input issues also need rechecking after the launcher fix.
+
+AudioServer's earlier crashes came from missing AIDL audio services. Product
+27 started those services; its final AudioServer `SIGKILL` was part of an
+orderly shutdown, not a crash. HDMI audio playback remains untested. Product
+29 passed all 125 host tests. Its completed `droid` log contains 1,269 AOSP
 API documentation warnings and no PS4-owned compiler warnings. See the
 [compiler diagnostics](docs/BUILD-DEPRECATIONS.md) report.
 
