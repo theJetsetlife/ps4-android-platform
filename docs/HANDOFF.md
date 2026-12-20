@@ -33,6 +33,15 @@ window remained visible and focused 134 s after wake. No new crash or
 sleep event appeared. Kernel DP clock-recovery errors
 during modesets still warrant checking HDMI on physical wake.
 
+After offline name and lock setup the console showed wallpaper alone.
+SetupWizard's GoogleServicesWrapper requested
+`com.google.android.gms.auth.GOOGLE_SERVICES`, which resolved to no
+activity. Device provisioning and user 10 setup flags both remained zero.
+Settings immediately finished. After the authorized ENG offline skip set
+`device_provisioned` and user 10 `user_setup_complete` to 1, Settings drew
+and retained focus. SetupWizard still held HOME. This proves access to a
+normal Android application, not completion of the signed setup flow.
+
 The taskbar crashed twice in the three-button controller and SystemUI had
 two input ANRs. Neither repeated in the observed welcome-screen interval
 after selecting gestures. Direct Home launch then produced six UiThreadHelper

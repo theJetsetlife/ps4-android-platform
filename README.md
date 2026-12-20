@@ -14,6 +14,10 @@ ahead of AMDGPU and SAMU excluded. Android completed boot around 151 seconds
 and displayed “Hi there” at 1920×1080. The animation ran once for 96.8 seconds.
 The first failure remains unexplained.
 
+The offline wizard stopped on wallpaper while trying to launch a missing
+Google services screen. Marking the ENG owner provisioned over ADB allowed
+Android Settings to open. SetupWizard still held the Home role.
+
 The desktop is still blocked. The signed launcher tried to create a search
 session with no Android search UI service. Two earlier taskbar crashes and
 two SystemUI input timeouts also need retesting. Product 29 adds local app
