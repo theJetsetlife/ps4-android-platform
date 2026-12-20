@@ -643,7 +643,7 @@ def verify_system(out, product, security_patch, adb_key=None):
     compare("vendor/bin/hw/android.hardware.health-service.ps4")
     compare("vendor/etc/init/health.rc")
     compare("vendor/etc/vintf/manifest/health.xml")
-    compare("bin/wificond")
+    compare("system_ext/bin/wificond")
     compare("vendor/bin/hw/wpa_supplicant")
     compare("vendor/etc/vintf/manifest/android.hardware.wifi.supplicant.xml")
     compare("lib64/libhwui.so")
