@@ -17,11 +17,11 @@ framework producer, preserving the signed Ruby desktop.
 
 [`ruby-grouped-taskinfo-extras.patch`](../patches/android17/ruby-grouped-taskinfo-extras.patch)
 adds the expected per-task payload to the Shell parcel writer and a focused
-round-trip regression test. It is prepared only: the AOSP source checkout was
-unavailable on the host, so the patch has not been applied, compiled or run.
-Do not treat the black surface as fixed until the Shell unit test and targeted
-build pass, followed by a fresh PS4 boot that verifies Home, app drawer,
-keyboard/mouse navigation, recent tasks and idle/wake behavior.
+round-trip regression test. The patch is applied to the local Android 17 checkout.
+The shared Shell library and WMShellUnitTests APK compiled. Inspection of the
+compiled writer shows a typed metadata object immediately after the minimized
+task IDs. Run the test on Android and verify Ruby Home, the app drawer,
+keyboard and mouse navigation, recent tasks and idle/wake on the Slim.
 
 The operator then requested `adb reboot` and confirmed the console returned to
 Orbis. Android is currently off and ADB is expected to be unavailable. The

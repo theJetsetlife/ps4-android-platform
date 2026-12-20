@@ -48,8 +48,18 @@ capture "Bluetooth adapter and pairing state" adb -s "$serial" shell dumpsys blu
 capture "battery and power state" adb -s "$serial" shell dumpsys battery
 capture "input devices" adb -s "$serial" shell dumpsys input
 if [[ $enable_wifi == --enable-wifi ]]; then
+    capture "SDIO driver bindings" adb -s "$serial" shell 'ls -l /sys/bus/sdio/devices/*/driver'
+    capture "MT7668 calibration file metadata" adb -s "$serial" shell \
+        stat /data/nvram/APCFG/APRDEB/WIFI
+    capture "cached results before enabling Wi-Fi" adb -s "$serial" shell cmd wifi list-scan-results
     capture "request Wi-Fi enable" adb -s "$serial" shell svc wifi enable
     sleep 8
+    capture "Wi-Fi adapter status" adb -s "$serial" shell cmd wifi status
+    capture "request Wi-Fi scan" adb -s "$serial" shell cmd wifi start-scan
+    sleep 10
+    capture "scan results including age" adb -s "$serial" shell cmd wifi list-scan-results
+    capture "kernel radio messages" adb -s "$serial" shell \
+        'dmesg | grep -iE "mt7668|wlan|cfg80211|nvram|sdio|bluetooth|hci0"'
     capture "Wi-Fi state after enable request" adb -s "$serial" shell dumpsys wifi
     capture "wlan0 link after enable request" \
         adb -s "$serial" shell ip -details link show dev wlan0

@@ -25,10 +25,18 @@ locked Ruby launcher reads. The resulting null metadata crashes Ruby's recent
 task preloader and leaves the Home surface black. A focused framework patch is
 prepared at `patches/android17/ruby-grouped-taskinfo-extras.patch`. It passes
 `git apply --check` against exact Android 17 r1 files fetched from the AOSP
-source MCP in an isolated fixture. It is not applied to the build checkout,
-compiled or tested. The AOSP source tree is not currently available on the
-host. Once available, apply it to the matching source, run the focused Shell
-unit test and build the shared Shell target before preparing another image.
+source MCP in an isolated fixture. The patch is now applied in the build checkout.
+WindowManager-Shell-shared and WMShellUnitTests built. Device tests remain
+pending. The MX500 is on the laptop with fresh 32 GiB data and 64 MiB metadata.
+Skip the first desktop image because it omitted the standard app layer.
+Use the subsequent handheld_product.mk build only after packed verification.
+The candidate keeps Product 29's booted kernel and selects the PlayStation 4
+model, desktop resources, 160 dpi and batteryless AC mode. AAPT2 showed
+“About device” in the newly linked Settings resources. Verify the displayed
+title, model and default device name after installation. The packed verifier
+checks the standard app APKs and the AOSP FULL user rules. Confirm Camera
+and Calendar appear for the foreground owner and open from Ruby's drawer.
+Check USB camera capture separately from app visibility.
 Then retest Home, app drawer, input, idle/wake and the remaining hardware
 checks on a clean Android boot.
 
@@ -61,6 +69,15 @@ enabled. The kernel interface and board-calibration state were not captured in
 Product 29; the MT7668 calibration file remains missing from checked inputs.
 Bluetooth reported ON and had zero paired devices. These results do not
 establish a hardware radio fault.
+
+The embedded configuration extracted from Product 29's diagnostic bzImage
+(`8c53c39a07df6e1c60f55c22ff41e2276f193d8fdf8b89fda97b9af676cd851a`)
+has MT76X8, CFG80211, BT_MTK and BT_MTKSDIO built in. The firmware list
+includes MT7668 SDIO code. Check what binds after boot. With Android running,
+use `tools/capture_network_diagnostics.sh 10.0.0.21:5555 --enable-wifi`.
+Compare the cached and post-scan results and their ages. A permission error
+on the calibration file leaves its presence unknown. Verify association and
+Bluetooth pairing separately. Keep network captures local.
 
 One separate `scrcpy` attempt failed to create a `video/avc` encoder and then
 aborted its own app process. This is a screen-streaming codec limitation, not

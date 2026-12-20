@@ -12,17 +12,35 @@ PRODUCT_SYSTEM_SERVER_COMPILER_FILTER := speed
 PRODUCT_DEX_PREOPT_DEFAULT_COMPILER_FILTER := speed
 
 $(call inherit-product, $(SRC_TARGET_DIR)/product/desktop_common.mk)
+$(call inherit-product, $(SRC_TARGET_DIR)/product/large_screen_common.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
 # Supply first-stage /init and the Android ramdisk tools for init_boot.img.
 $(call inherit-product, $(SRC_TARGET_DIR)/product/generic_ramdisk.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/handheld_system.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/handheld_system_ext.mk)
-$(call inherit-product, $(SRC_TARGET_DIR)/product/aosp_product.mk)
+
+# Keep the standard apps (including Camera2 and Calendar) without inheriting
+# telephony_product.mk, sample APNs or the mobile data roaming default.
+$(call inherit-product, $(SRC_TARGET_DIR)/product/handheld_product.mk)
+$(call inherit-product-if-exists, frameworks/base/data/sounds/AllAudio.mk)
+PRODUCT_PRODUCT_PROPERTIES += ro.config.notification_sound?=pixiedust.ogg
+PRODUCT_PACKAGES += \
+    initial-package-stopped-states-aosp.xml \
+    messaging \
+    PhotoTable \
+    preinstalled-packages-platform-aosp-product.xml \
+    ThemePicker
+
+PRODUCT_USE_HSUM := true
+PRODUCT_CHARACTERISTICS := desktop
+PRODUCT_PACKAGE_OVERLAYS += device/sony/ps4/overlay
 
 PRODUCT_NAME := ps4_android
 PRODUCT_DEVICE := ps4
 PRODUCT_BRAND := Android
-PRODUCT_MODEL := PS4 Android Platform
+# PRODUCT_NAME and PRODUCT_DEVICE are internal lunch/build identifiers.
+# PRODUCT_MODEL supplies Android's user-facing model and default device name.
+PRODUCT_MODEL := PlayStation 4
 PRODUCT_SHIPPING_API_LEVEL := 37
 DEVICE_MANIFEST_FILE += device/sony/ps4/manifest.xml
 
@@ -148,6 +166,7 @@ ifneq ($(PS4_ADB_KEYS),)
 ifeq ($(wildcard $(PS4_ADB_KEYS)),)
 $(error PS4_ADB_KEYS names a file that does not exist: $(PS4_ADB_KEYS))
 endif
+
 PRODUCT_ADB_KEYS := $(PS4_ADB_KEYS)
 endif
 endif

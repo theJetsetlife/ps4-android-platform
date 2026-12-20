@@ -276,6 +276,7 @@ def verify_no_overrides(files, expected):
 
 # Check the shipping API separately from the platform SDK in system/build.prop.
 VENDOR_PROPERTIES = {
+    "ro.sf.lcd_density": "160",
     "wifi.interface": "wlan0",
     "ro.product.first_api_level": "37",
     "ro.board.api_level": "202604",
@@ -289,6 +290,7 @@ VENDOR_PROPERTIES = {
 def system_properties(security_patch):
     return {
         "ro.product.system.name": "ps4_android",
+        "ro.product.system.model": "PlayStation 4",
         "ro.product.system.device": "ps4",
         "ro.system.product.cpu.abilist": "x86_64",
         "ro.build.version.release": "17",
@@ -607,6 +609,18 @@ def verify_radio_services(system):
     print("Verified packed Wi-Fi and Bluetooth services, VINTF and feature declarations")
 
 
+def verify_desktop_app_policy(path):
+    """Check the AOSP app list for the foreground full user on headless boot."""
+    root = ET.parse(path).getroot()
+    for package in ("com.android.camera2", "com.android.calendar", "com.android.inputmethod.latin",
+                    "com.android.deskclock", "com.android.contacts", "com.android.gallery3d"):
+        rules = root.findall(f"install-in-user-type[@package='{package}']")
+        for tag, required in (("install-in", True), ("do-not-install-in", False)):
+            found = any(rule.find(f"{tag}[@user-type='FULL']") is not None for rule in rules)
+            if found != required:
+                raise ValueError(f"Desktop FULL user policy for {package} failed at {tag}")
+
+
 def verify_system(out, product, security_patch, adb_key=None):
     # This product nests product, system_ext and vendor in /system.
     image = product / "system.img"
@@ -635,7 +649,14 @@ def verify_system(out, product, security_patch, adb_key=None):
     compare("product/etc/build.prop")
     verify_properties(product / "system/build.prop", {"fw.max_users": "2"})
     verify_properties(product / "system/product/etc/build.prop",
-                      {"setupwizard.theme": "glif_expressive"})
+                      {"setupwizard.theme": "glif_expressive", "ro.build.characteristics": "desktop"})
+    policy = "product/etc/sysconfig/preinstalled-packages-platform-handheld-product.xml"
+    compare(policy)
+    verify_desktop_app_policy(product / "system" / policy)
+    for app in ("Camera2", "Calendar", "DeskClock", "Gallery2", "Music", "Browser2", "LatinIME"):
+        compare(f"product/app/{app}/{app}.apk")
+    for app in ("Contacts", "SettingsIntelligence"):
+        compare(f"product/priv-app/{app}/{app}.apk")
     compare("system_ext/overlay/Ps4RubyLauncherOverlay.apk")
     compare("system_ext/app/Ps4LocalSearch/Ps4LocalSearch.apk")
     compare("framework/framework-res.apk")

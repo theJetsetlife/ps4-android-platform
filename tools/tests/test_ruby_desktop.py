@@ -39,6 +39,30 @@ class RubyDesktopTest(unittest.TestCase):
     def evaluate(self):
         return subprocess.run(["make", "-s"], cwd=self.root, capture_output=True, text=True)
 
+    def test_user_facing_desktop_identity_and_ac_status_icon(self):
+        source = Path(__file__).resolve().parents[2] / "device/sony/ps4"
+        product = (source / "ps4_android.mk").read_text()
+        board = (source / "BoardConfig.mk").read_text()
+        self.assertIn("PRODUCT_MODEL := PlayStation 4", product)
+        self.assertIn("PRODUCT_NAME := ps4_android", product)
+        self.assertIn("PRODUCT_DEVICE := ps4", product)
+        self.assertIn("PRODUCT_USE_HSUM := true", product)
+        self.assertIn("PRODUCT_CHARACTERISTICS := desktop", product)
+        self.assertIn("large_screen_common.mk", product)
+        self.assertIn("product/handheld_product.mk", product)
+        self.assertNotIn("product/telephony_product.mk", product)
+        self.assertNotIn("product/aosp_product.mk", product)
+        self.assertIn("TARGET_SCREEN_DENSITY := 160", board)
+
+        status_bar = source / "overlay/frameworks/base/packages/SystemUI/res/values/config.xml"
+        root = ET.parse(status_bar).getroot()
+        values = {item.text for item in root.find("string-array")}
+        self.assertEqual(values, {
+            "@*android:string/status_bar_rotate",
+            "@*android:string/status_bar_headset",
+            "@*android:string/status_bar_battery",
+        })
+
     def test_unstaged_product_keeps_default(self):
         result = self.evaluate()
         self.assertEqual(result.returncode, 0, result.stderr)

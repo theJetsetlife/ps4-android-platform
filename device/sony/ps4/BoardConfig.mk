@@ -7,6 +7,10 @@ TARGET_ARCH := x86_64
 TARGET_ARCH_VARIANT := x86_64
 TARGET_CPU_ABI := x86_64
 
+# AOSP's Android desktop reference uses 160 dpi. Keep the 1080p HDMI desktop
+# at the same physical density until display measurements justify changing it.
+TARGET_SCREEN_DENSITY := 160
+
 TARGET_NO_BOOTLOADER := true
 TARGET_NO_KERNEL := false
 

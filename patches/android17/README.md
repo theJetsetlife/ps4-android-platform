@@ -10,12 +10,11 @@ trailing `TaskIdToExtraInfo`, while the Android 17 writer ends after
 `mMinimizedTaskIds`. The patch adds this payload and tests metadata retrieval
 and parcel consumption, including grouped tasks.
 
-The patch has not been applied to the build checkout or compiled. Check it
-against the exact Android 17 r1 source before applying. Run
-`atest WMShellUnitTests:GroupedTaskInfoTest` and build the shared Shell target
-before regenerating an image. A successful host round trip does not prove that
-the locked launcher works at runtime; verify Home, the app drawer and recent
-tasks on a clean PS4 boot.
+The development checkout includes this patch. Both
+`WindowManager-Shell-shared` and the `WMShellUnitTests` APK compiled.
+For another checkout, use `git apply --check` from frameworks/base before
+applying it. Run `atest WMShellUnitTests:GroupedTaskInfoTest` on Android.
+Check Home, the app drawer and recent tasks with the pinned Ruby APK.
 
 ## Product 29 batteryless status bar
 

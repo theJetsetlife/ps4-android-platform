@@ -1,0 +1,9 @@
+<resources>
+    <!-- The PS4 has no battery. Keep AC status in BatteryService, and omit the
+         unknown-battery status icon from the desktop status bar. -->
+    <string-array name="config_statusBarIconsToExclude" translatable="false">
+        <item>@*android:string/status_bar_rotate</item>
+        <item>@*android:string/status_bar_headset</item>
+        <item>@*android:string/status_bar_battery</item>
+    </string-array>
+</resources>

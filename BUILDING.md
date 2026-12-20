@@ -1,6 +1,20 @@
 # PS4 Android build and validation
 
-## Completed image build · 19 December
+## Desktop candidate after Product 29
+
+Product 29 booted on the Slim. For the follow-up build, use its verified
+diagnostic bzImage as a separate kernel input. The digest is recorded in
+[the handoff](docs/HANDOFF.md#product-29-desktop-and-radio-evidence).
+Apply the [Shell and SystemUI changes](patches/android17/README.md) and
+sync the device overlay as well as BoardConfig.mk and ps4_android.mk.
+The product needs `handheld_product.mk` for standard apps and their user
+policy. Skip the intermediate image that omitted this layer.
+
+Check the packed system model in `system/build.prop`, desktop characteristics
+in `system/product/etc/build.prop` and density in `system/vendor/build.prop`.
+After the host checks, verify the foreground user's apps on the console.
+
+## Product 28 build history · 19 December
 
 The incremental `m -j6 droid` target completed successfully in 56m59s
 (2,408 Ninja steps). The final image-target pass completed in 13m12s overall;
@@ -11,9 +25,9 @@ adapted 60 fps Ruby Googlebook animation and regenerated `system.img`,
 Two earlier image attempts omitted `OUT_DIR=out-ps4` and resolved the preserved default
 `out` symlink instead; they failed before touching the NVMe product outputs.
 The successful pass explicitly mapped the NVMe tree and bind-mounted the legacy
-output read-only. No Soong build is active now.
+output read-only.
 Product 28 lost HDMI signal during the first boot attempt. The receiver saw
-no kernel messages. The SSD now carries a [diagnostic kernel](docs/HANDOFF.md#product-28-diagnostic)
+no kernel messages. The subsequent test used a [diagnostic kernel](docs/HANDOFF.md#product-28-diagnostic)
 that schedules AMDGPU registration after netconsole.
 
 Review the completed build log with:

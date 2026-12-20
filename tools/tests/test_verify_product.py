@@ -15,6 +15,23 @@ from zipfile import ZIP_STORED, ZipFile
 from tools import verify_product as product
 
 
+class DesktopPolicyTest(unittest.TestCase):
+    def test_full_user_app_policy(self):
+        apps = ("calendar", "camera2", "deskclock", "contacts", "gallery3d", "inputmethod.latin")
+        rules = "".join(f'<install-in-user-type package="com.android.{app}">'
+                        '<install-in user-type="FULL"/></install-in-user-type>' for app in apps)
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "policy.xml"
+            xml = f"<config>{rules}</config>"
+            path.write_text(xml)
+            product.verify_desktop_app_policy(path)
+            for replacement in ('<install-in user-type="SYSTEM"/>',
+                                '<install-in user-type="FULL"/><do-not-install-in user-type="FULL"/>'):
+                path.write_text(xml.replace('<install-in user-type="FULL"/>', replacement, 1))
+                with self.assertRaisesRegex(ValueError, "com.android.calendar"):
+                    product.verify_desktop_app_policy(path)
+
+
 class BootAnimationTest(unittest.TestCase):
     @staticmethod
     def make_archive(path, desc="1920 1080 60\nc 1 120 partA\nc 0 0 part0\n"):
@@ -186,6 +203,7 @@ class SystemProductTest(unittest.TestCase):
     def test_ps4_system_identity(self):
         properties = {
             "ro.product.system.name": "ps4_android",
+            "ro.product.system.model": "PlayStation 4",
             "ro.product.system.device": "ps4",
             "ro.system.product.cpu.abilist": "x86_64",
             "ro.build.version.release": "17",
@@ -219,10 +237,11 @@ class GraphicsProductTest(unittest.TestCase):
             vulkan = "ro.hardware.vulkan=radeon\n"
             egl = "ro.hardware.egl=mesa\n"
             api = "ro.product.first_api_level=37\nro.board.api_level=202604\n"
-            api += "wifi.interface=wlan0\ndalvik.vm.heapgrowthlimit=192m\ndalvik.vm.heapsize=512m\n"
+            api += "ro.sf.lcd_density=160\nwifi.interface=wlan0\ndalvik.vm.heapgrowthlimit=192m\ndalvik.vm.heapsize=512m\n"
             prop.write_text("# vendor properties\n" + api + vulkan + egl)
             product.verify_vendor_properties(prop)
-            for contents in (api.replace("192m", "16m") + vulkan + egl,
+            for contents in (api.replace("160", "240") + vulkan + egl,
+                             api.replace("192m", "16m") + vulkan + egl,
                              api + egl, api + vulkan, api + vulkan + egl + vulkan,
                              api + vulkan + "ro.hardware.egl=angle\n",
                              api.replace("37", "10000") + vulkan + egl,

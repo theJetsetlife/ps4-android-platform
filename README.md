@@ -7,7 +7,7 @@ and mouse support, a terminal and a Linux VM.
 
 ## Where the project stands
 
-**19 December 2026 · Product 29 booted Android on the PS4 Slim.**
+**20 December 2026 · Product 29 booted Android on the PS4 Slim.**
 `sys.boot_completed=1` arrived at 143.65 seconds, and the desktop user was
 provisioned for offline use. Product 29 passed 125 host tests, packed-image
 and AVB checks, and was installed on the identified MX500 with partition
@@ -21,7 +21,21 @@ launcher expects. This is why the home surface can go black and the app drawer
 never becomes usable; the device is not falling back to the AOSP launcher.
 A focused framework patch is prepared in
 [`patches/android17/ruby-grouped-taskinfo-extras.patch`](patches/android17/ruby-grouped-taskinfo-extras.patch).
-It has not yet been applied to the build tree or compiled.
+It is now applied in the separate AOSP worktree. The shared Shell target and
+`WMShellUnitTests` APK build successfully; the unit tests have not yet run on
+the console. A product rebuild is in progress with that patch and the desktop
+configuration below.
+
+The Android settings fields will use **PlayStation 4** for both the model and
+the default device name. The build target remains `ps4_android-cp2a-eng`.
+Android's desktop product characteristics, headless-system-user login, large
+screen resources and a 160 dpi display density are now set explicitly. The
+product uses AOSP's standard app list to retain Camera, Calendar, Contacts,
+Clock and the keyboard while omitting the separate cellular provisioning layer.
+The SystemUI overlay excludes the legacy battery icon and the Compose patch
+checks the batteryless property. The health HAL reports AC power and no battery.
+These changes still need a fresh
+physical boot before they can be called validated.
 
 After `adb reboot`, the console returned to Orbis. Android is currently off,
 so ADB and live Android services are unavailable until the operator starts the
@@ -39,9 +53,11 @@ without a supported vendor HAL; that path still needs a real scan and
 association test. The MT7668 board calibration record is missing from the
 checked inputs. Bluetooth reached ON, but pairing has not been tested.
 
-The health service reports AC power, no battery and level 100. Confirm the
-question-mark battery indicator is gone on a fresh Android boot. The earlier
-taskbar and SystemUI input issues also need rechecking after the launcher fix.
+The health service reports AC power, no battery and level 100. The new
+SystemUI configuration hides the meaningless battery icon; verify that AC
+state remains visible to Android services and that no question mark appears
+after a clean physical boot. The earlier taskbar and SystemUI input issues
+also need rechecking after the launcher fix.
 
 AudioServer's earlier crashes came from missing AIDL audio services. Product
 27 started those services; its final AudioServer `SIGKILL` was part of an
