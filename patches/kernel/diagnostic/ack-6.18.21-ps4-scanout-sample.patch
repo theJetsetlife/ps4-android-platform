@@ -1,0 +1,78 @@
+Subject: [PATCH] drm/amdgpu: sample PS4 scanout state at flip completion
+
+Collect a bounded diagnostic for transient display blackouts. Count
+pending updates, active surface mismatches and underflow observations
+before releasing a buffer. Preserve all flip and modeset decisions and
+keep raw GPU addresses out of the log.
+
+---
+diff --git a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
+--- a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
+@@ -3244,6 +3244,11 @@
+ {
+ 	unsigned long flags;
+ 	unsigned crtc_id;
++#ifdef CONFIG_X86_PS4
++	/* One PS4 display head. Serialize the counters with event_lock. */
++	static u32 flips, pending, mismatch, underflow;
++	u32 n = 0, p = 0, m = 0, u = 0, frame = 0, flags_now = 0;
++#endif
+ 	struct amdgpu_crtc *amdgpu_crtc;
+ 	struct amdgpu_flip_work *works;
+ 
+@@ -3275,6 +3280,42 @@
+ 		return 0;
+ 	}
+ 
++#ifdef CONFIG_X86_PS4
++	/* Sample before releasing the old framebuffer. Never log GPU addresses.
++	 * DMIF_STATUS is global and may be sticky. Count observations only.
++	 */
++	if (!crtc_id && (adev->asic_type == CHIP_LIVERPOOL ||
++			 adev->asic_type == CHIP_GLADIUS)) {
++		u32 lo = RREG32(mmGRPH_SURFACE_ADDRESS_INUSE);
++		u32 hi = RREG32(mmGRPH_SURFACE_ADDRESS_HIGH_INUSE);
++		u32 update = RREG32(mmGRPH_UPDATE);
++		u32 dmif = RREG32(mmDMIF_STATUS);
++		u64 live = ((u64)(hi & 0xff) << 32) | (lo & 0xffffff00);
++
++		if (update & GRPH_UPDATE__GRPH_SURFACE_UPDATE_PENDING_MASK) {
++			flags_now |= BIT(0);
++			pending++;
++		}
++		if (live != (works->base & GENMASK_ULL(39, 8))) {
++			flags_now |= BIT(1);
++			mismatch++;
++		}
++		if (dmif & DMIF_STATUS__DMIF_UNDERFLOW_MASK) {
++			flags_now |= BIT(2);
++			underflow++;
++		}
++		++flips;
++		if (flips % 120 == 1 || ((flags_now & BIT(0)) && pending == 1) ||
++		    ((flags_now & BIT(1)) && mismatch == 1) ||
++		    ((flags_now & BIT(2)) && underflow == 1)) {
++			frame = RREG32(mmCRTC_STATUS_FRAME_COUNT);
++			n = flips;
++			p = pending;
++			m = mismatch;
++			u = underflow;
++		}
++	}
++#endif
+ 	/* page flip completed. clean up */
+ 	amdgpu_crtc->pflip_status = AMDGPU_FLIP_NONE;
+ 	amdgpu_crtc->pflip_works = NULL;
+@@ -3287,6 +3328,11 @@
+ 
+ 	drm_crtc_vblank_put(&amdgpu_crtc->base);
+ 	schedule_work(&works->unpin_work);
++#ifdef CONFIG_X86_PS4
++	if (n)
++		pr_info_ratelimited("PS4 DCE8 frame=%u flips=%u pending=%u mismatch=%u underflow_samples=%u flags=%x\n",
++				    frame, n, p, m, u, flags_now);
++#endif
+ 
+ 	return 0;
+ }

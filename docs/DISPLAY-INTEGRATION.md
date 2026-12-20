@@ -25,8 +25,10 @@ physical HDMI recovery independently.
 
 ## Product 31 horizontal bands
 
-The Slim operator saw intermittent horizontal dark bands during boot animation
-and throughout setup. Across 606 camera frames, examples at 0.964, 5.034
+The Slim operator reports brief full-black flashes during boot animation
+and throughout setup. The 30 fps camera captured partial darkening across
+the full display width. No single recorded frame was uniformly black.
+Across 606 camera frames, examples at 0.964, 5.034
 and 17.300 seconds span the wallpaper and dialog. Both neighboring frames
 look normal in each example. The image remains aligned through the band.
 This differs from the sustained black screen when SystemUI lost focus.
@@ -42,6 +44,25 @@ flip IRQs. Neither count measures successful unique frames. The kernel skips
 of underflow yet. Leave those clock and watermark calculations alone until
 instrumented. Compare synchronized pre-scanout capture and HDMI capture,
 check underflow status at matching vblanks and repeat through idle desktop.
+
+### Product 31 crash evidence and next measurement
+
+Read-only inspection of the Slim SSD found no native tombstones in
+`/data/tombstones` or the vendor tombstone tree. DropBox had six Play Store
+and five desktop setup Java crashes, all outside the approximate camera
+interval of 04:12:16–04:12:38 local time. Its six ANRs occurred earlier.
+The 385.808 s memory report listed SurfaceFlinger and Composer3 alive and
+3,621,644 KiB free. These observations do not exclude a transient display
+failure without process death.
+
+The optional [PS4 DCE8 diagnostic](../patches/kernel/diagnostic/ack-6.18.21-ps4-scanout-sample.patch)
+applies alongside the netconsole ordering patch. At submitted flip IRQs on
+head 0 it compares the address in use to the requested address, without
+logging either. `PS4 DCE8` lines contain cumulative observations. Flags 1,
+2 and 4 indicate a pending update, address mismatch and DMIF underflow
+respectively at that sample. Compare deltas against filmed blackouts.
+A latched global underflow bit can count repeatedly. Register reads can also
+change timing. Compare a control boot before changing display behavior.
 
 ## Before debugging scanout
 
