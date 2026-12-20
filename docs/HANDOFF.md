@@ -2,7 +2,52 @@
 
 ## Current checkpoint
 
-Product 31 · 20 December 2026
+### Product 33 · December 20, 2026
+
+The incremental `ps4_android-cp2a-eng` build passed all 128 host tests.
+The packed image includes the release ART APEX and libart.so selection,
+both supplicant init files and the Ruby setup policy. AVB verified boot,
+init_boot and system. The compact raw is 19,858,980,864 bytes with SHA-256
+`eba4704904d3e6f5cba6cd560c8f224a911f9d45f08d1994ac46f4bde15eff78`.
+Match the next test to vbmeta digest
+`9802d7967acacc6adf94735ab702d261a6ae17218ec453ed0bb19b491a51619c`.
+
+The MX500 is on the laptop with a verified clean Product 33 install.
+All seven payloads matched readback, including the diagnostic EFI volume.
+The GPT remained unchanged. Loader files and FAT checks passed. The clean
+userdata seed expanded to 32 GiB and both ext4 filesystems passed read-only
+checks. No physical boot was attempted. The operator requested a pause.
+
+Keep the PS4 off until the operator moves the drive. The next test needs
+a cold boot and a simultaneous display recording. Before trying Wi-Fi,
+confirm the AIDL service mapping and vendor data directories exist, then
+test scanning, association and connectivity separately. Check for repeated
+SystemUI, launcher and Play services timeouts on release ART. Confirm that
+SetupWizard can see the GMS certificate module and that Play Store can
+start VpaService. Verify actual desktop usability with keyboard and mouse.
+Keep credentials and raw target logs local.
+
+The earlier boot also showed missing Restore and serviceability components.
+The Ruby serviceability APKs require the system UID and have a different
+signer from the PS4 platform. Do not treat a client JAR as a working service.
+No native crash was recorded during the blackout interval. The earlier
+StrictMode reports, DeviceConfig permission errors and postinstall mount
+failure are distinct from the 11 Java crashes. Their impact remains open.
+
+Product 32 passed 128 host tests and packaged successfully, but the final
+runtime check found `libartd.so` and `com.android.art.debug.capex`. Do not
+deploy that image. Product 33 adds the [Make fix](../patches/android17/README.md#ps4-release-art-selection)
+and verifies both ART selection and the packed release APEX.
+
+The diagnostic ACK image built from the same source and config as Product 31
+with the [scanout instrumentation](DISPLAY-INTEGRATION.md#product-31-crash-evidence-and-next-measurement)
+and the existing netconsole ordering patch. Its SHA-256 is
+`c3f61e2b5e32f2044fac3b2cf32fa33c85477956938fa04062062c838a2f92ae`.
+On the next boot align the first visible blackout with the PS4 DCE8 counters.
+Check Welcome, Personal, Accept, Ruby Home, input and application launches
+before reporting usability. The diagnostic does not correct scanout timing.
+
+### Product 31 · 20 December 2026
 
 The signed Google services candidate passed 127 host tests and packed
 verification, including original Google payload hashes, the Shell class
@@ -1179,7 +1224,7 @@ second in boot 21; the cost of the copy has not been measured separately.
 - The host key is staged inside the tree for Soong's `adb_keys` module, which
   rejects paths outside the source directory.
 
-### Known gap: the eng variant ships the debug ART runtime
+### Historical ART selection issue through Product 32
 
 `PRODUCT_ART_TARGET_INCLUDE_DEBUG_BUILD := false` has no effect from the
 product makefile. `_import-node` clears every product variable before it

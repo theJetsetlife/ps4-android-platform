@@ -1,5 +1,23 @@
 # Android 17 integration patches
 
+## PS4 release ART selection
+
+Apply [ps4-release-art.patch](ps4-release-art.patch) from AOSP
+`build/make` at `5ce6f787337d0223710bf7d4a16dbe6d2a35f777`. Check with
+`git apply --check` before applying. This patch preserves the eng product.
+
+Android 17 imports each product makefile with cleared local product variables.
+Product 32 exported `ArtTargetIncludeDebugBuild=false` to Soong while
+`runtime_libart.mk` still selected the debug APEX and libartd. During PS4
+import the patch reads the root product value saved by `_import-node`.
+It rejects a missing or conflicting value. Other targets keep the original
+selection. Recheck this internal import mechanism on AOSP updates.
+
+The image verifier requires the release CAPEX and vendor value
+`persist.sys.dalvik.vm.lib.2=libart.so` and rejects the debug APEX.
+Check zygote's loaded library on a clean boot as well. A persistent value
+from an earlier runtime experiment could otherwise mask an incorrect image.
+
 ## Ruby launcher recent-task parcel contract
 
 [`ruby-grouped-taskinfo-extras.patch`](ruby-grouped-taskinfo-extras.patch)

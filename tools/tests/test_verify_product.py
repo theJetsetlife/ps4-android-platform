@@ -260,10 +260,12 @@ class GraphicsProductTest(unittest.TestCase):
             vulkan = "ro.hardware.vulkan=radeon\n"
             egl = "ro.hardware.egl=mesa\n"
             api = "ro.product.first_api_level=37\nro.board.api_level=202604\n"
+            api += "persist.sys.dalvik.vm.lib.2=libart.so\n"
             api += "ro.sf.lcd_density=160\nwifi.interface=wlan0\ndalvik.vm.heapgrowthlimit=192m\ndalvik.vm.heapsize=512m\n"
             prop.write_text("# vendor properties\n" + api + vulkan + egl)
             product.verify_vendor_properties(prop)
-            for contents in (api.replace("160", "240") + vulkan + egl,
+            for contents in (api.replace("libart.so", "libartd.so") + vulkan + egl,
+                             api.replace("160", "240") + vulkan + egl,
                              api.replace("192m", "16m") + vulkan + egl,
                              api + egl, api + vulkan, api + vulkan + egl + vulkan,
                              api + vulkan + "ro.hardware.egl=angle\n",

@@ -276,6 +276,7 @@ def verify_no_overrides(files, expected):
 
 # Check the shipping API separately from the platform SDK in system/build.prop.
 VENDOR_PROPERTIES = {
+    "persist.sys.dalvik.vm.lib.2": "libart.so",
     "ro.sf.lcd_density": "160",
     "wifi.interface": "wlan0",
     "ro.product.first_api_level": "37",
@@ -698,6 +699,10 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
     verify_vulkan_flags(out, product / "system/etc/aconfig_flags.pb")
     compare("vendor/build.prop")
     verify_vendor_properties(product / "system/vendor/build.prop")
+    compare("apex/com.android.art.capex")
+    for suffix in ("capex", "apex"):
+        if erofs_lookup(image, f"/system/apex/com.android.art.debug.{suffix}"):
+            raise ValueError("Unexpected debug ART APEX in the PS4 image")
     packed = {f"/system/{path}": packed_text(image, f"/system/{path}")
               for path in LATER_PROPERTY_FILES}
     verify_no_overrides(packed, system_properties(security_patch))

@@ -5,7 +5,7 @@
 Product 29 booted on the Slim. For the follow-up build, use its verified
 diagnostic bzImage as a separate kernel input. The digest is recorded in
 [the handoff](docs/HANDOFF.md#product-29-desktop-and-radio-evidence).
-Apply the [Shell and SystemUI changes](patches/android17/README.md) and
+Apply the [release ART, Shell and SystemUI patches](patches/android17/README.md) and
 sync the device overlay as well as BoardConfig.mk and ps4_android.mk.
 The product needs `handheld_product.mk` for standard apps and their user
 policy. Skip the intermediate image that omitted this layer.

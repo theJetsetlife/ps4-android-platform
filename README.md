@@ -7,14 +7,20 @@ and mouse support, a terminal and a Linux VM.
 
 ## Where the project stands
 
-**20 December 2026 · Product 31 reached Ruby Welcome on the PS4 Slim.**
+**20 December 2026 · Product 33 is flashed and awaiting a PS4 Slim test.**
+All 128 host tests passed. The [new image](docs/HANDOFF.md) uses release ART,
+restores two Google setup policies and includes the init service for on-demand Wi-Fi startup.
+Its diagnostic kernel records display state at page flips to investigate
+brief full-screen blackouts. A physical test is still needed to evaluate these changes.
+
+**Last console test · Product 31 on the PS4 Slim**
 The packed image includes the Ruby recent-task fix and all 17 files in the
 [signed Google services bundle](docs/RUBY-DESKTOP.md#signed-google-services-candidate).
 All 127 host tests passed. Android completed boot in 236.8 seconds. SystemUI
 timed out repeatedly and setup went black. A framework restart with release
 ART restored Welcome. Personal then advanced through check-in to the Google
 sign-in screen. [Accept loops during setup](docs/RUBY-DESKTOP.md#product-31-accept-loop).
-[Horizontal bands](docs/DISPLAY-INTEGRATION.md#product-31-horizontal-bands)
+[Brief blackouts](docs/DISPLAY-INTEGRATION.md#product-31-horizontal-bands)
 appear during boot animation and throughout setup.
 Google sign-in, Play Store, the Gmail web preload
 and launcher stability still need a clean console test. This build supports

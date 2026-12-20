@@ -1,0 +1,15 @@
+diff --git a/target/product/runtime_libart.mk b/target/product/runtime_libart.mk
+index 73256b23e8..0c149b60e5 100644
+--- a/target/product/runtime_libart.mk
++++ b/target/product/runtime_libart.mk
+@@ -51,2 +51,10 @@ endif
+ art_target_include_debug_build := $(PRODUCT_ART_TARGET_INCLUDE_DEBUG_BUILD)
++# Product imports clear node-local variables. Read the explicit PS4 root
++# setting before expanding this node, filtering out inheritance markers.
++ifeq ($(TARGET_PRODUCT),ps4_android)
++  art_target_include_debug_build := $(filter true false,$($(_node_import_context).$(lastword $(_include_stack)).PRODUCT_ART_TARGET_INCLUDE_DEBUG_BUILD))
++  ifneq ($(art_target_include_debug_build),false)
++    $(error ps4_android requires the release ART runtime)
++  endif
++endif
+ ifneq (false,$(art_target_include_debug_build))
