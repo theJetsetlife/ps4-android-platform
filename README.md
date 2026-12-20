@@ -12,7 +12,10 @@ Android reported `sys.boot_completed=1` at 149 seconds and drew the 1920×1080
 “Hi there” screen. Setup did not finish and the launcher did not reach a
 working desktop.
 
-Product 28 passed SSD readback and is ready for its first console boot.
+Product 28 lost HDMI signal during the first boot attempt. The receiver saw
+no kernel messages. The SSD now carries a [diagnostic kernel](docs/HANDOFF.md#product-28-diagnostic)
+that schedules AMDGPU registration after netconsole.
+
 Offline DropBox reports identify two repeated Java crash signatures:
 SetupWizard called a null `WifiManager`, and the Ruby taskbar requested missing framework resource
 `0x010501d5`. The product now declares Android Wi-Fi and Bluetooth features,

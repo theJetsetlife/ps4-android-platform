@@ -12,7 +12,10 @@ Two earlier image attempts omitted `OUT_DIR=out-ps4` and resolved the preserved 
 `out` symlink instead; they failed before touching the NVMe product outputs.
 The successful pass explicitly mapped the NVMe tree and bind-mounted the legacy
 output read-only. No Soong build is active now.
-Product 28 passed SSD readback and is ready for its first console boot.
+Product 28 lost HDMI signal during the first boot attempt. The receiver saw
+no kernel messages. The SSD now carries a [diagnostic kernel](docs/HANDOFF.md#product-28-diagnostic)
+that schedules AMDGPU registration after netconsole.
+
 Review the completed build log with:
 
 ```sh

@@ -2,7 +2,36 @@
 
 ## Current checkpoint
 
-Updated 19 December 2026. Product 28 passed SSD readback and is ready for its first console boot.
+Updated 19 December 2026. The first Product 28 attempt ended with a white light and no HDMI signal.
+
+### Product 28 diagnostic
+
+Netconsole received no new bytes. Both Android ext4 filesystems had zero
+mounts and the EFI partition digest matched the installed image. These
+observations leave the precise failure point open. The original kernel
+scheduled AMDGPU before the Ethernet driver and netconsole.
+
+Products 27 and 28 used the same generated ACK 6.18.21 source path. The
+embedded configuration differences were the removal of PS4_TRNG and the
+unused PS4_CCP entry. The generated tree has local changes relative to
+297a0452, so the path alone cannot establish identical source contents.
+
+For the diagnostic build only, apply the [init order patch](../patches/kernel/diagnostic/ack-6.18.21-netconsole-before-amdgpu.patch)
+on top of the no-SAMU PS4 kernel. The linked System.map places the MTS
+driver at level 6, netconsole at 7 and AMDGPU at 7s. The registration
+messages bracket pci_register_driver. A successful return alone does
+not prove the GPU bound or that HDMI is working.
+
+The diagnostic kernel SHA-256 is
+`8c53c39a07df6e1c60f55c22ff41e2276f193d8fdf8b89fda97b9af676cd851a`.
+Match the boot to vbmeta digest
+`24470b9ca29fb3a1c719db92a0693d369aaf0f7a3acb3ef8f64621f584f322cf`.
+AVB verified boot, init_boot and system. The updated boot_a, vbmeta_a and
+EFI-SYSTEM partitions passed readback. The compact raw below still contains
+the original Product 28 kernel.
+
+### Original Product 28 image
+
 The incremental `m -j6 droid` build completed successfully in 56m59s with
 2,408 Ninja steps. The final image pass completed in 13m12s overall; its Ninja
 phase took 3m01s and executed 31 incremental actions. It rebuilt `system.img`,

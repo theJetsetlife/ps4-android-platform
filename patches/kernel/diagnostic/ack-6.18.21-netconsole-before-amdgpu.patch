@@ -1,0 +1,23 @@
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -3201,7 +3201,10 @@
+ 	}
+ 
+ 	/* let modprobe override vga console setting */
+-	return pci_register_driver(&amdgpu_kms_pci_driver);
++	pr_info("PS4 diagnostic: registering AMDGPU after netconsole\n");
++	r = pci_register_driver(&amdgpu_kms_pci_driver);
++	pr_info("PS4 diagnostic: AMDGPU registration returned %d\n", r);
++	return r;
+ 
+ error_fence:
+ 	amdgpu_sync_fini();
+@@ -3222,7 +3225,7 @@
+ 	amdgpu_xcp_drv_release();
+ }
+ 
+-module_init(amdgpu_init);
++late_initcall_sync(amdgpu_init);
+ module_exit(amdgpu_exit);
+ 
+ MODULE_AUTHOR(DRIVER_AUTHOR);
