@@ -2,8 +2,24 @@
 
 ## Current checkpoint
 
-Updated 19 December 2026. Product 28 diagnostic booted on the Slim. Product
-29 is the next clean test. Keep the diagnostic kernel and authenticated ADB key.
+Updated 19 December 2026. Product 29 built successfully in 1h19m25s. All 125
+host tests passed, including the cleanroom-pinned ACK source check. The packed
+system verifier, AVB checks, `check-vintf-all`, product packaging and raw
+readback checks passed. The 19,858,980,864-byte release raw was created.
+The `wificond` verifier path was corrected to its `system_ext/bin` install.
+
+The operator-authorized Product 29 update was written to the identified MX500.
+The installer checked all input digests, read back super, boot_a, init_boot_a,
+vbmeta_a, EFI-SYSTEM, metadata and userdata, and retained the GPT. It recreated
+userdata and grew ext4 to 32 GiB. The boot watcher is active at
+`work/boot29/watch.py`, positioned after Product 28 netconsole output and
+waiting for Product 29's vbmeta digest. The disk is still attached to the
+laptop, so no Product 29 kernel output or physical boot result exists yet.
+
+After transfer and power-on, follow `journalctl --user -fu ps4-product29-watch`.
+Verify Android boot, AC-only health reporting, Ruby setup, local search,
+launcher stability and input. The image must still prove the desktop on the
+PS4. Keep the authenticated ADB key and diagnostic kernel provenance.
 
 ### Product 29 acceptance
 

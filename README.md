@@ -7,12 +7,18 @@ and mouse support, a terminal and a Linux VM.
 
 ## Where the project stands
 
-**19 December 2026 · Product 28 reached Ruby setup on the PS4 Slim.**
+**19 December 2026 · Product 29 is built and installed, awaiting its PS4 boot.**
 The first attempt lost HDMI and sent no kernel messages. The second used a
 [diagnostic ACK kernel](docs/HANDOFF.md#product-28-diagnostic) with netconsole
 ahead of AMDGPU and SAMU excluded. Android completed boot around 151 seconds
 and displayed “Hi there” at 1920×1080. The animation ran once for 96.8 seconds.
 The first failure remains unexplained.
+
+Product 29 passed 125 host tests, packed-image and AVB checks, and was written
+to the identified MX500 with partition readback. `/data` was recreated and
+resized to 32 GiB. The boot watcher is armed for the operator's transfer and
+power-on. The new image still needs a physical boot, completed setup and a
+usable Ruby desktop.
 
 The offline wizard stopped on wallpaper while trying to launch a missing
 Google services screen. Marking the ENG owner provisioned over ADB allowed
