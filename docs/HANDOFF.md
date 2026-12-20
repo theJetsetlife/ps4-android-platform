@@ -11,10 +11,32 @@ The compact image is 19,858,980,864 bytes with SHA-256
 `d40f743a219dc69a3110b4c0d0b307a196b394cf6712d93e43c239ef74362f67`.
 The clean MX500 install passed readback for super, boot_a, init_boot_a,
 vbmeta_a, EFI-SYSTEM, metadata and userdata. Ext4 expanded to 32 GiB and
-the GPT and loader files passed verification. The first Product 31 boot is
-pending. Product 30 is the desktop baseline without the additional Google services.
-Check GMS APEX activation and foreground-user Google packages before trying
-sign-in. Observe setup and Home before making any provisioning changes.
+the GPT and loader files passed verification. The Slim booted the verified Product 31 vbmeta digest.
+Android reported boot completion at 236.8 s, AC power with no battery, and
+validated Ethernet. Bluetooth was on and Wi-Fi off. The GMS APEX was active.
+User 10 had Play services, Play Store and Google Services Framework.
+
+The first Personal selection coincided with a blackout. SystemUI repeatedly
+timed out and died. Keyguard held a sleep token from 264.796 s while the
+device stayed awake. Welcome stopped without a surface. The launcher taskbar
+and Play services also logged ANRs. The next account activity was never
+observed in the captured transition.
+
+At 375 s the operator authorized a framework restart. The test changed
+`persist.sys.dalvik.vm.lib.2` from `libartd.so` to `libart.so` on the SSD.
+Zygote maps confirmed the change. Welcome regained focus and launched in
+2.428 s versus 15.436 s on first boot. Cache warmth and first-run work differ.
+The next build selects release ART via PRODUCT_ART_TARGET_INCLUDE_DEBUG_BUILD.
+Verify a clean cold boot before attributing the recovery to ART alone.
+On retry, Personal advanced. SetupWizard logged check-in complete at
+466.013 s and the GMS MinuteMaid sign-in activity took focus at 481.690 s.
+This confirms entry into sign-in only. Account authentication, Play Store
+operation and desktop stability remain open.
+
+Intermittent black bars up to half the screen persisted on Welcome.
+Eight spaced screencaps had similar mean luminance, which cannot exclude
+transient corruption. Check HDMI and framebuffer presentation separately.
+
 Test the app drawer, recent tasks, USB input, networking, audio and idle/wake.
 The kernel has Binder IPC and binderfs. The ABI list is x86_64 only and the
 native bridge property is 0. ARM64-only APKs remain unsupported.

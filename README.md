@@ -7,14 +7,18 @@ and mouse support, a terminal and a Linux VM.
 
 ## Where the project stands
 
-**20 December 2026 · Product 31 is built and awaiting a PS4 Slim test.**
+**20 December 2026 · Product 31 reached Ruby Welcome on the PS4 Slim.**
 The packed image includes the Ruby recent-task fix and all 17 files in the
 [signed Google services bundle](docs/RUBY-DESKTOP.md#signed-google-services-candidate).
-All 127 host tests passed. Google sign-in, Play Store, the Gmail web preload
+All 127 host tests passed. Android completed boot in 236.8 seconds. SystemUI
+timed out repeatedly and setup went black. A framework restart with release
+ART restored Welcome. Personal then advanced through check-in to the Google
+sign-in screen. Intermittent black bars remain under investigation.
+Google sign-in, Play Store, the Gmail web preload
 and launcher stability still need a clean console test. This build supports
 x86-64 native code. ARM64-only apps require a native bridge.
 
-**Last physical boot · Product 29 on the Slim**
+**Earlier baseline · Product 29 on the Slim**
 `sys.boot_completed=1` arrived at 143.65 seconds, and the desktop user was
 provisioned for offline use. Product 29 passed 125 host tests, packed-image
 and AVB checks, and was installed on the identified MX500 with partition

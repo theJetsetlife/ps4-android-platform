@@ -1,3 +1,7 @@
+# Use AOSP's release ART on this eng product. Product 31 repeatedly lost
+# SystemUI during startup with libartd. Keep the eng shell and diagnostics.
+PRODUCT_ART_TARGET_INCLUDE_DEBUG_BUILD := false
+
 # The eng default (runtime_libart.mk) turns off every build-time dexpreopt and every
 # on-device dexopt to speed up platform iteration. On this CPU that leaves system_server,
 # the framework and every app running in the interpreter: system_server needs minutes to
