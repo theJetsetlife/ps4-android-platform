@@ -12,14 +12,14 @@ Android reported `sys.boot_completed=1` at 149 seconds and drew the 1920×1080
 “Hi there” screen. Setup did not finish and the launcher did not reach a
 working desktop.
 
-The MX500 is now connected to the CachyOS laptop, with the PS4 powered off.
+Product 28 passed SSD readback and is ready for its first console boot.
 Offline DropBox reports identify two repeated Java crash signatures:
 SetupWizard called a null `WifiManager`, and the Ruby taskbar requested missing framework resource
 `0x010501d5`. The product now declares Android Wi-Fi and Bluetooth features,
 selects their AOSP services, and supplies the missing 2 dp taskbar dimension.
 The incremental `droid` build completed in 56m59s (2,408 Ninja steps). The
-final image-target pass then completed in 13m29s overall; its Ninja phase took
-3m07s and ran 32 incremental actions. It packaged the scaled Ruby Googlebook
+final image-target pass then completed in 13m12s overall; its Ninja phase took
+3m01s and ran 31 incremental actions. It packaged the scaled Ruby Googlebook
 boot animation and regenerated `system.img`, `vbmeta.img` and `super.img`. The
 packed-product verifier passed, as did all 121 host tests with the pinned
 kernel source and product output configured. These checks qualify the build

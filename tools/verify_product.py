@@ -729,6 +729,7 @@ def main():
     parser.add_argument("android_build_top", type=Path)
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("kernel_sha256")
+    parser.add_argument("--expected-adb-key", type=Path, help="Require this host public key in the packed product")
     args = parser.parse_args()
     out = args.out_dir.resolve()
     product = out / "target/product/ps4"
@@ -738,8 +739,13 @@ def main():
     subprocess.run([sys.executable, "-B", provenance, "--verify", out / "ps4-mesa"], check=True)
     verify_boot(args.android_build_top.resolve(), out, product, args.kernel_sha256, security_patch)
     key = variables.get("AdbKeys")
-    verify_system(out, product, security_patch,
-                  args.android_build_top.resolve() / key if key else None)
+    configured_key = args.android_build_top.resolve() / key if key else None
+    if args.expected_adb_key:
+        if not configured_key:
+            raise ValueError("No ADB key configured in Soong. Export PS4_ADB_KEYS before lunch.")
+        if configured_key.read_bytes() != args.expected_adb_key.read_bytes():
+            raise ValueError("Configured ADB public key differs from the requested host key")
+    verify_system(out, product, security_patch, configured_key)
     images = ("boot.img", "init_boot.img", "system.img")
     subprocess.run(["sha256sum", *(product / name for name in images)], check=True)
     print("Payload checks only. Verify freshness, AVB, reproducibility and loader compatibility separately.")

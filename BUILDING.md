@@ -3,8 +3,8 @@
 ## Completed image build · 19 December
 
 The incremental `m -j6 droid` target completed successfully in 56m59s
-(2,408 Ninja steps). The final image-target pass completed in 13m29s overall;
-its Ninja phase took 3m07s and ran 32 incremental actions. It packaged the
+(2,408 Ninja steps). The final image-target pass completed in 13m12s overall;
+its Ninja phase took 3m01s and ran 31 incremental actions. It packaged the
 adapted 60 fps Ruby Googlebook animation and regenerated `system.img`,
 `vbmeta.img` and `super.img`. The packed-product verifier passed, as did all
 121 host tests with the pinned kernel source and product output configured.
@@ -12,11 +12,11 @@ Two earlier image attempts omitted `OUT_DIR=out-ps4` and resolved the preserved 
 `out` symlink instead; they failed before touching the NVMe product outputs.
 The successful pass explicitly mapped the NVMe tree and bind-mounted the legacy
 output read-only. No Soong build is active now.
-The MX500 is on the CachyOS laptop; the PS4 is off, so ADB and netconsole
-are unavailable by design. Review the completed build log with:
+Product 28 passed SSD readback and is ready for its first console boot.
+Review the completed build log with:
 
 ```sh
-tail -n 30 -F "$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/boot27/image-completion-ruby-60fps-packaged.log"
+tail -n 30 "$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/product28-keys.log"
 ```
 
 The successful pass reused the compiled no-SAMU kernel and rebuilt only the
@@ -108,6 +108,18 @@ python3 -B "$platform/hardware/ps4/graphics/mesa/provenance.py" --verify "$nv/ps
 Before changing Java tools, check the [compiler candidates](patches/android17/README.md#api-37-compiler-and-java-annotations).
 Product10 began with the original cp2a compiler. A toolchain change can
 invalidate dependent Java and DEX targets.
+
+## Development SSD with authenticated TCP ADB
+
+For the private diagnostic build, export `PS4_ADB_KEYS=device/sony/ps4/adbkey.pub`
+before lunch and retain it across every image pass. Compare that file in the
+AOSP checkout with `$HOME/.android/adbkey.pub`. Keep both keys outside Git.
+Run the following before packaging for the development SSD. Without this
+option, the verifier also accepts builds deliberately made without a host key.
+
+```sh
+python3 -B "$PS4_PLATFORM/tools/verify_product.py" "$ANDROID_BUILD_TOP" "$NVME_OUT" "$PS4_KERNEL_SHA256" --expected-adb-key "$HOME/.android/adbkey.pub"
+```
 
 ## Incremental image build
 

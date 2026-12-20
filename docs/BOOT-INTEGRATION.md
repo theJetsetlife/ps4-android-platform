@@ -114,12 +114,11 @@ as the PS4 controller identity.
 
 ## Current gate status
 
-The physical MX500 is connected to the CachyOS laptop; the PS4 is powered
-off. ADB and netconsole are unavailable in this state, so use offline logs,
-the mounted image and source checks. The ACK 6.18.21 no-SAMU kernel has built
+Product 28 passed SSD readback and is ready for its first console boot.
+The ACK 6.18.21 no-SAMU kernel has built
 successfully. The incremental `droid` target completed in 56m59s with 2,408
-Ninja steps. The final image pass completed in 13m29s overall and ran 32
-incremental Ninja actions in 3m07s. It rebuilt system, vbmeta and super after
+Ninja steps. The final image pass completed in 13m12s overall and ran 31
+incremental Ninja actions in 3m01s. It rebuilt system, vbmeta and super after
 the animation rule and asset were synced into the separate AOSP checkout. The
 packed-product verifier and all 121 host tests passed with the pinned kernel
 source and product output configured. Two earlier attempts omitted

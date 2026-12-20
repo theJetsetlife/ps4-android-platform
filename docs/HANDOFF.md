@@ -2,13 +2,10 @@
 
 ## Current checkpoint
 
-Updated 19 December 2026. The MX500 is connected to the CachyOS development
-laptop; the PS4 is off. Use offline logs and source evidence only. ADB and
-netconsole are unavailable in this state by design.
-
+Updated 19 December 2026. Product 28 passed SSD readback and is ready for its first console boot.
 The incremental `m -j6 droid` build completed successfully in 56m59s with
-2,408 Ninja steps. The final image pass completed in 13m29s overall; its Ninja
-phase took 3m07s and executed 32 incremental actions. It rebuilt `system.img`,
+2,408 Ninja steps. The final image pass completed in 13m12s overall; its Ninja
+phase took 3m01s and executed 31 incremental actions. It rebuilt `system.img`,
 `vbmeta.img` and `super.img`, including the adapted Ruby animation at
 `/product/media/bootanimation.zip`. The packed-product verifier passed, and all
 121 host tests passed with the pinned kernel source and product output set.
@@ -29,11 +26,20 @@ product path against NVMe, and bind-mounted both legacy outputs read-only. It
 rebuilt `systemimage vbmetaimage superimage fastboot_info` only. The verified ACK
 kernel remains staged with SHA-256
 `367d0e578c03635b47ce08dde45d77c5c0154cbf0071cea6faf3bdc215dd9973`. The log is
-`$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/boot27/image-completion-ruby-60fps-packaged.log`.
-No Soong job is active. Review the completed log with:
+`$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/product28-keys.log`.
+The first animation build omitted PS4_ADB_KEYS. The generic verifier allowed
+an unprovisioned image. The corrected Product 28 build restored that setting
+and passed the explicit --expected-adb-key check against the laptop public key.
+The private diagnostic loader keeps Product 27's netconsole parameters.
+The compact raw image is 19,858,980,864 bytes with SHA-256
+`02d90601aa6273213d13a9381eee4326234e44fcf5becb707b870f94eb5f8a43`.
+The verified vbmeta digest is
+`60e7dd1d8ca8d0c36c2289b2b311cc5b593bd5de647175775ac0e738d4a2f34e`.
+
+Review the completed log with
 
 ```sh
-tail -n 30 -F "$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/boot27/image-completion-ruby-60fps-packaged.log"
+tail -n 30 "$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/product28-keys.log"
 ```
 
 The ACK 6.18.21 no-SAMU kernel compiled successfully and is packaged in the
@@ -94,15 +100,16 @@ settings contain no `icon_blacklist` entry, but the product's configured
 battery-slot exclusion does not explain the earlier question-mark icon.
 Identify its source after the clean boot before changing power reporting.
 
-Next: finish the image pass, rerun the packed verifier and host tests against
-the final image, package and verify the compact image, then flash the
-authorized MX500.
-Initialize clean 32 GiB userdata and 64 MiB metadata on that SSD. Physical
-testing starts only after the operator moves it to the console.
+Product 28 was installed on the MX500. All seven partition payloads passed
+readback. Fresh userdata was expanded to 32 GiB, metadata is 64 MiB, and
+both filesystems passed checks. GPT was unchanged. The drive was flushed
+and released for transfer. Confirm physical location with the operator
+before selecting live or offline diagnostics. On the next boot check setup,
+launcher stability, input, network validation and actual animation cadence.
 
 ## Product 27 physical checkpoint · 19 December 2026
 
-Product 27 is installed on the MX500. Its five updated partitions passed
+Product 27 was previously installed on the MX500. Its five updated partitions passed
 readback; package manifests and diagnostic EFI images matched. The compact
 raw image is 19,858,980,864 bytes. Identify this image by vbmeta digest
 `881e1b388e21a64bca61d8ae622fbf6b1abae9d66e642a1435831533329e9607`.
