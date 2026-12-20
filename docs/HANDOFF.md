@@ -23,12 +23,43 @@ The offline review found a confirmed parcel-schema mismatch: Android 17 Shell's
 `GroupedTaskInfo` writer omits the trailing `TaskIdToExtraInfo` object that the
 locked Ruby launcher reads. The resulting null metadata crashes Ruby's recent
 task preloader and leaves the Home surface black. A focused framework patch is
-prepared at `patches/android17/ruby-grouped-taskinfo-extras.patch`; it is not
-applied to the AOSP checkout, compiled or tested. The AOSP source tree is not
-currently available on the host. Once available, check the exact base, apply
-the patch, run the focused Shell unit test and build the shared Shell target
-before preparing another image. Then retest Home, app drawer, input, idle/wake
-and the remaining hardware checks on a clean Android boot.
+prepared at `patches/android17/ruby-grouped-taskinfo-extras.patch`. It passes
+`git apply --check` against exact Android 17 r1 files fetched from the AOSP
+source MCP in an isolated fixture. It is not applied to the build checkout,
+compiled or tested. The AOSP source tree is not currently available on the
+host. Once available, apply it to the matching source, run the focused Shell
+unit test and build the shared Shell target before preparing another image.
+Then retest Home, app drawer, input, idle/wake and the remaining hardware
+checks on a clean Android boot.
+
+### Product 29 desktop and radio evidence
+
+The retained Product 29 crash buffer contains 34 Ruby launcher
+`UiThreadHelper` exceptions during repeated recent-task loading. The earliest
+signature is `NegativeArraySizeException: -1` in
+`TaskIdToExtraInfo$Creator.createFromParcel`; later failures dereference a null
+`TaskIdToExtraInfo.info`. The parcel reader then reaches
+`IRecentTasks.getRecentTasks` and Ruby's task-thumbnail preloader. No
+system_server, SurfaceFlinger or Watchdog failure is recorded in that buffer.
+This directly supports the Shell parcel mismatch as the Home failure.
+
+`eth0` had DHCP, routes and DNS, and Android recorded successful HTTP and HTTPS
+204 validation. Setup's slow-network page therefore does not show an Ethernet
+failure; the same session logged a failed Google check-in and missing Android
+device ID. Wi-Fi remained disabled with no scan results, and the dump logged a
+null framework `WifiHal`. Android 17's `WifiNative` explicitly supports a
+fallback for devices without a supported vendor HAL: it takes the existing
+interface from `wifi.interface`, then configures it through nl80211/wificond
+and supplicant. Product 29 did not exercise this path because Wi-Fi was not
+enabled. The kernel interface and board-calibration state were not captured in
+Product 29; the MT7668 calibration file remains missing from checked inputs.
+Bluetooth reported ON and had zero paired devices. These results do not
+establish a hardware radio fault.
+
+One separate `scrcpy` attempt failed to create a `video/avc` encoder and then
+aborted its own app process. This is a screen-streaming codec limitation, not
+evidence of an Android framework or GPU crash. ADB screenshot capture was
+available during that boot.
 
 ### Product 29 acceptance
 
@@ -40,11 +71,18 @@ and the remaining hardware checks on a clean Android boot.
    battery absent, level 100 and no question mark. Try Personal without
    a battery override. Check the offline path independently of Google check-in.
 3. Run the [offline owner Home procedure](RUBY-DESKTOP.md#offline-development-home)
-   on the verified development image. Product 28 fails its search preflight.
+   on the verified development image. Product 29's launcher currently fails
+   in recent-task parcel decoding, so do not treat this procedure as passed
+   until the focused framework fix is built and verified.
    Confirm Home stays focused through repeated launches, mouse and keyboard
    input, local app search and idle/wake. Inspect crash and ANR buffers.
    Verify Wi-Fi scanning and association, Bluetooth pairing and Ethernet
    validation. Do not infer desktop FPS from boot flips.
+   For a single network and radio capture after ADB is online, run
+   `tools/capture_network_diagnostics.sh "$PS4_SERIAL" --enable-wifi`. It
+   records the pre-toggle state, asks Android to enable Wi-Fi, waits eight
+   seconds and captures Wi-Fi plus `wlan0` state again. Check scan results and
+   association separately; the command itself does not prove either.
 
 ### Product 28 diagnostic result
 

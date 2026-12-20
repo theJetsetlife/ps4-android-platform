@@ -61,10 +61,13 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.bluetooth_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth_le.xml \
     device/sony/ps4/wifi/wpa_supplicant.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant.conf
 
-# The ACK config includes the PS4's MT7668 combo radio: the MT6632 wireless
-# driver exposes cfg80211/nl80211, and the Bluetooth SDIO driver registers an
-# HCI device. Without an MT7668 vendor HAL, WifiNative uses the existing
-# wlan0 through wificond and supplicant. The generic IWifi stub fails startup.
+# The ACK kernel configuration is intended to include a PS4 MT7668
+# combo-radio path. Android 17's WifiNative has an existing-interface fallback
+# for devices without a supported vendor HAL, using wifi.interface with
+# wificond and supplicant. Product 29 left Wi-Fi disabled and recorded no scan
+# attempt, so this path has not been qualified on the console. The MT7668 board
+# calibration record is also missing from the checked inputs; do not claim
+# that the kernel radio or Wi-Fi association works until both are verified.
 PRODUCT_PACKAGES += \
     android.hardware.bluetooth-service.default \
     libwpa_client \

@@ -29,12 +29,15 @@ Android loader again. The latest Android session had completed boot; this
 reboot did not produce evidence of an Android kernel boot failure.
 
 Product 29 adds local app search and selects gesture navigation for Ruby.
-Ethernet passed Android Internet validation during setup. The slow-connection
-page coincided with a failed account check-in and missing device identifier;
-Google services are absent. Wi-Fi exposed `wlan0`, but its generic vendor HAL
-failed to start. The image uses Android's existing-interface path, while
-MT7668 calibration data remains missing. Bluetooth reached ON. Wi-Fi
-association and Bluetooth pairing still need testing.
+Ethernet came up on `eth0` and passed Android’s HTTP and HTTPS Internet
+validation checks. Setup still showed a slow-connection page because the
+Google account check-in failed and the device identifier was missing; Google
+services are not included. Wi-Fi was disabled and no scan was recorded in
+this session, so the radio was not tested. Android 17 supports an
+existing-interface path using `wifi.interface`, wificond and supplicant even
+without a supported vendor HAL; that path still needs a real scan and
+association test. The MT7668 board calibration record is missing from the
+checked inputs. Bluetooth reached ON, but pairing has not been tested.
 
 The health service reports AC power, no battery and level 100. Confirm the
 question-mark battery indicator is gone on a fresh Android boot. The earlier
