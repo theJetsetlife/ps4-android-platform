@@ -1,6 +1,7 @@
 """Host checks for PS4 product identity and graphics loader configuration."""
 
 from pathlib import Path
+import hashlib
 import re
 import struct
 import subprocess
@@ -9,8 +10,45 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from zipfile import ZIP_STORED, ZipFile
 
 from tools import verify_product as product
+
+
+class BootAnimationTest(unittest.TestCase):
+    @staticmethod
+    def make_archive(path, desc="1920 1080 60\nc 1 120 partA\nc 0 0 part0\n"):
+        png = (b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
+               + struct.pack(">II", 841, 1080) + b"\x08\x02\x00\x00\x00"
+               + b"\x00\x00\x00\x00")
+        with ZipFile(path, "w", compression=ZIP_STORED) as archive:
+            archive.writestr("desc.txt", desc)
+            archive.writestr("partA/trim.txt", "841x1080+539+0\n")
+            archive.writestr("partA/intro.png", png)
+            archive.writestr("part0/trim.txt", "841x1080+539+0\n")
+            archive.writestr("part0/frame.png", png)
+
+    def test_valid_scaled_animation(self):
+        with TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "bootanimation.zip"
+            self.make_archive(archive)
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            product.verify_boot_animation(archive, digest)
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                product.verify_boot_animation(archive, "0" * 64)
+
+    def test_rejects_wrong_geometry_or_looping(self):
+        with TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "bootanimation.zip"
+            for desc in (
+                "1920 1200 60\nc 1 120 partA\nc 0 0 part0\n",
+                "1920 1080 30\nc 1 120 partA\nc 0 0 part0\n",
+                "1920 1080 60\nc 1 120 partA\nc 1 0 part0\n",
+            ):
+                with self.subTest(desc=desc):
+                    self.make_archive(archive, desc)
+                    with self.assertRaisesRegex(ValueError, "1920x1080 at 60 fps"):
+                        product.verify_boot_animation(archive)
 
 
 class SystemProductTest(unittest.TestCase):
@@ -49,12 +87,71 @@ class SystemProductTest(unittest.TestCase):
             with self.subTest(broken=broken), self.assertRaisesRegex(ValueError, "service label"):
                 product.verify_service_contexts(broken)
 
-    def test_no_ps4_samu_clients(self):
+    def test_android_kernel_config_excludes_unverified_samu(self):
         device = product.RUBY.parent
         config = (device / "kernel/ps4-ack-android.config").read_text()
         for name in ("CONFIG_PS4_TRNG", "CONFIG_PS4_CCP"):
             self.assertNotIn(name, config)
         self.assertNotIn("init.ps4-prng.rc", (device / "ps4_android.mk").read_text())
+
+    def test_combo_radio_services_and_features(self):
+        device = product.RUBY.parent
+        makefile = (device / "ps4_android.mk").read_text()
+        for module in (
+            "android.hardware.wifi-service",
+            "android.hardware.bluetooth-service.default",
+            "wpa_supplicant",
+            "hostapd",
+            "wificond",
+        ):
+            with self.subTest(module=module):
+                self.assertIn(module, makefile)
+        for feature in (
+            "android.hardware.wifi.xml",
+            "android.hardware.bluetooth.xml",
+            "android.hardware.bluetooth_le.xml",
+        ):
+            with self.subTest(feature=feature):
+                self.assertIn(f"frameworks/native/data/etc/{feature}", makefile)
+        self.assertIn("wifi.interface=wlan0", makefile)
+        supplicant = (device / "wifi/wpa_supplicant.conf").read_text()
+        for setting in ("update_config=1", "eapol_version=1", "ap_scan=1"):
+            self.assertIn(setting, supplicant)
+
+    def test_radio_services_are_declared_and_packaged(self):
+        with TemporaryDirectory() as tmp:
+            system = Path(tmp)
+            vintf = system / "vendor/etc/vintf/manifest.xml"
+            vintf.parent.mkdir(parents=True)
+            vintf.write_text(
+                '<manifest><hal format="aidl"><name>android.hardware.bluetooth</name>'
+                '<fqname>IBluetoothHci/default</fqname></hal></manifest>')
+            fragments = vintf.parent / "manifest"
+            fragments.mkdir()
+            (fragments / "android.hardware.wifi-service.xml").write_text(
+                '<manifest version="9.0" type="device">'
+                '<hal format="aidl"><name>android.hardware.wifi</name>'
+                '<version>4</version><fqname>IWifi/default</fqname></hal></manifest>')
+            hardware = system / "vendor/bin/hw"
+            hardware.mkdir(parents=True)
+            for binary in ("android.hardware.wifi-service",
+                           "android.hardware.bluetooth-service.default"):
+                (hardware / binary).write_bytes(b"\x7fELFtest")
+            permissions = system / "vendor/etc/permissions"
+            permissions.mkdir(parents=True)
+            for feature in ("wifi", "bluetooth", "bluetooth_le"):
+                (permissions / f"android.hardware.{feature}.xml").write_text(
+                    f'<permissions><feature name="android.hardware.{feature}" /></permissions>')
+            wifi = system / "vendor/etc/wifi/wpa_supplicant.conf"
+            wifi.parent.mkdir(parents=True)
+            wifi.write_text("update_config=1\neapol_version=1\nap_scan=1\n")
+
+            product.verify_radio_services(system)
+            (fragments / "android.hardware.wifi-service.xml").write_text(
+                (fragments / "android.hardware.wifi-service.xml").read_text()
+                .replace("IWifi/default", "IWifi/other"))
+            with self.assertRaisesRegex(ValueError, "IWifi/default"):
+                product.verify_radio_services(system)
 
     def test_second_stage_mounts(self):
         device = product.RUBY.parent

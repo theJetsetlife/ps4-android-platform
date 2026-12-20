@@ -2,62 +2,207 @@
 
 ## Current checkpoint
 
-Product 27 is installed on the MX500. All five updated partitions passed
-readback. GPT, metadata and userdata were preserved. The AC-only pass took 12 min 34 s. All 119 host tests
-passed with the product outputs enabled. The two package manifests and
-diagnostic EFI images matched. The raw file is 19,858,980,864 bytes.
-Verify the console reports vbmeta digest
+Updated 19 December 2026. The MX500 is connected to the CachyOS development
+laptop; the PS4 is off. Use offline logs and source evidence only. ADB and
+netconsole are unavailable in this state by design.
+
+The incremental `m -j6 droid` build completed successfully in 56m59s with
+2,408 Ninja steps. The final image pass completed in 13m29s overall; its Ninja
+phase took 3m07s and executed 32 incremental actions. It rebuilt `system.img`,
+`vbmeta.img` and `super.img`, including the adapted Ruby animation at
+`/product/media/bootanimation.zip`. The packed-product verifier passed, and all
+121 host tests passed with the pinned kernel source and product output set.
+The verifier reads the top-level VINTF manifest and its
+`vendor/etc/vintf/manifest/*.xml` fragments; AOSP packages the Wi-Fi AIDL
+declaration as a fragment, so checking only `manifest.xml` had produced a
+false failure.
+
+The first two image attempts omitted `OUT_DIR=out-ps4`, so AOSP used the
+default `out` symlink to preserved BOOT28 `eng-out`; the first ran
+`installclean` there and both failed at the missing staged-kernel dependency.
+Neither changed the NVMe product output. A later pass used the correct NVMe
+mapping and completed 10 incremental actions, but final inspection showed the
+adapted animation had not been synced into the separate AOSP source tree. The
+canonical product rule and 16 MB asset were synced before the successful final
+pass. It explicitly used `OUT_DIR=out-ps4`, checked the output directory and
+product path against NVMe, and bind-mounted both legacy outputs read-only. It
+rebuilt `systemimage vbmetaimage superimage fastboot_info` only. The verified ACK
+kernel remains staged with SHA-256
+`367d0e578c03635b47ce08dde45d77c5c0154cbf0071cea6faf3bdc215dd9973`. The log is
+`$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/boot27/image-completion-ruby-60fps-packaged.log`.
+No Soong job is active. Review the completed log with:
+
+```sh
+tail -n 30 -F "$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/boot27/image-completion-ruby-60fps-packaged.log"
+```
+
+The ACK 6.18.21 no-SAMU kernel compiled successfully and is packaged in the
+new product output. Its `bzImage` hash is
+`367d0e578c03635b47ce08dde45d77c5c0154cbf0071cea6faf3bdc215dd9973`; the
+resolved config has no PS4 TRNG/CCP symbols and `nm vmlinux` has no PS4 SAMU
+probe, Liverpool SMU/clock or PS4 TRNG/CCP symbols. `check_jni_registration.py`
+and `git diff --check` pass.
+
+Product 27 DropBox records identify two app crashes: SetupWizard dereferenced
+a null `WifiManager`, and the Ruby taskbar read missing framework resource
+`0x010501d5`. Product source now packages the Android Wi-Fi and Bluetooth
+services and supplies the missing 2 dp resource. The packed verifier checks
+the resource, radio binaries, features and VINTF declarations. The Wi-Fi
+driver still lacks its board-specific MT7668 NVRAM record. Read-only
+inspection of userdata confirmed `/nvram` is absent. The pinned driver
+requires `/data/nvram/APCFG/APRDEB/WIFI`, a 512-byte
+`WIFI_CFG_PARAM_STRUCT`; do not invent calibration values. Android service
+packaging does not prove scan/connect or Bluetooth operation.
+
+The early Personal/Work redraw had no concurrent GPU reset or HDMI retrain in
+netconsole. Offline observations show `mCurrentFocus=null` at 182 seconds
+alongside repeated taskbar crashes, followed by network/check-in around 231
+seconds and SetupWizard's null-`WifiManager` crash at 247 seconds. The current
+build fixes both app crash signatures; the next clean boot must verify that
+the UI now stays visible.
+
+### Startup and 60 fps evidence
+
+Product 27 reached `sys.boot_completed=1` at 149.36 seconds. The stock AOSP
+fallback logo ran at 12 fps from about 55 to 148 seconds; Android 17's
+`BootAnimation::android()` explicitly sleeps to cap this fallback at 12 fps
+to preserve CPU. This is separate from the desktop frame-rate target. From
+180 to 1,450 seconds, the kernel recorded 58,336 post-boot page flips with a
+16.72 ms median interval (59.81 Hz) and a 17.40 ms p90. This measures
+scanout cadence rather than app-rendered FPS. It supports a 60 fps target but
+does not establish desktop performance, and the trace includes occasional
+missed frames.
+
+The current source packages the Ruby Googlebook animation under
+`/product/media/bootanimation.zip`. It retains the 60 fps source timing,
+scales each frame proportionally from 1402×1800 to 841×1080, centers it on a
+1920×1080 canvas, and loops the final segment until boot completion. The new
+completed image output packages it; playback and actual animation cadence
+still need a physical check.
+
+DropBox has one SystemUI startup ANR at 171 seconds, after boot completion,
+during a high-load interval. It did not recur in retained reports; collect
+startup traces on the next boot rather than treating it as a confirmed code
+defect. The old Boot 25 `libhwui` bitmap-copy crash is historical and fixed in
+Product 26. The Product 27 AudioServer `SIGKILL` happened during orderly
+shutdown, not as a crash. HDMI audio remains untested.
+
+The completed `droid` log contains 1,269 AOSP `ErrorWhenNew` API documentation
+diagnostics, all outside PS4-owned source, and no compiler failure. See the
+[compiler diagnostics](BUILD-DEPRECATIONS.md) classification. The SSD's
+settings contain no `icon_blacklist` entry, but the product's configured
+battery-slot exclusion does not explain the earlier question-mark icon.
+Identify its source after the clean boot before changing power reporting.
+
+Next: finish the image pass, rerun the packed verifier and host tests against
+the final image, package and verify the compact image, then flash the
+authorized MX500.
+Initialize clean 32 GiB userdata and 64 MiB metadata on that SSD. Physical
+testing starts only after the operator moves it to the console.
+
+## Product 27 physical checkpoint · 19 December 2026
+
+Product 27 is installed on the MX500. Its five updated partitions passed
+readback; package manifests and diagnostic EFI images matched. The compact
+raw image is 19,858,980,864 bytes. Identify this image by vbmeta digest
 `881e1b388e21a64bca61d8ae622fbf6b1abae9d66e642a1435831533329e9607`.
-The MX500 was rechecked against its model, serial, size and GPT. Android
-userdata (32 GiB) and metadata (64 MiB) were freshly formatted as ext4.
-Their labels and filesystem UUIDs match the product, and fsck passed. The
-GPT and all 31 other partitions are unchanged. This clears owner 10 and
-provides a clean setup test on the Product 27 boot.
+The MX500 was checked by model, serial, capacity and GPT. Its Android userdata
+(32 GiB) and metadata (64 MiB) were freshly formatted as ext4 before the boot;
+their filesystem labels and UUIDs matched, and fsck passed. The GPT and other
+partitions were unchanged. This was the clean development-data policy in
+effect, not a preserved user profile.
 
-Boot 26 reached `sys.boot_completed=1` on Baikal at 73.827 s. Only
-headless user 0 existed. With `fw.max_users=2` and a deliberate Zygote
-restart, Android created and selected owner 10. Applying the donor
-`setupwizard.theme=glif_expressive` and Ethernet handling settings stopped
-the desktop welcome inflation loop. ADB captured the 1920×1080 “Hi there”
-screen with DesktopWelcomeActivity focused. The USB camera and external
-SSD enumerated. Physical keyboard, mouse and HDMI confirmation remain open.
+Product 27 reached `sys.boot_completed=1` at 149.36 seconds. ADB captured
+Ruby's 1920×1080 “Hi there” screen and the later network/check-in setup page.
+Selecting a setup path cleared and redrew the screen; setup later reported a
+slow connection even while ADB worked over Ethernet. This was not an ADB
+authorization failure. Local ADB reachability only proves the host can reach
+the console; it does not prove a default route, DNS resolution or Android
+Internet validation succeeded. Product 27's retained capture is primarily
+netconsole and does not include Android DHCP lease, routes, DNS or
+ConnectivityService state, so the cause remains open. The terms were not
+accepted and setup did not reach a desktop.
+During the early screen transition, SurfaceFlinger and system_server stayed
+alive and netconsole showed no GPU reset or HDMI link retraining. This points
+to an Android activity/surface transition, but does not yet explain the brief
+black frame. A later bridge sequence at shutdown is not evidence about that
+button transition.
 
-At 314.306 s Android began entering deep suspend. All eleven attempts
-logged USB bus 4 failing suspend with -16. Compute ring tests timed out
-during resume. By 711 s all eight failed. On wake, at 731.079 s, a compute
-submission skipped all eight schedulers. The kernel panicked at
-`drm_sched_job_arm+0x1f/0x40` after queue selection returned no run queue.
-The earlier 16 MiB heap exhaustion was a separate failure.
+On the next physical boot, while the slow-connection setup screen is visible,
+run this read-only capture from the CachyOS laptop after the authenticated ADB
+transport is online:
 
-The [PS4 kernel patch](../patches/kernel/ack-6.18.21-ps4-desktop-suspend.patch)
-applies to the boot 26 ACK tree with the desktop power driver. It holds a
-wakeup source on the AC desktop to block automatic suspend while allowing
-display blanking. AMDGPU checks PS4 compute availability before accepting
-an IB. It returns EIO if no scheduler is ready. This does not repair
-USB suspend or GPU resume and cannot guarantee against a later change of
-scheduler readiness. Do not force suspend. Check the blocker startup log,
-wait through two idle display cycles, wake with input and watch netconsole
-for suspend attempts, ring timeouts or panics. Confirm stable core PIDs
-and responsive rendering for at least 15 minutes.
+```sh
+/home/majorxghost/ps4-android-platform/tools/capture_network_diagnostics.sh 10.0.0.21:5555
+```
 
-Product 27 persists the user limit and theme. The Ethernet property had
-the default property label and its necessity was not established. It is
-excluded pending evidence. A system_ext overlay maps five launcher resources
-by name. Boot 26 denied the health HAL access to the supply type. The new kernel
-registers only an online mains supply. Its sysfs subtree uses the standard
-health-readable label. Android's batteryless property requests early disk
-writeback on sudden power loss, and the Ruby SystemUI overlay excludes the
-battery meter alongside the two default exclusions. AOSP healthd's “No
-battery devices found” line is expected on this AC-only configuration.
+It records `eth0` link/address state, DHCP properties, routes, DNS-related
+properties, neighbors, `dumpsys ethernet`, `dumpsys connectivity`, NetworkStack
+state and recent Android logs. Output is stored outside Git under
+`~/.local/state/ps4-android/network/`. Product 27's kernel log shows `eth0`
+briefly at 10 Mbps half duplex, then down, then at 1 Gbps full duplex by 7.7
+seconds. That settled before Android's later setup failure and does not
+identify its cause. Check the DHCP gateway, DNS servers, validated network
+state and captive-portal/reachability errors before changing Ethernet config.
+Android 17's `EthernetTracker.getOrCreateIpConfiguration()` defaults an
+unconfigured interface to DHCP, and `EthernetNetworkFactory` provisions it
+through `IpClient`. That is the expected source path; the Product 27 capture
+does not establish whether DHCP completed or produced a usable gateway/DNS
+configuration.
 
-On the next boot check for an automatic foreground owner, the welcome
-screen without manual changes, `ro.config.batteryless=true`, and
-`dumpsys battery` reporting `AC powered: true` and `present: false`. Verify the
-launcher wallpaper scale resolves to 1.1, watch for new crashes and confirm
-that setup, login and the desktop work with real input. Check Login's
-earlier cross-user exception if it returns. Keep the signed APKs intact.
-The [boot 25 measurements](#boot-25-android-boots-and-the-frame-rate-improves-32x)
-cover the animation only.
+The launcher separately crash-loops on `Resources$NotFoundException` for
+resource ID `0x010501d5` in `TaskbarActivityContext`. Android 17 defines the
+matching `indeterminate_progress_alpha_04` only in a round-watch resource
+directory; the locked Ruby APK reads the same ID as a 2 dp desktop dimension.
+A product framework overlay supplies 2 dp. The incremental
+`m framework-res systemimage vbmetaimage superimage` build completed with exit
+status 0. `aapt2 dump resources` confirmed `0x010501d5` resolves to
+`dimen/indeterminate_progress_alpha_04` at 2 dp in the packed framework APK.
+The updated image has not yet been booted on the console.
+
+**SAMU correction.** The Product 27 kernel embedded `CONFIG_PS4_TRNG` and
+ran the custom AMDGPU VMID 15 fault probe. The old checker only matched the
+probe's expected log sequence; it did not prove SAMU hardware works on Linux.
+That configuration violated the user's explicit no-SAMU direction. The
+updated [no-SAMU patch](../patches/kernel/ack-6.18.21-ps4-no-samu.patch)
+applies cleanly to the current generated ACK 6.18.21 source snapshot and
+removes the TRNG/CCP Kconfig options, GPU VMID hooks, and SAMU-backed clock
+and RNG objects while retaining the PS4 bridge and AC-only power driver.
+Kbuild and the staged kernel completed successfully; the completed image pass
+used its verified artifact. The obsolete probe checker and its test have been
+removed from this repository.
+
+The kernel reports `AC powered: true` and `present: false`, but the console
+still showed a question-mark battery icon. The packed SystemUI APK contains
+the battery slot in `config_statusBarIconsToExclude`. Offline settings review
+found no `icon_blacklist` override, so the configured default should hide the
+slot. The visible question mark may belong to a different component; verify
+the clean boot and identify the view before changing power reporting.
+Product 27 detected the MT7668 device, but `wlan0` remained down and the
+Android Wi-Fi service was absent. The driver tried the missing
+`/data/nvram/APCFG/APRDEB/WIFI` file; its firmware fallback expects a separate
+board NVRAM record that is not present in the checked project inputs.
+Bluetooth HCI firmware initialized, but Android's HCI service was absent. The
+canonical product source now selects the AOSP Wi-Fi and Bluetooth services,
+feature declarations and station-mode config; those changes still need an
+incremental product build and hardware test. None of these observations prove
+the radio hardware is faulty.
+
+### Plan recorded at that checkpoint
+
+1. Apply the no-SAMU patch to the selected ACK source and run `olddefconfig`.
+   Confirm the removed config symbols and active SAMU call sites are absent,
+   then compile the kernel and inspect its config and object symbols.
+2. Finish the radio integration with a correctly sourced MT7668 board NVRAM
+   record; do not substitute a raw EEPROM image for that driver structure.
+   Build the Wi-Fi and Bluetooth services and verify their VINTF fragments.
+3. Rebuild the affected boot and product image targets, check the framework
+   resource, services, manifests, package and vbmeta, then update the
+   authorized MX500 and verify its digest before booting.
+4. On hardware, retest setup transitions, taskbar startup, screen stability,
+   AC-only icon behavior, radio discovery and scans, audio, input and GPU
+   queue/presentation logs. Do not treat one clean boot as desktop or
+   sustained-graphics validation.
 
 ### Product 26 installed for console verification
 
@@ -265,14 +410,15 @@ Journal replay on a temporary copy of userdata recovered 20 SurfaceFlinger
 aborts from a missing gralloc mapper and 19 AudioServer crashes at the
 missing HAL callback. The [diagnosis](BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts)
 covers the PS4 service and PCI labels, audio APEX, software Gatekeeper,
-KeyMint and delayed RNG startup. The two VMID 15 faults in this boot match
-the [SAMU discovery sequence](BOOT-INTEGRATION.md#checking-a-samu-discovery-fault).
-The driver mapped the expected shared page and registered the hardware RNG.
-Check any later faults independently.
+KeyMint and delayed RNG startup. The two VMID 15 faults in this boot occurred during the then-present, now-
+prohibited SAMU probe. Those messages did not prove SAMU worked under Linux
+and must not be treated as current hardware-RNG evidence. Product 27 also
+carried that unsupported path; the pending no-SAMU kernel correction is
+described above.
 
 Product 13 needs a fresh capture with its own vbmeta digest. Check
 the mapper lookup, stable SurfaceFlinger and AudioServer, Gatekeeper,
-hardware RNG, HDMI output and the startup menu. An early attempt at DP
+standard Android PRNG startup, HDMI output and the startup menu. An early attempt at DP
 clock recovery failed before the bridge reported success. UprobeStats
 rejected three optional tracing objects. Storage telemetry and discard
 tuning encountered sysfs denials. These remain separate observations.
@@ -929,7 +1075,7 @@ documented in the current checkpoint. App crashes appear in the SSD reports belo
 rejection is gone: no `could not create framebuffer`, no `unsupported pixel
 format`, no `AB24`.
 
-### Open defect: SetupWizard crash loop leaves the screen black
+### Boot 25 defect: failed shared-bitmap creation crashed SetupWizard
 
 After the boot animation exits the display is black.
 `com.google.android.setupwizard` is the focused activity but `mCurrentFocus` is
@@ -938,7 +1084,12 @@ address 0x88 on a read, in `android::bitmap::createBitmap` in `libhwui.so`,
 reached from `Bitmap.asShared` through `Bitmap.createAshmemBitmap` and
 `Bitmap_copyAshmem`.
 
-The null is produced in `frameworks/base/libs/hwui/jni/Bitmap.cpp`:
+The null was produced in `frameworks/base/libs/hwui/jni/Bitmap.cpp`:
 `Bitmap_copyAshmemImpl` returns `NULL` when `bitmapCopyTo` fails, and
 `Bitmap_copyAshmem` passes that result straight into `createBitmap`, which
 dereferences it in `assert_premultiplied(bitmap->info(), ...)`. The SSD reports and the proposed fix are in the [current checkpoint](#current-checkpoint).
+The PS4 HWUI patch guards the failed copy and selects the first physical
+display when no internal panel exists; the matching image was built for
+Product 26. Product 27 reached Ruby setup and retained no native tombstone.
+Its separate SetupWizard and taskbar Java exceptions are recorded in the
+current checkpoint and are addressed by the active product build.

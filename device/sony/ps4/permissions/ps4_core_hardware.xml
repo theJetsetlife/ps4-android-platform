@@ -16,11 +16,11 @@
 
 <!-- System features of a PlayStation 4 running as an Android desktop.
 
-     Derived from frameworks/native/data/etc/pc_core_hardware.xml with the
-     features this console has no hardware for removed: Bluetooth, microphone,
-     GPS and network location, and companion-device setup, which needs a
-     Bluetooth or Wi-Fi radio. Ethernet, USB host and gamepad are declared in
-     their own files beside this one, from the same upstream directory. -->
+     Derived from frameworks/native/data/etc/pc_core_hardware.xml. Features
+     with separate Android declarations are copied from the matching AOSP
+     files in ps4_android.mk, including Wi-Fi and Bluetooth. The PS4 has no
+     microphone, GPS or network-location hardware. Ethernet, USB host and
+     gamepad are also declared in their own files. -->
 <permissions>
     <feature name="android.hardware.audio.output" />
     <feature name="android.hardware.screen.landscape" />

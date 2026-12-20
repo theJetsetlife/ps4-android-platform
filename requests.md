@@ -55,6 +55,7 @@ Understand the end-to-end interfaces before changing a layer:
 - Preserve the supplied PS4 GPU programming/register/ISA documents and relevant Radeon SI documentation as research inputs. Treat `orbis-ports/ps4-mesa-docs` as useful hardware research, not a drop-in Linux DRM implementation; Orbis VideoOut and winsys interfaces are not Linux DRM.
 - Retain `ddr3_ps4.c` as a reference for possible later work. Do not discard, rewrite or prematurely integrate it without a demonstrated need.
 - Treat the full AOSP source tree as a separate checkout unless the actual workspace proves otherwise. Use explicit source/output paths and `ANDROID_BUILD_TOP`; do not assume the current repository root is AOSP.
+- Exclude PS4 SAMU from the product. Do not define or enable SAMU Kconfig options, build SAMU-backed AMDGPU VMID hooks, clock controls, RNG or crypto, add init retries for a PS4 SAMU source, or treat a fault-driven probe as proof of Linux support. The user has explicitly prohibited SAMU; retain only historical notes needed to explain the Product 27 configuration error.
 
 ## 5. Research and upstream integration
 

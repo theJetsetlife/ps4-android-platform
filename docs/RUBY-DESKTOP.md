@@ -1,11 +1,23 @@
 # Ruby Desktop compatibility on PS4
 
-Boot 26 reached Ruby’s welcome screen after live changes on Baikal.
-Product 27 stores the main-user limit and setup theme. The AC-only build
-is installed, with its power reporting and new kernel awaiting console
-verification.
-See the [handoff](HANDOFF.md#current-checkpoint) for the test sequence.
-Login and a usable desktop are still open. BOOT28 was a separate experiment.
+Product 27 reached Ruby’s welcome screen on the console after Android reported
+`sys.boot_completed=1`. It then moved into network/check-in setup, where it
+reported a slow connection. Setup was not completed. Offline DropBox reports
+show SetupWizard crashing after a Wi-Fi tracker called a null `WifiManager`;
+the product had no Wi-Fi feature declaration or Android Wi-Fi service. The
+launcher separately crashed on missing resource `0x010501d5`. The observation
+log places a blank focus during repeated taskbar crashes and the SetupWizard
+NPE after navigation into network/check-in. No matching GPU reset appeared in
+netconsole. The completed product build now packs Android's Wi-Fi/Bluetooth
+services and provides the 2 dp desktop resource; the packed verifier confirms
+their files and declarations. The final image pass completed in the
+explicitly verified NVMe output mapping and includes Ruby's boot animation
+scaled proportionally for the PS4's 16:9 display. Neither the crash
+fixes nor the animation have been retested on a console. SetupWizard's slow
+connection appeared while ADB worked; Ethernet validation remains open until
+the DHCP, route, DNS and ConnectivityService capture described in the
+[handoff](HANDOFF.md#current-checkpoint).
+BOOT28 was a separate experiment.
 
 The headless system reserves a user slot. A limit of one left no room for
 an owner. The desktop welcome layout also requires the donor expressive
@@ -13,8 +25,11 @@ theme for its Material buttons. The signed launcher expects a float at
 private framework ID `0x01050151`, which resolves here to a 2 dp corner
 size. The [launcher overlay](../device/sony/ps4/ruby/launcher-overlay/res/values/dimens.xml)
 links that scale and four taskbar dimensions against local framework names.
-Only the scale has a confirmed crash. Verify the static overlay with
-`cmd overlay list --user current` and check the taskbar after setup.
+The taskbar also fails on framework resource `0x010501d5`; Android 17 r1
+defines this as a round-watch-only dimension, while the Ruby APK reads it as
+a 2 dp desktop dimension. A core framework overlay now supplies the expected
+value. The packed framework APK resolves the resource to 2 dp. Check the
+launcher on the next hardware boot.
 
 | Locked input | Path relative to the packed `/system` |
 | --- | --- |

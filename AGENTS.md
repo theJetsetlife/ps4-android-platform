@@ -29,6 +29,7 @@ If a new explicit user instruction changes the baseline, follow the latest instr
 - Preserve the Android desktop direction and established Ruby Desktop behavior. Do not substitute Android TV components.
 - Treat `device/sony/ps4/BoardConfig.mk`, product definitions, Composer3, minigbm, DRM/KMS, RadeonSI and RADV as connected layers. A compiled driver does not prove kernel support, HDMI output, SurfaceFlinger composition or hardware operation.
 - Prioritize native RADV/Vulkan acceleration for low CPU overhead, direct command submission, minimal copies, explicit synchronization and stable frame pacing. Keep RadeonSI/GLES complete for framework and application compatibility. Preserve Composer3, DRM/KMS and the Android allocator; do not create parallel Vulkan-only buffer or display abstractions. Verify Android 17 source contracts and PS4 GFX6/GFX7 support before enabling a Vulkan path. Do not force HWUI/SurfaceFlinger Vulkan or declare Vulkan feature XML until the driver API, required Android 17 extensions and conformance results are verified; never advertise unsupported versions/extensions.
+- Do not configure, compile, probe or depend on PS4 SAMU, SAMU-backed RNG/crypto, or SAMU-backed GPU clock controls. Linux functionality has not been established and the user has explicitly prohibited this subsystem. A historical Product 27 fault-probe log is not validation evidence.
 - Verify whether kernel and boot integration actually exist in the active source tree before making claims. Product configuration alone does not prove that kernel, boot, init-boot, vendor-boot or recovery images are built or used.
 - Before implementing a capability, inspect the legacy Googlebook repository for prior code, tools, tests and evidence; review provenance, dependencies and Android 17 compatibility before adapting anything. Keep all development and pushes in this canonical repository.
 - Physical deployment and testing require separate explicit authorization. Do not flash, repartition, erase storage or run a physical PS4 test without it. QEMU is authorized for focused secondary verification and cannot prove PS4 hardware compatibility.
@@ -60,6 +61,6 @@ Follow the authoritative gates in [requests.md §7](requests.md#7-kernel-boot-an
 For a [physical capture](docs/BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts),
 match the loader's vbmeta digest and the crashed binaries' build IDs before
 symbolizing addresses. Separate kernel reboots from Android service restarts.
-Use the [SAMU checker](docs/BOOT-INTEGRATION.md#checking-a-samu-discovery-fault)
-for one boot at a time. Keep raw logs, tombstones, drive identifiers and
-diagnostic network settings outside Git.
+Keep raw logs, tombstones, drive identifiers and diagnostic network settings
+outside Git. Treat the Product 27 SAMU VMID probe as a configuration mistake
+and remove it from future kernels.

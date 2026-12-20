@@ -9,6 +9,17 @@ import unittest
 
 @unittest.skipUnless(os.getenv("PS4_TEST_OUT"), "requires a built Ruby product")
 class RubyLauncherOverlayTest(unittest.TestCase):
+    def test_setup_progress_dimension_is_packed_for_desktop(self):
+        out = Path(os.environ["PS4_TEST_OUT"]).resolve()
+        system = out / "target/product/ps4/system"
+        framework = subprocess.check_output(
+            [out / "host/linux-x86/bin/aapt2", "dump", "resources",
+             system / "framework/framework-res.apk"], text=True)
+        self.assertRegex(
+            framework,
+            r"resource 0x010501d5 dimen/indeterminate_progress_alpha_04\n"
+            r"\s+\(\) 2\.000000dp")
+
     def test_private_framework_references(self):
         out = Path(os.environ["PS4_TEST_OUT"]).resolve()
         host = out / "host/linux-x86/bin"

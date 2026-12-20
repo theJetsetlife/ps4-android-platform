@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 1 ]]; then
+    echo "usage: $0 ADB_SERIAL_OR_IP:PORT" >&2
+    exit 2
+fi
+
+serial=$1
+log_dir=${PS4_NETWORK_LOG_DIR:-"$HOME/.local/state/ps4-android/network"}
+mkdir -p "$log_dir"
+chmod 700 "$log_dir"
+timestamp=$(date -u +%Y%m%dT%H%M%SZ)
+output="$log_dir/ps4-network-$timestamp.log"
+umask 077
+
+adb connect "$serial" || true
+adb -s "$serial" wait-for-device
+
+capture() {
+    local label=$1
+    shift
+    {
+        printf '\n===== %s =====\n' "$label"
+        "$@" || printf '[command failed: %s]\n' "$*"
+    } >>"$output" 2>&1
+}
+
+printf 'PS4 Ethernet and Internet diagnostics\nUTC: %s\nDevice: %s\n' \
+    "$timestamp" "$serial" >"$output"
+capture "Android build and network properties" adb -s "$serial" shell getprop
+capture "eth0 link" adb -s "$serial" shell ip -details link show dev eth0
+capture "eth0 IPv4 addresses" adb -s "$serial" shell ip -4 addr show dev eth0
+capture "all IPv4 routes" adb -s "$serial" shell ip -4 route show table all
+capture "policy routing rules" adb -s "$serial" shell ip rule show
+capture "neighbor table" adb -s "$serial" shell ip neigh show dev eth0
+capture "kernel route table" adb -s "$serial" shell cat /proc/net/route
+capture "Ethernet service state" adb -s "$serial" shell dumpsys ethernet
+capture "ConnectivityService state" adb -s "$serial" shell dumpsys connectivity
+capture "NetworkStack state" adb -s "$serial" shell dumpsys network_stack
+capture "recent Android logs" adb -s "$serial" logcat -b all -d -v threadtime -t 10000
+
+chmod 600 "$output"
+printf 'Saved diagnostic capture to %s\n' "$output"

@@ -26,6 +26,10 @@ PRODUCT_MODEL := PS4 Android Platform
 PRODUCT_SHIPPING_API_LEVEL := 37
 DEVICE_MANIFEST_FILE += device/sony/ps4/manifest.xml
 
+# The Ruby animation is proportionally scaled for the PS4's 1920x1080 output.
+PRODUCT_COPY_FILES += \
+    device/sony/ps4/ruby/bootanimation.zip:$(TARGET_COPY_OUT_PRODUCT)/media/bootanimation.zip
+
 # Vendor and ODM share system.img. Include their policy in the image file
 # list and supply the framework services required by frozen VINTF matrices.
 PRODUCT_PACKAGES += \
@@ -51,7 +55,26 @@ PRODUCT_COPY_FILES += \
     device/sony/ps4/permissions/ps4_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/ps4_core_hardware.xml \
     frameworks/native/data/etc/android.hardware.ethernet.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.ethernet.xml \
     frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml \
-    frameworks/native/data/etc/android.hardware.gamepad.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.gamepad.xml
+    frameworks/native/data/etc/android.hardware.gamepad.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.gamepad.xml \
+    frameworks/native/data/etc/android.hardware.wifi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.xml \
+    frameworks/native/data/etc/android.hardware.bluetooth.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth.xml \
+    frameworks/native/data/etc/android.hardware.bluetooth_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth_le.xml \
+    device/sony/ps4/wifi/wpa_supplicant.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant.conf
+
+# The ACK config includes the PS4's MT7668 combo radio: the MT6632 wireless
+# driver exposes cfg80211/nl80211, and the Bluetooth SDIO driver registers an
+# HCI device. Android's AOSP AIDL Wi-Fi and Bluetooth HCI services provide the
+# matching framework interfaces. Their VINTF fragments ship with each module.
+PRODUCT_PACKAGES += \
+    android.hardware.wifi-service \
+    android.hardware.bluetooth-service.default \
+    libwpa_client \
+    wpa_supplicant \
+    hostapd \
+    wificond
+
+PRODUCT_VENDOR_PROPERTIES += \
+    wifi.interface=wlan0
 
 # system_server cannot start without a health HAL: BatteryService.onStart
 # rethrows the NoSuchElementException HealthServiceWrapper.create() raises when

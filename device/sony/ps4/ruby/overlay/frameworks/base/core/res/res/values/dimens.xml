@@ -1,0 +1,9 @@
+<resources>
+    <!--
+        Ruby's locked launcher was built against a framework where resource ID 0x010501d5 was
+        importance_ring_stroke_width (2dp). Android 17 assigns that ID to a value defined only
+        for round watches, so the taskbar crashes when it reads the ring width on the PS4.
+        Supply the desktop value; the round-watch-qualified value remains unchanged.
+    -->
+    <dimen name="indeterminate_progress_alpha_04">2dp</dimen>
+</resources>

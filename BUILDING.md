@@ -1,11 +1,38 @@
 # PS4 Android build and validation
 
+## Completed image build · 19 December
+
+The incremental `m -j6 droid` target completed successfully in 56m59s
+(2,408 Ninja steps). The final image-target pass completed in 13m29s overall;
+its Ninja phase took 3m07s and ran 32 incremental actions. It packaged the
+adapted 60 fps Ruby Googlebook animation and regenerated `system.img`,
+`vbmeta.img` and `super.img`. The packed-product verifier passed, as did all
+121 host tests with the pinned kernel source and product output configured.
+Two earlier image attempts omitted `OUT_DIR=out-ps4` and resolved the preserved default
+`out` symlink instead; they failed before touching the NVMe product outputs.
+The successful pass explicitly mapped the NVMe tree and bind-mounted the legacy
+output read-only. No Soong build is active now.
+The MX500 is on the CachyOS laptop; the PS4 is off, so ADB and netconsole
+are unavailable by design. Review the completed build log with:
+
+```sh
+tail -n 30 -F "$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/boot27/image-completion-ruby-60fps-packaged.log"
+```
+
+The successful pass reused the compiled no-SAMU kernel and rebuilt only the
+image targets after syncing the product rule and animation asset into AOSP.
+The earlier mistaken launches triggered `installclean` in the preserved legacy
+output and then failed at the missing staged-kernel dependency. The successful
+pass used the verified NVMe output mapping and read-only legacy binds. The
+[handoff](docs/HANDOFF.md#current-checkpoint) records the exact commands,
+output mapping, offline findings and validation.
+
 ## NVMe resume
 
 The [current checkpoint](docs/HANDOFF.md#current-checkpoint) records the
-checkout, hashes and completed stages. The product uses a relative output path. The product9
-absolute path caused Siso v1.5.8 to lose header dependencies. The
-[reproduction](tools/siso/deps_abs_vs_rel.sh) and
+checkout, hashes and completed stages. The product uses a relative output
+path. An absolute output path caused Siso v1.5.8 to lose header dependencies.
+The [reproduction](tools/siso/deps_abs_vs_rel.sh) and
 [diagnosis](docs/HANDOFF.md#every-build-recompiles-from-zero-root-cause-2026-12-17)
 explain the one-time recompilation. The previous HDD output is preserved.
 
@@ -15,27 +42,27 @@ nv="$HOME/Documents/Codex/ps4-native-06a5fc8/out"
 top=/mnt/boot28/cleanroom/android17-full
 ls -lt "$work"/product*.log | head
 ps -C rsync,soong_ui,soong_build,ckati,siso,ninja -o pid,ppid,stat,etime,time,comm
-tail -n 15 "$work/product13.log"
+tail -n 15 "$work/boot27/product-no-samu-droid.log"
 for pid in $(pgrep -x soong_ui); do
   stat -Lc '%d:%i %n' "$nv" "/proc/$pid/root$top/out-ps4"
 done
 ```
 
-The two device and inode pairs must match. The current host wrapper appends
-each attempt to the same log. Look for `Resume product build exit 0` after
-the last start and check that no subsequent attempt is active. The original
-full build ran as a transient service. The latest image passes run directly
-with `work/product13.sh`. Those wrappers and output directories are local
-to the development host. The pre-migration Mesa
-cache is preserved in `$work/before/ps4-mesa`. The product9 logs remain
-under `$HOME/Documents/Codex/2026-12-15/updated-and-pushed-to-the-canonical/work`.
-On failure, fix the first failed action and resume only the affected
-stage and subsequent stages. Do not clean or run a competing graph.
+The two device and inode pairs must match. The current build runs inside a
+mapped `bwrap`; its AOSP `out-ps4` view is the NVMe directory. The log is
+specific to this attempt, so inspect its final exit status instead of looking
+for the old `Resume product build exit 0` marker. The original full build and
+Product 13 wrapper are historical. Those wrappers and output directories are
+local to the development host. The pre-migration Mesa cache is preserved in
+`$work/before/ps4-mesa`; the product9 logs remain under
+`$HOME/Documents/Codex/2026-12-15/updated-and-pushed-to-the-canonical/work`.
+On failure, fix the first failed action and resume only the affected stage
+and subsequent stages. Do not clean or run a competing graph.
 
 ### Watch the active build
 
 ```sh
-tail -n 30 -F "$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/product13.log"
+tail -n 30 -F "$HOME/Documents/Codex/2026-12-17/files-pasted-by-the-user-the/work/boot27/product-no-samu-droid.log"
 ```
 
 Ctrl+C stops this viewer. The build keeps running. Soong prerequisites,
@@ -159,11 +186,13 @@ For the PS4 host tests, point `PS4_ACK_SOURCE` at the matching ACK tree.
 cd "$PS4_PLATFORM"
 PS4_ACK_SOURCE_REQUIRED=1 PS4_ACK_SOURCE="$PS4_ACK_SOURCE" \
     python3 -B -m unittest discover -s tools/tests
-python3 -B tools/kernel/check_samu_probe.py "$SINGLE_BOOT_LOG"
 ```
 
-The last command needs a single kernel capture with timestamps. A failure
-calls for inspection of the original log. See [SAMU discovery](docs/BOOT-INTEGRATION.md#checking-a-samu-discovery-fault).
+The Product 27 SAMU probe checker and its regression test were removed because
+the user prohibited SAMU and the log pattern never proved Linux hardware
+support. The [no-SAMU kernel patch](patches/kernel/ack-6.18.21-ps4-no-samu.patch)
+must apply cleanly to the selected ACK source, and the resulting Kconfig and
+AMDGPU objects must be inspected after `olddefconfig` and Kbuild.
 
 ## Output directory for every build
 
@@ -180,13 +209,14 @@ Use the physical NVMe directory for host-side verification.
 ```bash
 nv="$HOME/Documents/Codex/ps4-native-06a5fc8/out"
 old=/mnt/boot28/ps4-native-06a5fc8/out
+legacy=/mnt/boot28/eng-out
 top=/mnt/boot28/cleanroom/android17-full
 if systemctl --user is-active --quiet ps4-product10.service ||
     pgrep -x 'soong_ui|soong_build|ckati|siso|ninja' >/dev/null ||
     ps -C rsync -o args= | grep -Fq "$nv"; then
   echo 'A build or a transfer into the NVMe tree is active. Do not start another.'
 else
-  OUT_DIR=out-ps4 NVME_OUT="$nv" bwrap --bind / / --dev /dev --ro-bind "$old" "$old" --bind "$nv" "$top/out-ps4" --chdir "$top" -- /usr/bin/bash -ec '
+  OUT_DIR=out-ps4 NVME_OUT="$nv" bwrap --bind / / --dev /dev --ro-bind "$old" "$old" --ro-bind "$legacy" "$legacy" --bind "$nv" "$top/out-ps4" --chdir "$top" -- /usr/bin/bash -ec '
     test "$OUT_DIR" -ef "$NVME_OUT"
     source build/envsetup.sh
     lunch ps4_android-cp2a-eng

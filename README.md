@@ -7,34 +7,62 @@ and mouse support, a terminal and a Linux VM.
 
 ## Where the project stands
 
-**19 December 2026** · Boot 26 on Baikal reached Android boot completion
-in 73.83 seconds. After live user and setup theme changes, ADB captured
-Ruby’s “Hi there” menu at 1920×1080. At 731 seconds, a wake attempt after
-repeated failed USB suspend attempts left all AMDGPU compute queues
-unavailable, and the kernel panicked.
+**19 December 2026 · Product 27 reached Ruby setup, but not the desktop.**
+Android reported `sys.boot_completed=1` at 149 seconds and drew the 1920×1080
+“Hi there” screen. Setup did not finish and the launcher did not reach a
+working desktop.
 
-Product 27 is built, verified and installed on the development MX500.
-It persists owner creation and Ruby’s setup theme, fixes launcher resource
-lookups, reports mains power with no simulated battery, removes the battery
-meter, prevents automatic system suspend, and guards AMDGPU submissions
-when no compute queue is ready. The new build has not yet been verified
-on the console. HDMI, setup completion, keyboard and mouse, login,
-sustained graphics and desktop use still need testing.
+The MX500 is now connected to the CachyOS laptop, with the PS4 powered off.
+Offline DropBox reports identify two repeated Java crash signatures:
+SetupWizard called a null `WifiManager`, and the Ruby taskbar requested missing framework resource
+`0x010501d5`. The product now declares Android Wi-Fi and Bluetooth features,
+selects their AOSP services, and supplies the missing 2 dp taskbar dimension.
+The incremental `droid` build completed in 56m59s (2,408 Ninja steps). The
+final image-target pass then completed in 13m29s overall; its Ninja phase took
+3m07s and ran 32 incremental actions. It packaged the scaled Ruby Googlebook
+boot animation and regenerated `system.img`, `vbmeta.img` and `super.img`. The
+packed-product verifier passed, as did all 121 host tests with the pinned
+kernel source and product output configured. These checks qualify the build
+contents, not deployment or hardware behavior. See the
+[current handoff](docs/HANDOFF.md#current-checkpoint).
 
-The earlier restart loop came from four mismatches between Java classes and
-their native graphics code, all fixed and confirmed on the console. Four more
-faults surfaced behind them, each read from a crash report or a dropbox entry
-on the drive, and all four are now fixed and confirmed on hardware:
+Product 27 also carried a prohibited PS4 SAMU probe. Its VMID 15 GPU fault
+records that probe's activity, not a hardware defect or proof that SAMU works
+under Linux. The no-SAMU patch has now built successfully against ACK 6.18.21;
+the resolved config and linked kernel contain none of the removed PS4 SAMU,
+TRNG or CCP symbols. The completed Android image uses that kernel.
 
-1. No health service, which made `system_server` exit at about two minutes.
-2. A graphics format Skia cannot import, which made SurfaceFlinger abort every
-   five seconds.
-3. No power service, which made `HintManagerService` throw a null pointer at
-   133 seconds.
-4. No precompiled code. The `eng` build defaults turn dexpreopt off, so the
-   framework ran interpreted and the framework Watchdog killed `system_server`
-   at 296 seconds. Compiling the system server's code in full carried the boot
-   past the permission work that had been killing it.
+Wi-Fi still lacks the board-specific MT7668 NVRAM record. Read-only inspection
+of the SSD's ext4 userdata confirms `/nvram` is absent; the driver requires a
+512-byte `WIFI_CFG_PARAM_STRUCT` at `/data/nvram/APCFG/APRDEB/WIFI`. The
+Android service fix should make `WifiManager` available to SetupWizard, but
+it cannot supply the missing calibration data; scanning and connecting remain
+unverified.
+The previous boot did register Bluetooth `hci0`, and Android 17's default HCI
+service supports the Linux HCI socket path. Bluetooth still needs a fresh
+hardware test. The status bar exclusion for the battery icon is in the product
+overlay; verify it in the newly built APK and after a clean first boot.
+The SSD's secure settings XML has no `icon_blacklist` entry, so AOSP's
+default exclusion should apply. The source configuration and stored settings
+do not explain the earlier question-mark icon; its exact UI source remains
+unresolved until the clean boot can be inspected.
+
+ADB was working over Ethernet while SetupWizard reported a slow connection.
+That is not an ADB authorization failure. Local ADB reachability does not
+prove Android received a default route and working DNS or passed its Internet
+validation. Product 27's retained capture lacks DHCP and ConnectivityService
+state, so the next boot will record those before any Ethernet change is made.
+
+One SystemUI startup ANR appears in Product 27 DropBox at 171 seconds, during
+heavy boot CPU load. It did not repeat in the retained reports. Product 27 has
+no native tombstone; the earlier Boot 25 `libhwui` bitmap crash was fixed in
+Product 26. AudioServer's earlier crashes came from missing AIDL audio
+services. Product 27 started those services; its final AudioServer `SIGKILL`
+was part of an orderly shutdown, not a crash. HDMI audio playback remains
+untested. All 121 host tests pass when the separately pinned kernel source tree
+and built product output are supplied. The completed `droid` log contains 1,269 AOSP
+API documentation warnings and no PS4-owned compiler warnings. See the
+[compiler diagnostics](docs/BUILD-DEPRECATIONS.md) report.
 
 ### The display no longer converts every frame
 
@@ -47,25 +75,16 @@ Android's buffer was rejected and the copy stood in.
 The code for this already existed in the kernel tree and had never been compiled
 into a shipped kernel. Separately, the composer sent every affected buffer
 straight to the converter without ever asking the kernel whether it could display
-it directly. Both halves were needed; neither works alone. The flip interval fell
-from 267 ms to 83.5 ms.
-
-That is an improvement, not a finish. 83.5 ms is almost exactly five display
-refreshes at 60 Hz, so frames are still waiting on something; about another
-fivefold gain is available before a frame lands on every refresh.
-
-### What is blocking the desktop
-
-Boot 26 uses memfd for shared bitmaps, queries the HDMI display and raises
-the heap growth limit to 192 MiB. The previous native setup and System UI
-crashes have not recurred so far. The launcher still crashes while reading
-a wallpaper scale. Its signed APK references a private framework resource
-that resolves to a corner size on this build. [Product 27](docs/HANDOFF.md#current-checkpoint)
-targets this mismatch, owner creation, setup styling and AC-only power reporting.
-The console runs on mains power with no laptop battery.
-
-One known gap remains: the `eng` variant ships the debug ART runtime, which the
-product cannot override. A `userdebug` build is the clean remedy.
+it directly. Both halves were needed. Product 27's long kernel trace records a
+16.72 ms median page-flip interval (59.81 Hz) across 58,336 post-boot flips,
+with a 17.40 ms p90. That measures scanout cadence, not app-rendered FPS, and
+setup is not a desktop benchmark. Android's built-in fallback logo is capped
+at 12 fps, so the product now packages Ruby's 60 fps animation instead. The
+asset has been scaled proportionally to 841×1080 and centered on a 1920×1080
+canvas, leaving narrow black side margins instead of stretching the artwork.
+The packed image includes it; physical playback still needs to be checked.
+The current build also fixes the two app crashes that repeatedly blanked or
+restarted the UI. A fresh hardware run must confirm a stable 60 fps desktop.
 
 ### What failed on the console
 
@@ -75,18 +94,13 @@ The SSD held 39 crash reports. The first two rows describe all of them.
 | --- | --- | --- |
 | [Display](docs/DISPLAY-INTEGRATION.md) | SurfaceFlinger aborted 20 times because it couldn't load the graphics buffer mapper. | Android now has the service label for `mapper/minigbm` and specific labels for the GPU's PCI information. |
 | [Audio](docs/BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts) | AudioServer crashed 19 times when it called a missing audio service. | The product includes Android's AIDL audio and effects services, with a stereo HDMI playback route to test. |
-| [Boot services](docs/BOOT-INTEGRATION.md#current-gate-status) | Gatekeeper couldn't register a service. The random-number service gave up before PS4 hardware was ready. | The product supplies the missing Binder policy and gives the random-number service time to retry. |
-| [GPU](docs/PS4-GPU-FIRMWARE.md) | The kernel logged a GPU memory fault as the PS4 hardware random-number generator came online. | Both captures match the kernel's expected SAMU probe. A log checker flags unexpected faults. The driver still reports them. |
+| [Boot services](docs/BOOT-INTEGRATION.md#current-gate-status) | Gatekeeper could not register its shared-secret participant. | Gatekeeper Binder policy was corrected; the standard Android PRNG seeder remains in use. |
+| [GPU](docs/PS4-GPU-FIRMWARE.md) | Product 27 logged a VMID 15 fault from its custom SAMU probe. | The no-SAMU ACK kernel patch now builds cleanly. Product 27 is historical and must not be reused. |
 | [App launcher](docs/HANDOFF.md#the-fourth-zygote-abort-callpositionchanged2) | Once the three repairs above held, Android's app process launcher aborted every 39 seconds instead. Four times over, a Java class and its native graphics code disagreed about a method's name or arguments, and each disagreement aborted the process that loads the library. | All four now agree. The [source check](tools/check_jni_registration.py) that missed two of them has been repaired and compares names, signatures, constructors and nested classes before a build starts. |
 
-The repaired images built successfully. Android's interface compatibility
-and SELinux checks passed, along with the host tests. The test drive passed
-readback after each update, and the console now boots from it to completion.
-
-Diagnosis no longer depends on reading crash reports from the drive between
-boots. ADB now answers over the network on a booted console, so logs, crash
-reports and screen captures can be read live while it runs. This is how the
-boot 25 black screen was traced to the setup wizard.
+The new image still needs packed-image checks, an SSD update and a physical
+boot. While the SSD is on the laptop, ADB and netconsole are unavailable by
+design; use the offline reports and source evidence instead.
 
 ## Graphics pipeline
 

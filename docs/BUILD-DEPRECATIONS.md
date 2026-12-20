@@ -1,5 +1,29 @@
 # Compiler diagnostics: PS4 product builds
 
+## Product 27 build · 19 December
+
+The incremental `m -j6 droid` target completed successfully in 56m59s
+(2,408 Ninja steps). Its log contains 1,269 `ErrorWhenNew` metalava warnings.
+The counts below were checked against the completed log. These diagnostics
+come from generated or upstream AOSP API documentation, not PS4-owned source:
+
+| Diagnostic | Count | Meaning |
+| --- | ---: | --- |
+| `UnresolvedLink` | 1,108 | Missing documentation references in generated API docs. |
+| `RequiresPermission` | 64 | Permission annotations are absent or not resolved in the generated docs. |
+| `UnexportedFlaggedApi` | 53 | A flag annotation references a flag not exported by the API docs. |
+| `EqualsAndHashCode` | 24 | Existing upstream `equals`/`hashCode` documentation or implementation mismatch. |
+| `MalformedDocReference` | 16 | Malformed references in upstream documentation. |
+| `UserHandle` | 2 | Existing API documentation diagnostics involving `UserHandle`. |
+| `MissingGetterMatchingBuilder` | 1 | Builder property has no matching getter in the API surface. |
+| `UnflaggedApi` | 1 | Existing API surface uses an API not covered by a flag. |
+
+These are metalava `ErrorWhenNew` documentation diagnostics rather than
+compiler errors. No PS4-specific warning or fatal action appeared in the
+completed log. Do not suppress them globally or patch generated `Manifest` or
+`R` sources. Classify any new diagnostic by its owning source before deciding
+whether it belongs to this product.
+
 ## Product 14 framework rebuild, 18 December
 
 The `framework-minus-apex` and `libhwui` passes for the
@@ -69,8 +93,10 @@ The policy compiler also reports an empty permission set for
 The [Baikal service crashes](BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts)
 were runtime failures after compilation. Symbolization requires the retained
 binaries from that boot. Rebuilding the same source can change addresses.
-The SAMU discovery messages are kernel events and need their own
-[single-boot check](BOOT-INTEGRATION.md#checking-a-samu-discovery-fault).
+The Product 27 SAMU probe messages were kernel runtime events, not compiler
+warnings. That probe and its checker were removed because the user prohibited
+SAMU and the logs did not establish Linux hardware support. The kernel
+correction is tracked in the [boot integration report](BOOT-INTEGRATION.md#product-27-included-an-unverified-samu-probe).
 
 ## Product10 warning checks, December 17
 

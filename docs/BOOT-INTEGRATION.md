@@ -114,6 +114,85 @@ as the PS4 controller identity.
 
 ## Current gate status
 
+The physical MX500 is connected to the CachyOS laptop; the PS4 is powered
+off. ADB and netconsole are unavailable in this state, so use offline logs,
+the mounted image and source checks. The ACK 6.18.21 no-SAMU kernel has built
+successfully. The incremental `droid` target completed in 56m59s with 2,408
+Ninja steps. The final image pass completed in 13m29s overall and ran 32
+incremental Ninja actions in 3m07s. It rebuilt system, vbmeta and super after
+the animation rule and asset were synced into the separate AOSP checkout. The
+packed-product verifier and all 121 host tests passed with the pinned kernel
+source and product output configured. Two earlier attempts omitted
+`OUT_DIR=out-ps4` and resolved the default symlink; they failed before
+touching NVMe product output. The successful pass validated its NVMe mapping
+and protected preserved outputs with read-only binds. The build log contains
+`Invalid sparse file format at header magic` during `super.img` generation,
+but the produced file has a valid Android sparse header; `simg2img` and
+`lpdump` decoded its metadata and showed the expected read-only `system_a`
+partition. No Soong job is active.
+See the [handoff](HANDOFF.md#current-checkpoint) for the completed log and
+next boot checks.
+
+The product changes in this build address the two repeated Java crash
+signatures in the SSD's DropBox reports: SetupWizard's null `WifiManager` and
+the Ruby taskbar's missing `0x010501d5` dimension. Product 27 also recorded a
+single SystemUI startup ANR at 171 seconds during high boot CPU load; no
+repeat appears in the retained reports. Product 27's early Personal/Work
+redraw had no matching GPU reset or HDMI retrain in netconsole. The first
+`mCurrentFocus=null` snapshot at 182 seconds coincides with repeated taskbar
+crashes; the network/check-in activity appeared around 231 seconds and
+SetupWizard then crashed at 247 seconds on the null `WifiManager`. This points
+to UI process/window restarts for the black/redraw behavior. Verify recovery
+with the fresh build. Read-only inspection of the SSD's ext4 userdata confirms
+`/nvram` is absent. The pinned MT7668 driver requests
+`/data/nvram/APCFG/APRDEB/WIFI` and validates a 512-byte
+`WIFI_CFG_PARAM_STRUCT`; enabling Android's Wi-Fi service does not supply
+that calibration record or establish scan/connect. Bluetooth `hci0`
+registered in Product 27 and Android 17's default HCI service has a Linux
+HCI socket path. The packed product verifier checks radio VINTF fragments as
+well as service binaries and feature declarations; runtime operation still
+needs verification. Product 27's 12 fps boot logo comes from AOSP's
+intentional CPU-saving fallback. Its later setup trace measured 59.81 Hz
+median page-flip cadence; that is not a desktop benchmark. The SSD's secure
+settings XML has no `icon_blacklist` entry; the source default should hide the
+battery slot, but this does not explain the question-mark icon seen in
+Product 27. Identify its source after the clean boot. Product 27's ADB worked
+over Ethernet while SetupWizard reported a slow connection; its retained logs
+do not include DHCP, routes, DNS or network validation. Use
+`tools/capture_network_diagnostics.sh` during the next physical boot before
+changing Ethernet settings. The completed image output also packages Ruby's
+60 fps Googlebook animation, scaled proportionally for the 1920×1080 output.
+
+### Ruby Googlebook boot animation
+
+The source animation is `/system/media/bootanimation.zip` from the private
+Ruby 17068098 recovery image. Its source SHA-256 is
+`e76c29d47140fc3fa6bc38fe16a88693021c683f33ec110c4bfa18cdb3096a08`; the
+recovery image stays outside Git. The adapted asset is
+`device/sony/ps4/ruby/bootanimation.zip`, 16,511,720 bytes, SHA-256
+`8c50039fdbfbc2ccfa0c63c50281ae751ea3329d3429c7fe07872ab55aa68954`.
+
+`tools/adapt_ruby_bootanimation.py` checks that source pin, resizes all 242
+frames with Lanczos from 1402×1800 to 841×1080, updates the trim metadata, and
+writes a deterministic ZIP. The source composition is 16:10; centered on a
+1920×1080 canvas it keeps its proportions with 96-pixel black margins at each
+side. The 60 fps description is retained. Its one-frame Googlebook intro
+pauses for two seconds; the main segment loops until Android signals boot
+completion. Android 17 r1's `BootAnimation::findBootAnimationFile()` checks
+`/product/media` before the OEM or system fallback. The product verifier checks
+the packed bytes, ZIP CRCs, frame dimensions, 60 fps description, trim entries
+and loop setting. Hardware playback and animation cadence still require a
+physical boot.
+
+To regenerate it from a locally held recovery image, unpack `system_a.img`
+from its `super` partition with `lpunpack`, extract only
+`/system/media/bootanimation.zip` from that EROFS image with `fsck.erofs`, and
+pass the extracted ZIP and destination path to
+`tools/adapt_ruby_bootanimation.py`. Keep the recovery image and extracted
+source outside Git; only the adapted animation and its hash lock belong here.
+
+## Previous product integration gate · 18 December
+
 The first attempt stopped at first-stage fstab discovery. The next attempt
 mounted EROFS, switched root to `/system` and reached second-stage init.
 The log shows 140 seconds of continuous kernel uptime with repeated
@@ -167,25 +246,28 @@ two recurring failures.
 Gatekeeper also failed to publish its shared-secret participant. Its service
 label and Keystore client policy must both be present. The engineering
 KeyMint implementation reads the serial property. Keep SELinux enforcing.
-The PS4 hardware RNG registers around 34 s, after the standard seeder's
-single attempt. A system_ext override preserves the early-init trigger,
-credentials and socket while allowing up to 60 s of retries in the daemon.
+The standard Android PRNG seeder remains the platform path; the product has
+no PS4-specific RNG init override.
 
-### Checking a SAMU discovery fault
+### Product 27 included an unverified SAMU probe
 
-The ACK's `drivers/ps4/ps4-trng.c` schedules a first RNG request 30 seconds
-after late init. In `drivers/gpu/drm/amd/amdgpu/ps4_samu_vm.c`,
-`ps4_samu_setup` sends a probe at offset 0x1000 and expects a VMID 15
-fault. The driver subtracts this offset from the observed page address and
-maps the aligned 1 MiB region. Both captures show a successful mapping
-immediately followed by hardware RNG registration.
+The Product 27 kernel had `CONFIG_PS4_TRNG=y` and the custom
+`ps4_samu_vm` AMDGPU hooks. Around 34 seconds, those hooks intentionally
+generated VMID 15 protection faults while trying to discover a shared buffer.
+The old checker matched that expected log pattern. This showed only that the
+driver's probe code ran; it did not establish that SAMU works under Linux or
+that the RNG, crypto or GPU clock controls are functional. The user has
+explicitly prohibited SAMU.
 
-Run `python3 -B tools/kernel/check_samu_probe.py BOOT.log` on a single boot
-with kernel timestamps. The checker correlates each interrupt with its
-registers, SAM client, page and completion. A write interrupt already in
-flight can finish logging after the mapping. Incomplete captures, fresh
-interrupts after setup, GPU resets or unrelated faults need review. Keep
-the kernel reports enabled. This test does not establish working rendering.
+The [no-SAMU patch](../patches/kernel/ack-6.18.21-ps4-no-samu.patch) removes
+the PS4 SAMU Kconfig entries, RNG/CCP objects, AMDGPU VMID fault and mapping
+hooks, and the SAMU-backed Liverpool/Gladius clock and SMU hooks. It retains
+the normal CIK/AMDGPU initialization, PS4 bridge and AC-only power driver.
+Patch application and Kbuild are verified against the current generated ACK
+6.18.21 snapshot. Its resolved config and linked `vmlinux` contain no PS4
+SAMU/TRNG/CCP or Liverpool SMU/clock symbols. Product 27's probe messages and
+checker results are historical failure evidence only. The new kernel still
+needs an image readback and physical boot.
 
 ### Packaging a private test image
 

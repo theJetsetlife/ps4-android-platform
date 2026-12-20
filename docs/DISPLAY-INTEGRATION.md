@@ -2,10 +2,27 @@
 
 The [graphics path](ARCHITECTURE.md#graphics-path) ends with a client
 target supplied by SurfaceFlinger. Composer3 imports that target, associates
-it with a framebuffer, and requests scanout on the PS4 HDMI output. The
-[Baikal hardware test](HANDOFF.md#current-checkpoint) reached the allocator
-and Composer3. The bridge reported a successful enable after a clock
-recovery failure. SurfaceFlinger then aborted during EGL initialization.
+it with a framebuffer, and requests scanout on the PS4 HDMI output. Product
+27 reached Ruby setup and continued page flips. The previous SurfaceFlinger
+abort during EGL initialization was traced to the missing mapper service and
+was fixed before Product 27. During the Personal/Work setup transition the
+screen briefly went black and redrew. The early netconsole interval showed no
+GPU reset or HDMI link retraining. Offline observations recorded `mCurrentFocus=null`
+while the desktop welcome activity remained focused, at the same time as
+repeated launcher taskbar crashes for a missing framework dimension. The later
+SetupWizard network/check-in activity then crashed on a null `WifiManager`.
+These user-space failures align with the blank/redraw sequence. The completed
+product build now includes the missing taskbar dimension and AOSP radio service
+declarations; hardware must confirm that they restore the UI. After boot
+animation, Product 27's setup trace had a 16.72 ms median flip interval
+(59.81 Hz) across about 58,000 flips. This supports a 60 fps target but is not
+a sustained desktop measurement. AOSP deliberately caps its built-in fallback
+logo at 12 fps to preserve CPU. The current product change packages Ruby's own
+60 fps boot animation at `/product/media/bootanimation.zip`, scaled to
+841×1080 and centered on a 1920×1080 canvas without stretching. Its archive
+and image packaging are being checked now; physical playback and actual
+animation cadence remain unverified. The separate bridge sequence near the
+later orderly shutdown is not evidence about the setup transition.
 
 ## Before debugging scanout
 
@@ -15,9 +32,10 @@ mapper suffix from the allocator and uses the service manager to open the
 passthrough library. The vendor service context must resolve to
 `hal_graphics_mapper_service`. The mapper library itself needs
 `same_process_hal_file`. Confirm access to the AMD PCI identity files and
-look for a stable SurfaceFlinger PID before diagnosing flips or fences.
-The [SAMU probe](BOOT-INTEGRATION.md#checking-a-samu-discovery-fault) is
-separate from client-target presentation.
+look for a stable SurfaceFlinger PID before diagnosing flips or fences. Do
+not attribute Android activity changes or display redraws to GPU faults
+without matching timestamps and kernel evidence. The Product 27 VMID fault
+came from a prohibited SAMU probe and is not a valid scanout test.
 
 ## Framebuffer and fence ownership
 
@@ -86,15 +104,19 @@ For the BGR orders, ADDFB2 is the authoritative test and the import attempts it
 first. `ps4_import_framebuffer` registers the buffer directly, and only if the
 kernel refuses it does the library fall back to converting each frame into an
 ARGB copy. Do not route a BGR target to the converter without trying the direct
-import: a kernel whose primary plane advertises those formats scans the buffer
-out unchanged, and the DCE8 red and blue crossbars make the channel order free
-at scanout time. Routing past the test is what held the console to 3.7 frames a
-second while the hardware was capable of displaying the buffer as it stood.
+import: a kernel whose primary plane advertises those formats can scan the
+buffer unchanged, and the DCE8 red and blue crossbars can exchange channels at
+scanout time. The earlier conversion path was the measured bottleneck on
+Boot 25; the code and host coverage now use direct import first.
 
-Both paths are confirmed on PS4 hardware. With a kernel that advertises the BGR
-formats the direct import succeeds and no copy is made; once the display has
-content the flip interval measured 16.42 ms, one vsync, rather than 267 ms. A kernel without them still works through
-the converter, so the library runs correctly on either.
+Boot 26 recorded 16.42 ms flip intervals in a short post-boot capture. That
+boot later panicked during a wake attempt, so the interval is not a sustained
+desktop result. Product 27's longer trace contains 58,336 post-boot flips at a
+16.72 ms median interval (59.81 Hz), with a 17.40 ms p90. These are kernel
+page-flip records, not app-rendered FPS, and the Ruby setup session is not a
+desktop benchmark. A kernel without the BGR formats keeps the software
+converter fallback, which is host-tested; both paths need a fresh, stable
+hardware validation pass.
 
 For raw composer client targets, use one zero-initialized `ps4_client_target`
 per slot. Pass the loaded Minigbm AIMapper and the output's display state to

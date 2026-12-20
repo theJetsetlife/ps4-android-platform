@@ -16,6 +16,7 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from functools import lru_cache
+from zipfile import BadZipFile, ZIP_STORED, ZipFile
 
 
 RUBY = Path(__file__).resolve().parents[1] / "device/sony/ps4/ruby"
@@ -88,6 +89,55 @@ def check_digest(path, expected):
         raise ValueError(f"Missing or empty {path}")
     if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
         raise ValueError(f"SHA-256 mismatch for {path}")
+
+
+def verify_boot_animation(path, expected_sha256=None):
+    if expected_sha256 is not None:
+        check_digest(path, expected_sha256)
+    try:
+        with ZipFile(path) as archive:
+            if archive.testzip() is not None:
+                raise ValueError(f"Corrupt member in {path}")
+            entries = [info for info in archive.infolist() if not info.is_dir()]
+            names = [info.filename for info in entries]
+            if len(names) != len(set(names)):
+                raise ValueError("Boot animation contains duplicate ZIP entries")
+            if archive.read("desc.txt").decode("ascii") != (
+                "1920 1080 60\n"
+                "c 1 120 partA\n"
+                "c 0 0 part0\n"
+            ):
+                raise ValueError("Boot animation must be 1920x1080 at 60 fps and loop part0")
+
+            frames = {
+                part: [info for info in entries if info.filename.startswith(part + "/")
+                       and info.filename.lower().endswith(".png")]
+                for part in ("partA", "part0")
+            }
+            if len(frames["partA"]) != 1 or not frames["part0"]:
+                raise ValueError("Boot animation requires one intro frame and looping frames")
+            if set(names) != {
+                "desc.txt", "partA/trim.txt", "part0/trim.txt",
+                *(info.filename for part_frames in frames.values() for info in part_frames),
+            }:
+                raise ValueError("Boot animation contains unexpected or missing entries")
+
+            expected_trim = b"841x1080+539+0\n"
+            for part, part_frames in frames.items():
+                trim = archive.read(f"{part}/trim.txt").splitlines(keepends=True)
+                if trim != [expected_trim] * len(part_frames):
+                    raise ValueError(f"Invalid centered 16:9 trim metadata in {part}")
+                for info in part_frames:
+                    if info.compress_type != ZIP_STORED:
+                        raise ValueError("Boot animation PNG entries must be stored without ZIP compression")
+                    data = archive.read(info)
+                    if (len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n"
+                            or data[12:16] != b"IHDR"
+                            or struct.unpack(">II", data[16:24]) != (841, 1080)):
+                        raise ValueError(f"Boot animation frame has invalid dimensions: {info.filename}")
+    except BadZipFile as error:
+        raise ValueError(f"Invalid boot animation ZIP: {path}") from error
+    print(f"Verified 1920x1080 60 fps Ruby boot animation ({len(frames['part0'])} looping frames)")
 
 
 def verify_boot_header(name, info, security_patch):
@@ -490,6 +540,68 @@ def verify_audio_services(root):
                 raise ValueError(f"Invalid audio binary: {binary}")
 
 
+def verify_radio_services(system):
+    """Check that Android Wi-Fi and Bluetooth services are packed and declared."""
+    manifest_path = system / "vendor/etc/vintf/manifest.xml"
+    fragment_dir = manifest_path.parent / "manifest"
+    manifest_paths = [manifest_path]
+    if fragment_dir.is_dir():
+        manifest_paths.extend(sorted(fragment_dir.glob("*.xml")))
+    declarations = set()
+    try:
+        for path in manifest_paths:
+            manifest = ET.parse(path).getroot()
+            for hal in manifest.findall("hal"):
+                name = hal.findtext("name")
+                for entry in hal.findall("fqname"):
+                    if name and entry.text:
+                        declarations.add((name, entry.text))
+                for interface in hal.findall("interface"):
+                    interface_name = interface.findtext("name")
+                    for instance in interface.findall("instance"):
+                        if name and interface_name and instance.text:
+                            declarations.add((name, f"{interface_name}/{instance.text}"))
+    except (OSError, ET.ParseError) as error:
+        raise ValueError(f"Invalid radio VINTF manifest: {error}") from error
+    required_hals = (
+        ("android.hardware.wifi", "IWifi/default"),
+        ("android.hardware.bluetooth", "IBluetoothHci/default"),
+    )
+    for name, fqname in required_hals:
+        if (name, fqname) not in declarations:
+            raise ValueError(f"Missing radio VINTF declaration {name}/{fqname}")
+
+    for binary in ("android.hardware.wifi-service",
+                   "android.hardware.bluetooth-service.default"):
+        path = system / "vendor/bin/hw" / binary
+        try:
+            with path.open("rb") as stream:
+                if stream.read(4) != b"\x7fELF":
+                    raise ValueError(f"Invalid radio HAL binary: {path}")
+        except OSError as error:
+            raise ValueError(f"Missing radio HAL binary: {path}") from error
+
+    for feature in ("wifi", "bluetooth", "bluetooth_le"):
+        path = system / f"vendor/etc/permissions/android.hardware.{feature}.xml"
+        try:
+            root = ET.parse(path).getroot()
+        except (OSError, ET.ParseError) as error:
+            raise ValueError(f"Invalid radio feature declaration {path}: {error}") from error
+        if not any(item.get("name") == f"android.hardware.{feature}"
+                   for item in root.findall("feature")):
+            raise ValueError(f"Missing Android feature android.hardware.{feature}")
+
+    supplicant = system / "vendor/etc/wifi/wpa_supplicant.conf"
+    try:
+        config = supplicant.read_text()
+    except OSError as error:
+        raise ValueError(f"Missing Wi-Fi supplicant config: {supplicant}") from error
+    for setting in ("update_config=1", "eapol_version=1", "ap_scan=1"):
+        if setting not in config.splitlines():
+            raise ValueError(f"Missing Wi-Fi supplicant setting {setting}")
+    print("Verified packed Wi-Fi and Bluetooth services, VINTF and feature declarations")
+
+
 def verify_system(out, product, security_patch, adb_key=None):
     # This product nests product, system_ext and vendor in /system.
     image = product / "system.img"
@@ -508,6 +620,12 @@ def verify_system(out, product, security_patch, adb_key=None):
             raise ValueError(f"system.img differs from {installed}")
         print(f"system.img matches /system/{relative}")
 
+    animation = RUBY / "bootanimation.zip"
+    lock = (RUBY / "bootanimation.sha256").read_text().split()
+    if len(lock) != 2 or lock[1] != animation.name:
+        raise ValueError("Invalid Ruby boot animation SHA-256 lock")
+    compare("product/media/bootanimation.zip", animation)
+    verify_boot_animation(product / "system/product/media/bootanimation.zip", lock[0])
     compare("build.prop")
     compare("product/etc/build.prop")
     verify_properties(product / "system/build.prop", {"fw.max_users": "2"})
@@ -594,6 +712,7 @@ def verify_system(out, product, security_patch, adb_key=None):
         "system_ext/etc/permissions/privapp-permissions-ps4-ruby-system_ext.xml",
     ):
         compare(path)
+    verify_radio_services(product / "system")
     host = out / "host/linux-x86/bin"
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory) / "audio"

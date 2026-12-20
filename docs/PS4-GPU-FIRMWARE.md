@@ -13,73 +13,64 @@ See the [current overlay and library hashes](../hardware/ps4/graphics/mesa/patch
 The earlier product8 overlay hash was
 `a3c3218355faeed256ea6e14debbfdf172ec2957bcd4cdf4b323226e3b46846f`.
 
-## Driver binding and the Baikal boot
+## Driver binding and the compiled no-SAMU correction
 
 The selected ACK registers AMD vendor `1002` devices `9920`, `9922` and
-`9923` as Liverpool and `9924` as Gladius in `amdgpu_drv.c`. The device table
-omits `9921`. Both PS4 ASICs pass through the Sea Islands (CIK) probe gate
-and `cik_set_ip_blocks()` in `amdgpu_device.c`. Probe can defer until the PS4
-southbridge becomes available.
+`9923` as Liverpool and `9924` as Gladius in `amdgpu_drv.c`. The table omits
+`9921`. Both PS4 ASICs enter the Sea Islands (CIK) path in
+`amdgpu_device.c`. The Product 27 kernel built AMDGPU/CIK into the image,
+defaulted `amdgpu_cik_support` to 1, and did not build the legacy Radeon or
+Southern Islands drivers. Its observed GPU was PCI function `0000:00:01.0`;
+DRM assigned HDMI-A-1 to a CRTC. No SI/CIK loader parameters are needed.
 
-This kernel builds AMDGPU and CIK into the image, defaults
-`amdgpu_cik_support` to 1 and omits legacy Radeon and Southern Islands
-support. No Radeon driver can claim the device in this configuration.
-Leave SI and CIK selection parameters out of the loader.
+Product 27 reached Android setup and continued submitting page flips. Its
+kernel also logged a VMID 15 protection fault from a custom probe that was
+part of the prohibited PS4 SAMU path. This is not evidence that SAMU works
+under Linux. The probe checker only recognized its expected fault sequence.
+It has been removed, and the user has explicitly prohibited the whole SAMU
+subsystem.
 
-On 18 December the Baikal capture showed AMDGPU driving PCI function
-`0000:00:01.0`. DRM assigned HDMI-A-1 to a CRTC. A link training error
-preceded a successful bridge enable. The [VMID 15 report](BOOT-INTEGRATION.md#checking-a-samu-discovery-fault)
-matched SAMU discovery in both captured boots. The driver registered the
-hardware RNG immediately afterward. Neither the board name nor this probe
-identifies the exact firmware revision. Android composition, working RADV
-and stable HDMI still need direct evidence.
-
-## Current finding
-
-The selected kernel already has PS4 Liverpool/Gladius AMDGPU firmware request
-paths, ASIC-specific firmware names, Gladius CP revision selection, and
-register initialization. No separate PS4 vendor firmware service or vendor
-firmware package is required for the current configuration: AMDGPU is built
-into the kernel (`CONFIG_DRM_AMDGPU=y`) and Linux's built-in firmware loader
-uses `CONFIG_EXTRA_FIRMWARE` with `CONFIG_EXTRA_FIRMWARE_DIR="firmware"`.
-Adding the same files to `vendor` would duplicate this path. If AMDGPU is made
-a module later, re-evaluate module timing, firmware search paths, partition
-placement, init ordering, and SELinux against Android 17 before changing the
-design.
-
-Product 27 uses the Boot 26 ACK snapshot with the
+Product 27 used the Boot 26 ACK snapshot and the
 [desktop power and compute guard patch](../patches/kernel/ack-6.18.21-ps4-desktop-suspend.patch).
-Its bzImage SHA-256 is
+Its `bzImage` SHA-256 is
 `2884f499213883e0395a374893f6529e5b9aff9e0ab7da1c18a7000e28723305`.
-The extracted image contains all 39 configured firmware payloads byte for
-byte. Its embedded configuration matches Boot 26, including PS4_TRNG.
+The embedded configuration included `CONFIG_PS4_TRNG`; that kernel must not
+be reused as a compliant no-SAMU build. The
+[no-SAMU patch](../patches/kernel/ack-6.18.21-ps4-no-samu.patch) removes the
+PS4 TRNG/CCP Kconfig options and objects, AMDGPU SAMU VMID hooks, and
+SAMU-backed Liverpool/Gladius clock and SMU hooks. It keeps CIK, normal
+AMDGPU initialization, the PS4 display bridge, and the AC-only power driver.
+The patch applies cleanly to the current generated ACK 6.18.21 source
+snapshot. `olddefconfig` removed the PS4 TRNG/CCP config symbols, `make bzImage`
+completed without compiler diagnostics, and `nm vmlinux` found no PS4 SAMU,
+TRNG/CCP or Liverpool SMU/clock symbols. The resulting `bzImage` SHA-256 is
+`367d0e578c03635b47ce08dde45d77c5c0154cbf0071cea6faf3bdc215dd9973`. The
+active Android product build uses this kernel; no hardware boot has yet
+verified it. Removing the custom forced-clock path may change GPU performance,
+so clock stability and display performance need a console measurement.
 
-The Boot 26 kernel contains 39 `.builtin_fw` records, including all 25 PS4 GPU
-files listed below. A read-only parser matched all 39 embedded payloads in the
-extracted `bzImage` against the selected local input files (39 matches, zero
-mismatches). Kernel artifact SHA-256:
-`95b65c4465d54402c4de7ef4054a299a3828855552f77dc3029a5890ce261c20`, the
-kernel that advertises the Android-compatible scanout formats on the primary
-plane. The kernel it replaced,
-`8d7622db45e9c81b1c7362367f7b0f673661c42763e3b1043b5268e79eb9bd94`, carries the
-same 39 records.
+The selected kernel has PS4 Liverpool/Gladius firmware request paths,
+ASIC-specific names, Gladius CP revision selection, and register
+initialization. AMDGPU is built in (`CONFIG_DRM_AMDGPU=y`); the kernel's
+built-in firmware loader uses `CONFIG_EXTRA_FIRMWARE` with
+`CONFIG_EXTRA_FIRMWARE_DIR="firmware"`. A separate vendor firmware service
+would duplicate that path. If AMDGPU becomes a module, reassess module timing,
+firmware search paths, partition placement, init ordering and SELinux first.
 
-The local ACK snapshot used for Product 27 contains all 39 files in
-`firmware/`. Keep those private inputs outside Git. Trees missing any of
-these files cannot satisfy `CONFIG_EXTRA_FIRMWARE`.
-This verifies embedding and byte identity only. It does not validate firmware
-origin, licensing, hardware compatibility, successful loading by AMDGPU, or
-GPU operation.
+The Product 27 image contained 39 configured firmware payloads byte for byte,
+including all 25 PS4 GPU files. A read-only parser matched all 39 embedded
+payloads against their local input files. This establishes embedding and byte
+identity only; it does not establish firmware provenance, licensing, board
+applicability, successful hardware loading or GPU operation.
 
-The build inputs are not yet fully qualified. The alternate local
-`firmware-input-final` set has its own matching manifest, but nine GPU files
-have hashes different from those embedded in the current kernel: Liverpool
+The alternate local `firmware-input-final` set has a matching manifest, but
+nine GPU files differ from those embedded in the current kernel: Liverpool
 `pfp`, `me`, `ce`, `mec`, `mec2`, `sdma`, and `sdma1`; Gladius `sdma` and
-`sdma1`. Their distinct hashes do not by themselves prove either set is wrong.
-The alternate set lacks independently verified source provenance and
-hardware/revision applicability. Preserve both sets and the current artifact;
-do not silently replace or combine them. Proprietary firmware blobs and
-generated kernel/image artifacts stay outside Git.
+`sdma1`. Different hashes do not establish which set is correct. The
+alternate set lacks independently verified source provenance and
+hardware/revision applicability. Preserve both sets and do not silently
+replace or mix them. Firmware blobs and generated kernel/image artifacts
+stay outside Git.
 
 ## Driver requirements and per-family mapping
 
