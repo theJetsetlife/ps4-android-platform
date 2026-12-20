@@ -63,10 +63,9 @@ PRODUCT_COPY_FILES += \
 
 # The ACK config includes the PS4's MT7668 combo radio: the MT6632 wireless
 # driver exposes cfg80211/nl80211, and the Bluetooth SDIO driver registers an
-# HCI device. Android's AOSP AIDL Wi-Fi and Bluetooth HCI services provide the
-# matching framework interfaces. Their VINTF fragments ship with each module.
+# HCI device. Without an MT7668 vendor HAL, WifiNative uses the existing
+# wlan0 through wificond and supplicant. The generic IWifi stub fails startup.
 PRODUCT_PACKAGES += \
-    android.hardware.wifi-service \
     android.hardware.bluetooth-service.default \
     libwpa_client \
     wpa_supplicant \
@@ -79,10 +78,9 @@ PRODUCT_VENDOR_PROPERTIES += \
 # system_server cannot start without a health HAL: BatteryService.onStart
 # rethrows the NoSuchElementException HealthServiceWrapper.create() raises when
 # neither the AIDL nor the HIDL service exists, which kills system_server and
-# with it zygote. The console has no battery; the default implementation reports
-# that, and its VINTF fragment and SELinux labels ship with the module.
+# with it zygote. Report AC power without a battery on this desktop.
 PRODUCT_PACKAGES += \
-    android.hardware.health-service.example
+    android.hardware.health-service.ps4
 
 # HintManagerService's constructor reads mSupportInfo.headroom without a null check, and
 # mSupportInfo is only assigned when an IPower service exists, so system_server dies in
@@ -196,6 +194,7 @@ PRODUCT_SYSTEM_PROPERTIES += fw.max_users=2
 PRODUCT_PRODUCT_PROPERTIES += setupwizard.theme=glif_expressive
 PRODUCT_PACKAGES += \
     NexusLauncherRelease \
+    Ps4LocalSearch \
     Ps4RubyLauncherOverlay \
     SetupWizardPrebuilt_cl3b \
     SetupWizardDesktopPrebuilt_cl3b \

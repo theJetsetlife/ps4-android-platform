@@ -44,7 +44,8 @@ class RubyDesktopTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("NexusLauncherRelease", result.stdout)
         self.assertNotIn("ruby/overlay", result.stdout)
-        for token in ("fw.max_users=2", "setupwizard.theme=glif_expressive", "Ps4RubyLauncherOverlay"):
+        for token in ("fw.max_users=2", "setupwizard.theme=glif_expressive", "Ps4RubyLauncherOverlay",
+                      "Ps4LocalSearch"):
             self.assertNotIn(token, result.stdout.split())
         self.assertNotIn("privapp-permissions-ps4-ruby", result.stdout)
 
@@ -63,7 +64,8 @@ class RubyDesktopTest(unittest.TestCase):
         for path in self.paths:
             self.assertIn(Path(path).stem, result.stdout.split())
         self.assertIn("device/sony/ps4/ruby/overlay", result.stdout)
-        for token in ("fw.max_users=2", "setupwizard.theme=glif_expressive", "Ps4RubyLauncherOverlay"):
+        for token in ("fw.max_users=2", "setupwizard.theme=glif_expressive", "Ps4RubyLauncherOverlay",
+                      "Ps4LocalSearch"):
             self.assertIn(token, result.stdout.split())
         for part in ("product", "system_ext"):
             self.assertIn(f"privapp-permissions-ps4-ruby-{part}.xml", result.stdout.split())

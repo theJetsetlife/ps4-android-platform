@@ -114,9 +114,10 @@ as the PS4 controller identity.
 
 ## Current gate status
 
-Product 28 lost HDMI signal during the first boot attempt. The receiver saw
-no kernel messages. The SSD now carries a [diagnostic kernel](HANDOFF.md#product-28-diagnostic)
-that schedules AMDGPU registration after netconsole.
+Product 28 lost signal on its first attempt. The
+[diagnostic kernel](HANDOFF.md#product-28-diagnostic) scheduled AMDGPU after
+netconsole and reached Ruby welcome. The initial loss of signal remains
+unexplained. Keep that diagnostic kernel for the next comparison.
 
 The ACK 6.18.21 no-SAMU kernel has built
 successfully. The incremental `droid` target completed in 56m59s with 2,408

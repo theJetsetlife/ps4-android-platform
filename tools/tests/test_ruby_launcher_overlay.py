@@ -72,3 +72,22 @@ class RubyLauncherOverlayTest(unittest.TestCase):
         policy = (system / "vendor/etc/selinux/vendor_sepolicy.cil").read_text()
         self.assertIn('(genfscon sysfs "/devices/platform/ps4-desktop-power/power_supply/ps4-ac" '
                       '(u object_r sysfs_batteryinfo ', policy)
+
+    def test_local_search_and_navigation(self):
+        out = Path(os.environ["PS4_TEST_OUT"]).resolve()
+        system = out / "target/product/ps4/system"
+        aapt = out / "host/linux-x86/bin/aapt2"
+        framework = subprocess.check_output(
+            [aapt, "dump", "resources", system / "framework/framework-res.apk"], text=True)
+        self.assertRegex(framework, r'string/config_defaultSearchUiService[^\n]*\n'
+                         r'\s+\(\) "org\.ps4android\.search/\.LocalSearchService"')
+        self.assertRegex(framework, r'integer/config_navBarInteractionMode[^\n]*\n'
+                         r'\s+\(\) 2\b')
+        apk = system / "system_ext/app/Ps4LocalSearch/Ps4LocalSearch.apk"
+        tree = subprocess.check_output(
+            [aapt, "dump", "xmltree", apk, "--file", "AndroidManifest.xml"], text=True)
+        for required in ("org.ps4android.search", ".LocalSearchService",
+                         "android.permission.MANAGE_SEARCH_UI",
+                         "android.service.search.SearchUiService"):
+            self.assertIn(required, tree)
+        self.assertNotIn("android.permission.INTERNET", tree)

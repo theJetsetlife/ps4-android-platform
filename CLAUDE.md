@@ -10,21 +10,18 @@ service state determine whether the job is still active.
 
 ## First session on the build host
 
-1. Check [job ownership](BUILDING.md#nvme-resume), the latest start and
-   exit lines in `work/product13.log` and the active build processes.
-   Keep the NVMe output and avoid a second Soong job. The original
-   `droid` target passed. Use the [image targets](BUILDING.md#incremental-image-build)
-   for this repair.
-2. Match the boot's vbmeta digest to its packaging record. The Baikal
-   capture from 11:17 Pacific reached writable metadata and userdata.
-   The [crash evidence](docs/BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts)
-   identifies AudioServer, SurfaceFlinger and Gatekeeper failures. Check
-   the [SAMU sequence](docs/BOOT-INTEGRATION.md#checking-a-samu-discovery-fault)
-   independently of Android crashes.
-3. Verify the installed and packed payloads, the loader files and the
-   compiled policy. Preserve the external SSD's existing GPT, metadata
-   and userdata on updates. Physical actions need separate authorization.
-   The first hardware milestone is the startup menu.
+1. Check [job ownership](BUILDING.md#nvme-resume), the latest
+   `work/product29.log` and `work/product29-verify.log`, and the user
+   services `ps4-product29` and `ps4-verify29`. Keep the NVMe output.
+2. Match the running vbmeta digest to the packaging record. Product 28
+   diagnostic reached Ruby welcome and exposed launcher, power and Wi-Fi
+   failures. Keep the no-SAMU diagnostic kernel. Follow the
+   [acceptance checks](docs/HANDOFF.md#product-29-acceptance).
+3. Check where the single SSD is connected before choosing diagnostics.
+   On the laptop use offline evidence only. On the PS4 use authorized
+   runtime diagnostics. Verify the target identity, payloads, loader and
+   policy before a clean development install. Preserve the GPT and follow
+   the [development storage policy](requests.md#8-validation-and-hardware-authorization-stages).
 4. Record the command, commit, result and next action in
    [HANDOFF.md](docs/HANDOFF.md). Update [compiler findings](docs/BUILD-DEPRECATIONS.md)
    from the final log. The [Java compiler candidates](patches/android17/README.md)

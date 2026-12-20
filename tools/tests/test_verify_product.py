@@ -98,7 +98,6 @@ class SystemProductTest(unittest.TestCase):
         device = product.RUBY.parent
         makefile = (device / "ps4_android.mk").read_text()
         for module in (
-            "android.hardware.wifi-service",
             "android.hardware.bluetooth-service.default",
             "wpa_supplicant",
             "hostapd",
@@ -128,13 +127,13 @@ class SystemProductTest(unittest.TestCase):
                 '<fqname>IBluetoothHci/default</fqname></hal></manifest>')
             fragments = vintf.parent / "manifest"
             fragments.mkdir()
-            (fragments / "android.hardware.wifi-service.xml").write_text(
+            (fragments / "android.hardware.wifi.supplicant.xml").write_text(
                 '<manifest version="9.0" type="device">'
-                '<hal format="aidl"><name>android.hardware.wifi</name>'
-                '<version>4</version><fqname>IWifi/default</fqname></hal></manifest>')
+                '<hal format="aidl"><name>android.hardware.wifi.supplicant</name>'
+                '<version>4</version><fqname>ISupplicant/default</fqname></hal></manifest>')
             hardware = system / "vendor/bin/hw"
             hardware.mkdir(parents=True)
-            for binary in ("android.hardware.wifi-service",
+            for binary in ("wpa_supplicant",
                            "android.hardware.bluetooth-service.default"):
                 (hardware / binary).write_bytes(b"\x7fELFtest")
             permissions = system / "vendor/etc/permissions"
@@ -147,10 +146,16 @@ class SystemProductTest(unittest.TestCase):
             wifi.write_text("update_config=1\neapol_version=1\nap_scan=1\n")
 
             product.verify_radio_services(system)
-            (fragments / "android.hardware.wifi-service.xml").write_text(
-                (fragments / "android.hardware.wifi-service.xml").read_text()
-                .replace("IWifi/default", "IWifi/other"))
-            with self.assertRaisesRegex(ValueError, "IWifi/default"):
+            stale = fragments / "android.hardware.wifi-service.xml"
+            stale.write_text('<manifest><hal><name>android.hardware.wifi</name>'
+                             '<fqname>IWifi/default</fqname></hal></manifest>')
+            with self.assertRaisesRegex(ValueError, "Unexpected IWifi"):
+                product.verify_radio_services(system)
+            stale.unlink()
+            (fragments / "android.hardware.wifi.supplicant.xml").write_text(
+                (fragments / "android.hardware.wifi.supplicant.xml").read_text()
+                .replace("ISupplicant/default", "ISupplicant/other"))
+            with self.assertRaisesRegex(ValueError, "ISupplicant/default"):
                 product.verify_radio_services(system)
 
     def test_second_stage_mounts(self):
@@ -214,7 +219,7 @@ class GraphicsProductTest(unittest.TestCase):
             vulkan = "ro.hardware.vulkan=radeon\n"
             egl = "ro.hardware.egl=mesa\n"
             api = "ro.product.first_api_level=37\nro.board.api_level=202604\n"
-            api += "dalvik.vm.heapgrowthlimit=192m\ndalvik.vm.heapsize=512m\n"
+            api += "wifi.interface=wlan0\ndalvik.vm.heapgrowthlimit=192m\ndalvik.vm.heapsize=512m\n"
             prop.write_text("# vendor properties\n" + api + vulkan + egl)
             product.verify_vendor_properties(prop)
             for contents in (api.replace("192m", "16m") + vulkan + egl,

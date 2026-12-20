@@ -11,18 +11,17 @@ GPU reset or HDMI link retraining. Offline observations recorded `mCurrentFocus=
 while the desktop welcome activity remained focused, at the same time as
 repeated launcher taskbar crashes for a missing framework dimension. The later
 SetupWizard network/check-in activity then crashed on a null `WifiManager`.
-These user-space failures align with the blank/redraw sequence. The completed
-product build now includes the missing taskbar dimension and AOSP radio service
-declarations; hardware must confirm that they restore the UI. After boot
-animation, Product 27's setup trace had a 16.72 ms median flip interval
-(59.81 Hz) across about 58,000 flips. This supports a 60 fps target but is not
-a sustained desktop measurement. AOSP deliberately caps its built-in fallback
-logo at 12 fps to preserve CPU. The current product change packages Ruby's own
-60 fps boot animation at `/product/media/bootanimation.zip`, scaled to
-841×1080 and centered on a 1920×1080 canvas without stretching. Its archive
-and image packaging are being checked now; physical playback and actual
-animation cadence remain unverified. The separate bridge sequence near the
-later orderly shutdown is not evidence about the setup transition.
+These user-space failures align with the blank/redraw sequence. Product 28 diagnostic
+reached welcome without either earlier crash signature. It also exposed a
+separate launcher search crash and taskbar issue.
+
+The 841×1080 Ruby animation is centered on 1920×1080 and requests 60 fps.
+Netconsole recorded one 96.796 s run ending normally at 150.093 s.
+Successive 20 s windows beginning at 76, 96 and 116 s averaged 58.00,
+40.09 and 58.24 page flips/s. These are kernel flip requests. They do
+not establish unique frames or steady desktop performance. A later wake
+restored a visible ADB capture despite DP clock-recovery errors. Confirm
+physical HDMI recovery independently.
 
 ## Before debugging scanout
 

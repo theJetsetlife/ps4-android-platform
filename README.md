@@ -7,54 +7,29 @@ and mouse support, a terminal and a Linux VM.
 
 ## Where the project stands
 
-**19 December 2026 · Product 27 reached Ruby setup, but not the desktop.**
-Android reported `sys.boot_completed=1` at 149 seconds and drew the 1920×1080
-“Hi there” screen. Setup did not finish and the launcher did not reach a
-working desktop.
+**19 December 2026 · Product 28 reached Ruby setup on the PS4 Slim.**
+The first attempt lost HDMI and sent no kernel messages. The second used a
+[diagnostic ACK kernel](docs/HANDOFF.md#product-28-diagnostic) with netconsole
+ahead of AMDGPU and SAMU excluded. Android completed boot around 151 seconds
+and displayed “Hi there” at 1920×1080. The animation ran once for 96.8 seconds.
+The first failure remains unexplained.
 
-Product 28 lost HDMI signal during the first boot attempt. The receiver saw
-no kernel messages. The SSD now carries a [diagnostic kernel](docs/HANDOFF.md#product-28-diagnostic)
-that schedules AMDGPU registration after netconsole.
+The desktop is still blocked. The signed launcher tried to create a search
+session with no Android search UI service. Two earlier taskbar crashes and
+two SystemUI input timeouts also need retesting. Product 29 adds local app
+search and selects gesture navigation for Ruby. The signed APKs are unchanged.
 
-Offline DropBox reports identify two repeated Java crash signatures:
-SetupWizard called a null `WifiManager`, and the Ruby taskbar requested missing framework resource
-`0x010501d5`. The product now declares Android Wi-Fi and Bluetooth features,
-selects their AOSP services, and supplies the missing 2 dp taskbar dimension.
-The incremental `droid` build completed in 56m59s (2,408 Ninja steps). The
-final image-target pass then completed in 13m12s overall; its Ninja phase took
-3m01s and ran 31 incremental actions. It packaged the scaled Ruby Googlebook
-boot animation and regenerated `system.img`, `vbmeta.img` and `super.img`. The
-packed-product verifier passed, as did all 121 host tests with the pinned
-kernel source and product output configured. These checks qualify the build
-contents, not deployment or hardware behavior. See the
-[current handoff](docs/HANDOFF.md#current-checkpoint).
+The console correctly reported AC power and no battery. Setup still read
+the numeric level of zero and refused to proceed. The new health service
+reports 100 only when AC is online and the battery is absent. A SystemUI
+patch handles the question mark drawn separately from the status icon list.
 
-Product 27 also carried a prohibited PS4 SAMU probe. Its VMID 15 GPU fault
-records that probe's activity, not a hardware defect or proof that SAMU works
-under Linux. The no-SAMU patch has now built successfully against ACK 6.18.21;
-the resolved config and linked kernel contain none of the removed PS4 SAMU,
-TRNG or CCP symbols. The completed Android image uses that kernel.
-
-Wi-Fi still lacks the board-specific MT7668 NVRAM record. Read-only inspection
-of the SSD's ext4 userdata confirms `/nvram` is absent; the driver requires a
-512-byte `WIFI_CFG_PARAM_STRUCT` at `/data/nvram/APCFG/APRDEB/WIFI`. The
-Android service fix should make `WifiManager` available to SetupWizard, but
-it cannot supply the missing calibration data; scanning and connecting remain
-unverified.
-The previous boot did register Bluetooth `hci0`, and Android 17's default HCI
-service supports the Linux HCI socket path. Bluetooth still needs a fresh
-hardware test. The status bar exclusion for the battery icon is in the product
-overlay; verify it in the newly built APK and after a clean first boot.
-The SSD's secure settings XML has no `icon_blacklist` entry, so AOSP's
-default exclusion should apply. The source configuration and stored settings
-do not explain the earlier question-mark icon; its exact UI source remains
-unresolved until the clean boot can be inspected.
-
-ADB was working over Ethernet while SetupWizard reported a slow connection.
-That is not an ADB authorization failure. Local ADB reachability does not
-prove Android received a default route and working DNS or passed its Internet
-validation. Product 27's retained capture lacks DHCP and ConnectivityService
-state, so the next boot will record those before any Ethernet change is made.
+Ethernet passed Android Internet validation. Setup’s slow-connection screen
+coincided with a failed account check-in and a missing device identifier.
+Google services are absent. Wi-Fi exposed `wlan0`, but its generic vendor HAL
+failed to start. The next image uses Android’s existing-interface path.
+MT7668 calibration data remains missing. Bluetooth reached ON. Wi-Fi
+association and Bluetooth pairing still need testing.
 
 One SystemUI startup ANR appears in Product 27 DropBox at 171 seconds, during
 heavy boot CPU load. It did not repeat in the retained reports. Product 27 has
@@ -85,9 +60,8 @@ setup is not a desktop benchmark. Android's built-in fallback logo is capped
 at 12 fps, so the product now packages Ruby's 60 fps animation instead. The
 asset has been scaled proportionally to 841×1080 and centered on a 1920×1080
 canvas, leaving narrow black side margins instead of stretching the artwork.
-The packed image includes it; physical playback still needs to be checked.
-The current build also fixes the two app crashes that repeatedly blanked or
-restarted the UI. A fresh hardware run must confirm a stable 60 fps desktop.
+During Product 28’s animation, measured page flips varied from 40 to 58
+per second in complete 20-second windows. This does not establish desktop FPS.
 
 ### What failed on the console
 
@@ -101,9 +75,8 @@ The SSD held 39 crash reports. The first two rows describe all of them.
 | [GPU](docs/PS4-GPU-FIRMWARE.md) | Product 27 logged a VMID 15 fault from its custom SAMU probe. | The no-SAMU ACK kernel patch now builds cleanly. Product 27 is historical and must not be reused. |
 | [App launcher](docs/HANDOFF.md#the-fourth-zygote-abort-callpositionchanged2) | Once the three repairs above held, Android's app process launcher aborted every 39 seconds instead. Four times over, a Java class and its native graphics code disagreed about a method's name or arguments, and each disagreement aborted the process that loads the library. | All four now agree. The [source check](tools/check_jni_registration.py) that missed two of them has been repaired and compares names, signatures, constructors and nested classes before a build starts. |
 
-The new image still needs packed-image checks, an SSD update and a physical
-boot. While the SSD is on the laptop, ADB and netconsole are unavailable by
-design; use the offline reports and source evidence instead.
+See the [current handoff](docs/HANDOFF.md#current-checkpoint) for the
+next image and physical verification steps.
 
 ## Graphics pipeline
 

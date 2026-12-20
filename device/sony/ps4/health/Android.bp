@@ -1,0 +1,11 @@
+cc_binary {
+    name: "android.hardware.health-service.ps4",
+    relative_install_path: "hw",
+    vendor: true,
+    defaults: ["libhealth_aidl_impl_user"],
+    static_libs: ["libhealth_aidl_impl"],
+    srcs: ["main.cpp"],
+    init_rc: ["health.rc"],
+    vintf_fragments: ["health.xml"],
+    overrides: ["charger"],
+}

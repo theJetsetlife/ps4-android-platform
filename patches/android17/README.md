@@ -1,5 +1,13 @@
 # Android 17 integration patches
 
+## Product 29 batteryless status bar
+
+Apply [the SystemUI patch](systemui-batteryless.patch) from frameworks/base
+at `94b4c163b7dfe5ce3607f7bb8456f9573f7de57d` with `git apply --check` first.
+StatusBarRoot adds UnifiedBattery separately from the blocked status slots.
+The PS4 sets ro.config.batteryless=true. Verify the packed SystemUI APK and
+check the welcome screen with the icon blacklist unset.
+
 ## Boot 26 shared bitmaps and HDMI
 
 Apply [the HWUI patch](hwui-shared-bitmap-hdmi.patch) from the `frameworks/base`

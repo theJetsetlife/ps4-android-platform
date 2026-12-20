@@ -41,3 +41,4 @@
 # node, which is why the userdata/metadata entries above already work.
 /dev/block/by-name/GBRUNCH u:object_r:ps4_identity_block_device:s0
 /dev/block/by-name/GBVENDOR u:object_r:ps4_identity_block_device:s0
+/(vendor|system/vendor)/bin/hw/android\.hardware\.health-service\.ps4     u:object_r:hal_health_default_exec:s0

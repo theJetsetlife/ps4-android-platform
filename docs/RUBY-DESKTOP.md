@@ -1,23 +1,46 @@
 # Ruby Desktop compatibility on PS4
 
-Product 27 reached Ruby’s welcome screen on the console after Android reported
-`sys.boot_completed=1`. It then moved into network/check-in setup, where it
-reported a slow connection. Setup was not completed. Offline DropBox reports
-show SetupWizard crashing after a Wi-Fi tracker called a null `WifiManager`;
-the product had no Wi-Fi feature declaration or Android Wi-Fi service. The
-launcher separately crashed on missing resource `0x010501d5`. The observation
-log places a blank focus during repeated taskbar crashes and the SetupWizard
-NPE after navigation into network/check-in. No matching GPU reset appeared in
-netconsole. The completed product build now packs Android's Wi-Fi/Bluetooth
-services and provides the 2 dp desktop resource; the packed verifier confirms
-their files and declarations. The final image pass completed in the
-explicitly verified NVMe output mapping and includes Ruby's boot animation
-scaled proportionally for the PS4's 16:9 display. Neither the crash
-fixes nor the animation have been retested on a console. SetupWizard's slow
-connection appeared while ADB worked; Ethernet validation remains open until
-the DHCP, route, DNS and ConnectivityService capture described in the
-[handoff](HANDOFF.md#current-checkpoint).
-BOOT28 was a separate experiment.
+Product 28 diagnostic reached Ruby welcome. The earlier missing dimension
+and null WifiManager crashes did not recur in the observed run. Android
+validated Ethernet before the setup check-in failure. The image lacks
+Google services. Account setup and the offline desktop are separate tests.
+
+Ruby calls SearchUiManager during launcher startup. Android 17 starts that
+service only when `config_defaultSearchUiService` resolves to a nonempty
+component. The diagnostic image had no provider. Direct Home launch crashed
+six times. The Ruby-only product overlay selects Ps4LocalSearch for local
+apps in the current user. Its exported service requires MANAGE_SEARCH_UI.
+The launcher remains the registered recents component. No signed APK changed.
+
+The three-button taskbar also crashed twice while binding its controllers.
+The next image defaults to gestures after a live switch stopped recurrence
+during observation. Check mouse navigation and taskbar access on a clean boot.
+The AC-only health service addresses a separate low-power gate. An ADB level
+override allowed Personal to advance and was then reset. Boot 28 diagnostic
+and the old BOOT28 desktop experiment are distinct.
+
+## Offline development Home
+
+On Product 28 diagnostic, user 10 resolved HOME to SetupWizard (priority 5),
+then Login (4), NexusLauncherRelease (0) and Settings fallback (-1000).
+Android 17 ResolveIntentHelper compares priority before saved preferences.
+The recents component and secondary Home resources do not select primary Home.
+
+With the SSD on the console and an authenticated ADB target, use
+`python3 tools/ruby_home.py "$PS4_SERIAL" --offline` to check prerequisites.
+For the authorized offline ENG owner, add `--apply` after image verification.
+This starts Ruby explicitly and checks it for 15 seconds before changing
+provisioning settings. Offline mode also enables stay-awake on AC for ENG
+testing. Restore ordinary idle sleep with `adb -s "$PS4_SERIAL" shell svc power stayon false`.
+It assigns the HOME role and disables only competing
+onboarding HOME activities that still win for this user. It checks both the
+role and implicit Home launch and observes the launcher for another 15 seconds.
+The tool attempts rollback on a failed check. It does not create a Google
+account, accept terms or remove the signed packages. The selection persists
+in userdata and must be reapplied after clean installation. Omit `--offline`
+for an already provisioned user who needs no onboarding changes.
+
+## Setup and resources
 
 The headless system reserves a user slot. A limit of one left no room for
 an owner. The desktop welcome layout also requires the donor expressive

@@ -1,0 +1,6 @@
+android_app {
+    name: "Ps4LocalSearch",
+    system_ext_specific: true,
+    platform_apis: true,
+    srcs: ["LocalSearchService.java"],
+}

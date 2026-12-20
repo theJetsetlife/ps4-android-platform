@@ -56,6 +56,7 @@ SELINUX_LABELS = {
            "mac_permissions.xml": "mac_perms_file",
            "sepolicy.cil": "sepolicy_file",
        }.items()},
+    "vendor/bin/hw/android.hardware.health-service.ps4": "u:object_r:hal_health_default_exec:s0",
     "vendor/bin/hw/android.hardware.graphics.composer3-service.ps4":
         "u:object_r:ps4_composer_exec:s0",
     "system_ext/bin/hwservicemanager": "u:object_r:hwservicemanager_exec:s0",
@@ -275,6 +276,7 @@ def verify_no_overrides(files, expected):
 
 # Check the shipping API separately from the platform SDK in system/build.prop.
 VENDOR_PROPERTIES = {
+    "wifi.interface": "wlan0",
     "ro.product.first_api_level": "37",
     "ro.board.api_level": "202604",
     "ro.hardware.vulkan": "radeon",
@@ -563,15 +565,18 @@ def verify_radio_services(system):
                             declarations.add((name, f"{interface_name}/{instance.text}"))
     except (OSError, ET.ParseError) as error:
         raise ValueError(f"Invalid radio VINTF manifest: {error}") from error
+    # An advertised stub prevents WifiNative from using the existing wlan0.
+    if any(name == "android.hardware.wifi" for name, _ in declarations):
+        raise ValueError("Unexpected IWifi vendor HAL on the nl80211 product")
     required_hals = (
-        ("android.hardware.wifi", "IWifi/default"),
+        ("android.hardware.wifi.supplicant", "ISupplicant/default"),
         ("android.hardware.bluetooth", "IBluetoothHci/default"),
     )
     for name, fqname in required_hals:
         if (name, fqname) not in declarations:
             raise ValueError(f"Missing radio VINTF declaration {name}/{fqname}")
 
-    for binary in ("android.hardware.wifi-service",
+    for binary in ("wpa_supplicant",
                    "android.hardware.bluetooth-service.default"):
         path = system / "vendor/bin/hw" / binary
         try:
@@ -632,6 +637,15 @@ def verify_system(out, product, security_patch, adb_key=None):
     verify_properties(product / "system/product/etc/build.prop",
                       {"setupwizard.theme": "glif_expressive"})
     compare("system_ext/overlay/Ps4RubyLauncherOverlay.apk")
+    compare("system_ext/app/Ps4LocalSearch/Ps4LocalSearch.apk")
+    compare("framework/framework-res.apk")
+    compare("system_ext/priv-app/SystemUI/SystemUI.apk")
+    compare("vendor/bin/hw/android.hardware.health-service.ps4")
+    compare("vendor/etc/init/health.rc")
+    compare("vendor/etc/vintf/manifest/health.xml")
+    compare("bin/wificond")
+    compare("vendor/bin/hw/wpa_supplicant")
+    compare("vendor/etc/vintf/manifest/android.hardware.wifi.supplicant.xml")
     compare("lib64/libhwui.so")
     if adb_key is not None:
         compare("product/etc/security/adb_keys", adb_key)

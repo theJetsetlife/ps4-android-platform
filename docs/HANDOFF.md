@@ -2,7 +2,48 @@
 
 ## Current checkpoint
 
-Updated 19 December 2026. The first Product 28 attempt ended with a white light and no HDMI signal.
+Updated 19 December 2026. Product 28 diagnostic booted on the Slim. Product
+29 is the next clean test. Keep the diagnostic kernel and authenticated ADB key.
+
+### Product 29 acceptance
+
+1. Verify the packed system, AVB chain, boot arguments and kernel digest.
+   Transfer the SSD only after orderly shutdown. Check its identity and mount
+   state before the authorized clean install. No changes to the host drives.
+2. Check `sys.boot_completed`, `init.svc.bootanim`, `service check search_ui`,
+   the user 10 search provider and navigation mode. Confirm AC online,
+   battery absent, level 100 and no question mark. Try Personal without
+   a battery override. Check the offline path independently of Google check-in.
+3. Run the [offline owner Home procedure](RUBY-DESKTOP.md#offline-development-home)
+   on the verified development image. Product 28 fails its search preflight.
+   Confirm Home stays focused through repeated launches, mouse and keyboard
+   input, local app search and idle/wake. Inspect crash and ANR buffers.
+   Verify Wi-Fi scanning and association, Bluetooth pairing and Ethernet
+   validation. Do not infer desktop FPS from boot flips.
+
+### Product 28 diagnostic result
+
+The running vbmeta digest matched the diagnostic below. AMDGPU registration
+returned zero around 6 s. Boot animation exited normally at 150.093 s
+after 96.796 s. Android reported boot complete around 151 s and reached
+Ruby welcome. A later black capture coincided with Android sleep. Wake
+restored the welcome window and pixels. PowerManager recorded sleep after
+121,006 ms of inactivity. With `svc power stayon ac`, the same welcome
+window remained visible and focused 134 s after wake. No new crash or
+sleep event appeared. Kernel DP clock-recovery errors
+during modesets still warrant checking HDMI on physical wake.
+
+The taskbar crashed twice in the three-button controller and SystemUI had
+two input ANRs. Neither repeated in the observed welcome-screen interval
+after selecting gestures. Direct Home launch then produced six UiThreadHelper
+crashes in `SearchUiManager.createSearchSession`. Returning to welcome stopped
+those crashes. Product 29 adds a local provider and keeps the signed launcher.
+
+Ethernet validated at 136.6 s and network time corrected the clock around
+141.6 s. Check-in logged a missing device identifier. Google Play services,
+Services Framework and Play Store were absent. Wi-Fi failed to initialize
+the vendor function table. Bluetooth reached ON. The USB mouse generated
+input events. Keyboard use and a usable desktop remain unverified.
 
 ### Product 28 diagnostic
 

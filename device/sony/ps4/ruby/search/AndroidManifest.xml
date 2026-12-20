@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.ps4android.search">
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+    <application android:allowBackup="false" android:label="Local app search">
+        <service android:name=".LocalSearchService"
+            android:exported="true" android:permission="android.permission.MANAGE_SEARCH_UI">
+            <intent-filter>
+                <action android:name="android.service.search.SearchUiService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

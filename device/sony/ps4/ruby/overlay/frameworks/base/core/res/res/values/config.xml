@@ -2,4 +2,7 @@
     <!-- SystemUI restricts its Quickstep bind to the recents component package. -->
     <string name="config_recentsComponentName" translatable="false">com.google.android.apps.nexuslauncher/com.android.quickstep.RecentsActivity</string>
     <string name="config_secondaryHomePackage" translatable="false">com.google.android.apps.nexuslauncher</string>
+    <string name="config_defaultSearchUiService" translatable="false">org.ps4android.search/.LocalSearchService</string>
+    <!-- Avoid the three-button taskbar callback before Ruby binds its controllers. -->
+    <integer name="config_navBarInteractionMode">2</integer>
 </resources>
