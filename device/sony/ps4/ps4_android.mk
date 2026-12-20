@@ -227,4 +227,12 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     device/sony/ps4/ruby/inputs/system/framework/vendor.google.libraries.desktop.serviceability.jar:$(TARGET_COPY_OUT_SYSTEM)/framework/vendor.google.libraries.desktop.serviceability.jar
 PRODUCT_PACKAGE_OVERLAYS += device/sony/ps4/ruby/overlay
+
+# tools/stage_ruby_services.py installs the signed bundle as a unit.
+ifneq ($(wildcard vendor/sony/ps4/ruby-services/Android.bp),)
+ifneq ($(shell cd vendor/sony/ps4/ruby-services && sha256sum -c 17068098.sha256 embedded.sha256 >/dev/null && echo verified),verified)
+$(error Missing or altered Ruby 17068098 Google services)
+endif
+$(call inherit-product, vendor/sony/ps4/ruby-services/services.mk)
+endif
 endif

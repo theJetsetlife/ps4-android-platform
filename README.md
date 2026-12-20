@@ -7,13 +7,20 @@ and mouse support, a terminal and a Linux VM.
 
 ## Where the project stands
 
-**20 December 2026 · Product 29 booted Android on the PS4 Slim.**
+**20 December 2026 · Product 31 is built and awaiting a PS4 Slim test.**
+The packed image includes the Ruby recent-task fix and all 17 files in the
+[signed Google services bundle](docs/RUBY-DESKTOP.md#signed-google-services-candidate).
+All 127 host tests passed. Google sign-in, Play Store, the Gmail web preload
+and launcher stability still need a clean console test. This build supports
+x86-64 native code. ARM64-only apps require a native bridge.
+
+**Last physical boot · Product 29 on the Slim**
 `sys.boot_completed=1` arrived at 143.65 seconds, and the desktop user was
 provisioned for offline use. Product 29 passed 125 host tests, packed-image
 and AVB checks, and was installed on the identified MX500 with partition
 readback. `/data` was recreated and resized to 32 GiB.
 
-The desktop is not usable yet. The selected Home role is the locked Ruby
+On Product 29 the selected Home role was the locked Ruby
 `NexusLauncherRelease`, but its task-list preloader crashes while reading
 recent-task metadata from Android Shell. The AOSP Android 17 Shell parcel
 does not include the trailing `TaskIdToExtraInfo` object that this Ruby
@@ -23,8 +30,7 @@ A focused framework patch is prepared in
 [`patches/android17/ruby-grouped-taskinfo-extras.patch`](patches/android17/ruby-grouped-taskinfo-extras.patch).
 It is now applied in the separate AOSP worktree. The shared Shell target and
 `WMShellUnitTests` APK build successfully; the unit tests have not yet run on
-the console. A product rebuild is in progress with that patch and the desktop
-configuration below.
+the console. Product 31 includes the patch and the desktop configuration below.
 
 The Android settings fields will use **PlayStation 4** for both the model and
 the default device name. The build target remains `ps4_android-cp2a-eng`.
@@ -46,7 +52,7 @@ Product 29 adds local app search and selects gesture navigation for Ruby.
 Ethernet came up on `eth0` and passed Android’s HTTP and HTTPS Internet
 validation checks. Setup still showed a slow-connection page because the
 Google account check-in failed and the device identifier was missing; Google
-services are not included. Wi-Fi was disabled and no scan was recorded in
+services were absent from Product 29. Wi-Fi was disabled and no scan was recorded in
 this session, so the radio was not tested. Android 17 supports an
 existing-interface path using `wifi.interface`, wificond and supplicant even
 without a supported vendor HAL; that path still needs a real scan and

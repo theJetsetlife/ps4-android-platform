@@ -1,0 +1,31 @@
+<config>
+  <install-in-user-type package="com.android.chrome">
+    <install-in user-type="FULL" />
+    <install-in user-type="android.os.usertype.profile.MANAGED" />
+    <install-in user-type="android.os.usertype.profile.PRIVATE" />
+  </install-in-user-type>
+  <install-in-user-type package="com.google.android.configupdater">
+    <install-in user-type="SYSTEM" />
+    <install-in user-type="FULL" />
+  </install-in-user-type>
+  <install-in-user-type package="com.google.android.trichromelibrary">
+    <install-in user-type="SYSTEM" />
+    <install-in user-type="FULL" />
+    <install-in user-type="PROFILE" />
+  </install-in-user-type>
+  <install-in-user-type package="com.google.android.partnersetup">
+    <install-in user-type="SYSTEM" />
+    <install-in user-type="FULL" />
+    <install-in user-type="PROFILE" />
+  </install-in-user-type>
+  <install-in-user-type package="com.google.android.gm">
+    <install-in user-type="FULL" />
+    <install-in user-type="android.os.usertype.profile.MANAGED" />
+  </install-in-user-type>
+  <install-in-user-type package="com.android.vending">
+    <install-in user-type="SYSTEM" />
+    <install-in user-type="FULL" />
+    <install-in user-type="android.os.usertype.profile.MANAGED" />
+  </install-in-user-type>
+  <require-strict-signature package="com.google.android.gms" />
+</config>

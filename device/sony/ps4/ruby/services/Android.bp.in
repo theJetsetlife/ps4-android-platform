@@ -1,0 +1,175 @@
+// Private Ruby service imports. Stage only with the pinned recovery payload.
+prebuilt_apex {
+    name: "com.google.android.gmssystem",
+    src: "product/apex/com.google.android.gmssystem.prodvic.apex",
+    filename: "com.google.android.gmssystem.prodvic.apex",
+    product_specific: true,
+    apps: ["prebuilt_PrebuiltGmsCoreVic"],
+}
+
+
+android_app_import {
+    name: "Phonesky",
+    apk: "product/priv-app/Phonesky/Phonesky.apk",
+    preprocessed: true,
+    product_specific: true,
+    privileged: true,
+    optional_uses_libs: ["org.apache.http.legacy", "vendor.google.libraries.desktop.serviceability", "android.ext.adservices", "androidx.window.extensions", "androidx.window.sidecar"],
+    dex_preopt: { enabled: false },
+}
+
+android_app_import {
+    name: "PartnerSetupPrebuilt",
+    apk: "product/priv-app/PartnerSetupPrebuilt/PartnerSetupPrebuilt.apk",
+    preprocessed: true,
+    product_specific: true,
+    privileged: true,
+    optional_uses_libs: ["org.apache.http.legacy"],
+    dex_preopt: { enabled: false },
+}
+
+android_app_import {
+    name: "ConfigUpdater",
+    apk: "product/priv-app/ConfigUpdater/ConfigUpdater.apk",
+    preprocessed: true,
+    product_specific: true,
+    privileged: true,
+    dex_preopt: { enabled: false },
+}
+
+android_app_import {
+    name: "Chrome",
+    apk: "product/app/Chrome/Chrome.apk",
+    preprocessed: true,
+    product_specific: true,
+    optional_uses_libs: ["androidx.window.extensions", "androidx.window.sidecar"],
+    dex_preopt: { enabled: false },
+}
+
+android_app_import {
+    name: "TrichromeLibrary",
+    apk: "product/app/TrichromeLibrary/TrichromeLibrary.apk",
+    preprocessed: true,
+    product_specific: true,
+    dex_preopt: { enabled: false },
+}
+
+android_app_import {
+    name: "WorkspacePreloadsGmail",
+    apk: "product/app/WorkspacePreloadsGmail/WorkspacePreloadsGmail.apk",
+    preprocessed: true,
+    product_specific: true,
+    dex_preopt: { enabled: false },
+}
+
+android_app_import {
+    name: "GoogleServicesFramework",
+    apk: "system_ext/priv-app/GoogleServicesFramework/GoogleServicesFramework.apk",
+    preprocessed: true,
+    system_ext_specific: true,
+    privileged: true,
+    optional_uses_libs: ["org.apache.http.legacy", "androidx.window.extensions", "androidx.window.sidecar"],
+    dex_preopt: { enabled: false },
+}
+
+android_app_import {
+    name: "PrebuiltGmsCoreVic_AdsDynamite",
+    apk: "product/priv-app/PrebuiltGmsCore/app_chimera/m/PrebuiltGmsCoreVic_AdsDynamite/PrebuiltGmsCoreVic_AdsDynamite.apk",
+    preprocessed: true,
+    product_specific: true,
+    privileged: true,
+    relative_install_path: "PrebuiltGmsCore/app_chimera/m",
+    optional_uses_libs: ["android.ext.adservices"],
+    dex_preopt: { enabled: false },
+}
+
+android_app_import {
+    name: "PrebuiltGmsCoreVic_CronetDynamite",
+    apk: "product/priv-app/PrebuiltGmsCore/app_chimera/m/PrebuiltGmsCoreVic_CronetDynamite/PrebuiltGmsCoreVic_CronetDynamite.apk",
+    preprocessed: true,
+    product_specific: true,
+    privileged: true,
+    relative_install_path: "PrebuiltGmsCore/app_chimera/m",
+    dex_preopt: { enabled: false },
+}
+
+android_app_import {
+    name: "PrebuiltGmsCoreVic_DynamiteLoader",
+    apk: "product/priv-app/PrebuiltGmsCore/app_chimera/m/PrebuiltGmsCoreVic_DynamiteLoader/PrebuiltGmsCoreVic_DynamiteLoader.apk",
+    preprocessed: true,
+    product_specific: true,
+    privileged: true,
+    relative_install_path: "PrebuiltGmsCore/app_chimera/m",
+    dex_preopt: { enabled: false },
+}
+
+android_app_import {
+    name: "PrebuiltGmsCoreVic_DynamiteModulesA",
+    apk: "product/priv-app/PrebuiltGmsCore/app_chimera/m/PrebuiltGmsCoreVic_DynamiteModulesA/PrebuiltGmsCoreVic_DynamiteModulesA.apk",
+    preprocessed: true,
+    product_specific: true,
+    privileged: true,
+    relative_install_path: "PrebuiltGmsCore/app_chimera/m",
+    dex_preopt: { enabled: false },
+}
+
+android_app_import {
+    name: "PrebuiltGmsCoreVic_DynamiteModulesC",
+    apk: "product/priv-app/PrebuiltGmsCore/app_chimera/m/PrebuiltGmsCoreVic_DynamiteModulesC/PrebuiltGmsCoreVic_DynamiteModulesC.apk",
+    preprocessed: true,
+    product_specific: true,
+    privileged: true,
+    relative_install_path: "PrebuiltGmsCore/app_chimera/m",
+    dex_preopt: { enabled: false },
+}
+
+android_app_import {
+    name: "PrebuiltGmsCoreVic_GoogleCertificates",
+    apk: "product/priv-app/PrebuiltGmsCore/app_chimera/m/PrebuiltGmsCoreVic_GoogleCertificates/PrebuiltGmsCoreVic_GoogleCertificates.apk",
+    preprocessed: true,
+    product_specific: true,
+    privileged: true,
+    relative_install_path: "PrebuiltGmsCore/app_chimera/m",
+    dex_preopt: { enabled: false },
+}
+
+android_app_import {
+    name: "PrebuiltGmsCoreVic_MapsDynamite",
+    apk: "product/priv-app/PrebuiltGmsCore/app_chimera/m/PrebuiltGmsCoreVic_MapsDynamite/PrebuiltGmsCoreVic_MapsDynamite.apk",
+    preprocessed: true,
+    product_specific: true,
+    privileged: true,
+    relative_install_path: "PrebuiltGmsCore/app_chimera/m",
+    dex_preopt: { enabled: false },
+}
+
+android_app_import {
+    name: "PrebuiltGmsCoreVic_MeasurementDynamite",
+    apk: "product/priv-app/PrebuiltGmsCore/app_chimera/m/PrebuiltGmsCoreVic_MeasurementDynamite/PrebuiltGmsCoreVic_MeasurementDynamite.apk",
+    preprocessed: true,
+    product_specific: true,
+    privileged: true,
+    relative_install_path: "PrebuiltGmsCore/app_chimera/m",
+    optional_uses_libs: ["android.ext.adservices"],
+    dex_preopt: { enabled: false },
+}
+
+android_app_import {
+    name: "AndroidPlatformServices",
+    apk: "product/priv-app/PrebuiltGmsCore/m/independent/AndroidPlatformServices/AndroidPlatformServices.apk",
+    preprocessed: true,
+    product_specific: true,
+    privileged: true,
+    relative_install_path: "PrebuiltGmsCore/m/independent",
+    dex_preopt: { enabled: false },
+}
+
+android_app_import {
+    name: "PrebuiltGmsCoreVic",
+    apk: "PrebuiltGmsCoreVic.apk",
+    preprocessed: true,
+    product_specific: true,
+    privileged: true,
+    optional_uses_libs: ["org.apache.http.legacy", "android.ext.adservices", "org.carconnectivity.android.digitalkey.rangingintent", "org.carconnectivity.android.digitalkey.secureelement", "org.carconnectivity.android.digitalkey.timesync", "com.android.location.provider", "com.android.media.remotedisplay", "samsung.uwb", "com.android.extensions.appfunctions", "wear-sdk", "androidx.window.extensions", "androidx.window.sidecar", "com.google.android.wearable"],
+    dex_preopt: { enabled: false },
+}

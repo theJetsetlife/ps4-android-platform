@@ -2,7 +2,26 @@
 
 ## Current checkpoint
 
-Updated 19 December 2026. Product 29 built successfully in 1h19m25s. All 125
+Product 31 · 20 December 2026
+
+The signed Google services candidate passed 127 host tests and packed
+verification, including original Google payload hashes, the Shell class
+descriptors, booted kernel comparison, AVB and partition readback in the raw.
+The compact image is 19,858,980,864 bytes with SHA-256
+`d40f743a219dc69a3110b4c0d0b307a196b394cf6712d93e43c239ef74362f67`.
+The clean MX500 install passed readback for super, boot_a, init_boot_a,
+vbmeta_a, EFI-SYSTEM, metadata and userdata. Ext4 expanded to 32 GiB and
+the GPT and loader files passed verification. The first Product 31 boot is
+pending. Product 30 is the desktop baseline without the additional Google services.
+Check GMS APEX activation and foreground-user Google packages before trying
+sign-in. Observe setup and Home before making any provisioning changes.
+Test the app drawer, recent tasks, USB input, networking, audio and idle/wake.
+The kernel has Binder IPC and binderfs. The ABI list is x86_64 only and the
+native bridge property is 0. ARM64-only APKs remain unsupported.
+
+### Product 29 baseline
+
+19 December 2026. Product 29 built successfully in 1h19m25s. All 125
 host tests passed, including the cleanroom-pinned ACK source check. The packed
 system verifier, AVB checks, `check-vintf-all`, product packaging and raw
 readback checks passed. The 19,858,980,864-byte release raw was created.

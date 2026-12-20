@@ -621,7 +621,7 @@ def verify_desktop_app_policy(path):
                 raise ValueError(f"Desktop FULL user policy for {package} failed at {tag}")
 
 
-def verify_system(out, product, security_patch, adb_key=None):
+def verify_system(out, product, security_patch, adb_key=None, ruby_services=False):
     # This product nests product, system_ext and vendor in /system.
     image = product / "system.img"
     subprocess.run(["fsck.erofs", image], check=True)
@@ -684,7 +684,14 @@ def verify_system(out, product, security_patch, adb_key=None):
     print("Later partition properties keep the system and vendor values")
     verify_selinux_labels(image)
     compare("vendor/odm/etc/selinux/odm_file_contexts", allow_empty=True)
-    for lock in ("17068098.sha256", "17068098-libraries.sha256"):
+    locks = ["17068098.sha256", "17068098-libraries.sha256"]
+    if ruby_services:
+        locks.append("services/17068098.sha256")
+        for part, folder in (("product", "permissions"), ("product", "sysconfig"),
+                             ("system_ext", "permissions")):
+            name = f"ps4-ruby-{part}-{folder}.xml"
+            compare(f"{part}/etc/{folder}/{name}", RUBY / "services" / name)
+    for lock in locks:
         for line in (RUBY / lock).read_text().splitlines():
             digest, path = line.split()
             relative = path.removeprefix("system/")
@@ -780,7 +787,8 @@ def main():
             raise ValueError("No ADB key configured in Soong. Export PS4_ADB_KEYS before lunch.")
         if configured_key.read_bytes() != args.expected_adb_key.read_bytes():
             raise ValueError("Configured ADB public key differs from the requested host key")
-    verify_system(out, product, security_patch, configured_key)
+    services = args.android_build_top / "vendor/sony/ps4/ruby-services/Android.bp"
+    verify_system(out, product, security_patch, configured_key, services.is_file())
     images = ("boot.img", "init_boot.img", "system.img")
     subprocess.run(["sha256sum", *(product / name for name in images)], check=True)
     print("Payload checks only. Verify freshness, AVB, reproducibility and loader compatibility separately.")

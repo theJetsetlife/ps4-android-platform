@@ -164,3 +164,35 @@ Ruby system properties select `libhoudini.so`, ARM64 mapped to x86_64 and Berber
 | libndk_translation.so | `6d8168f039b2834535784d2212bb1655611253008ad2bff2eacb83f5b7bd429d` | liblog |
 
 ART `b753cf97923c3695338d21466fa14c57b480a59a`, `libnativebridge/native_bridge.cc`, resolves the interface and checks compatibility. `AndroidRuntime.cpp` passes the bridge setting to zygote separately from the ABI list. BOOT28's Berberis override and older standalone runner test do not validate this release. Preserve native x86-64 until the matching runner, ARM64 guest libc and Vulkan libraries, host proxies, init/binfmt rules, linker namespaces, Jaguar instruction support, JNI and graphics interop are verified. Do not advertise an additional ABI from a property alone.
+
+## Signed Google services candidate
+
+The desktop baseline uses four Ruby APKs and a client JAR. A separate
+integration adds the original Ruby 17068098 GMS System APEX, its nine
+companion APKs, Services Framework, Play Store, Config Updater, Partner
+Setup, Chrome, Trichrome and the Gmail web preload. Chrome and Trichrome
+have matching version code 787118169. AOSP WebView remains the provider.
+The Gmail preload opens a web experience. It does not establish Android
+account sync, certification or a successful sign-in.
+
+Stage this bundle after syncing the device files into a separate AOSP
+checkout. Use a new destination. If the source sync copied the template
+directory, prepare the bundle in a separate directory and sync its complete
+contents over the template before lunch.
+
+```sh
+python3 -B tools/stage_ruby_services.py "$RUBY_TREE" "$NVME_OUT/host/linux-x86/bin" "$STAGE/services"
+```
+
+The staging tool checks the source hashes and extracts the inner APK for
+Soong certificate metadata. Install the generated directory as
+`vendor/sony/ps4/ruby-services` in AOSP. The generated Android.bp selects
+the original APEX for installation. Its internal policy supplies GmsCore
+permissions. Separate XML files scope the additional grants to their
+respective partitions and preserve the strict GMS signature requirement.
+Keep private payloads outside Git.
+
+On a clean boot check APEX activation, foreground-user package availability,
+setup check-in, account selection, Play Store launch and Gmail launch. Leave
+credential entry to the operator. Save service errors separately from network
+validation and avoid collecting account identifiers or authentication tokens.
