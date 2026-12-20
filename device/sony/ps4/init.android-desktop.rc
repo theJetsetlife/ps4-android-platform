@@ -5,3 +5,7 @@ on fs
 on late-fs
     exec_start ps4-resize-userdata
     mount_all /system/etc/fstab.android-desktop --late
+
+# Select memfd before apps cache the libcutils shared memory backend.
+on early-init
+    setprop sys.use_memfd true

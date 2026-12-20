@@ -229,6 +229,8 @@ VENDOR_PROPERTIES = {
     "ro.board.api_level": "202604",
     "ro.hardware.vulkan": "radeon",
     "ro.hardware.egl": "mesa",
+    "dalvik.vm.heapgrowthlimit": "192m",
+    "dalvik.vm.heapsize": "512m",
 }
 
 
@@ -242,6 +244,8 @@ def system_properties(security_patch):
         "ro.build.version.security_patch": security_patch,
         "ro.build.type": "eng",
         "ro.adb.secure": "1",
+        "sys.use_memfd": "true",
+        "ro.config.batteryless": "true",
     }
 
 
@@ -441,6 +445,8 @@ def verify_mount_actions(mount_rc, resize_rc):
         "on late-fs",
         "exec_start ps4-resize-userdata",
         "mount_all /system/etc/fstab.android-desktop --late",
+        "on early-init",
+        "setprop sys.use_memfd true",
     ]:
         raise ValueError("Expected early mounts and offline resize before late mounts")
     service = "service ps4-resize-userdata /system/bin/resize2fs /dev/block/by-name/userdata"
@@ -484,7 +490,7 @@ def verify_audio_services(root):
                 raise ValueError(f"Invalid audio binary: {binary}")
 
 
-def verify_system(out, product, security_patch):
+def verify_system(out, product, security_patch, adb_key=None):
     # This product nests product, system_ext and vendor in /system.
     image = product / "system.img"
     subprocess.run(["fsck.erofs", image], check=True)
@@ -503,6 +509,14 @@ def verify_system(out, product, security_patch):
         print(f"system.img matches /system/{relative}")
 
     compare("build.prop")
+    compare("product/etc/build.prop")
+    verify_properties(product / "system/build.prop", {"fw.max_users": "2"})
+    verify_properties(product / "system/product/etc/build.prop",
+                      {"setupwizard.theme": "glif_expressive"})
+    compare("system_ext/overlay/Ps4RubyLauncherOverlay.apk")
+    compare("lib64/libhwui.so")
+    if adb_key is not None:
+        compare("product/etc/security/adb_keys", adb_key)
     verify_system_properties(product / "system/build.prop", security_patch)
     compare("etc/aconfig_flags.pb")
     verify_vulkan_flags(out, product / "system/etc/aconfig_flags.pb")
@@ -604,7 +618,9 @@ def main():
     provenance = RUBY.parents[3] / "hardware/ps4/graphics/mesa/provenance.py"
     subprocess.run([sys.executable, "-B", provenance, "--verify", out / "ps4-mesa"], check=True)
     verify_boot(args.android_build_top.resolve(), out, product, args.kernel_sha256, security_patch)
-    verify_system(out, product, security_patch)
+    key = variables.get("AdbKeys")
+    verify_system(out, product, security_patch,
+                  args.android_build_top.resolve() / key if key else None)
     images = ("boot.img", "init_boot.img", "system.img")
     subprocess.run(["sha256sum", *(product / name for name in images)], check=True)
     print("Payload checks only. Verify freshness, AVB, reproducibility and loader compatibility separately.")

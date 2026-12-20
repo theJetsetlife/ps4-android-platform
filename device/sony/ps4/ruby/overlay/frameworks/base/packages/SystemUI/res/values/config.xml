@@ -1,0 +1,8 @@
+<resources>
+    <!-- Keep Android's existing exclusions and omit the battery meter on AC. -->
+    <string-array name="config_statusBarIconsToExclude" translatable="false">
+        <item>@*android:string/status_bar_rotate</item>
+        <item>@*android:string/status_bar_headset</item>
+        <item>@*android:string/status_bar_battery</item>
+    </string-array>
+</resources>

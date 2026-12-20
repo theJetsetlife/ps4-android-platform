@@ -1,12 +1,20 @@
 # Ruby Desktop compatibility on PS4
 
-The [18 December image checks](HANDOFF.md#current-checkpoint) matched all
-four locked APKs, the serviceability JAR, the shared-library declaration
-and both privileged-permission files in the packed product 13 image. The Baikal
-test reached writable userdata, then SurfaceFlinger and AudioServer kept
-restarting. The startup menu, permission grants, setup, login and launcher
-still require a successful run. The earlier BOOT28 desktop was a separate
-experiment.
+Boot 26 reached Ruby’s welcome screen after live changes on Baikal.
+Product 27 stores the main-user limit and setup theme. The AC-only build
+is installed, with its power reporting and new kernel awaiting console
+verification.
+See the [handoff](HANDOFF.md#current-checkpoint) for the test sequence.
+Login and a usable desktop are still open. BOOT28 was a separate experiment.
+
+The headless system reserves a user slot. A limit of one left no room for
+an owner. The desktop welcome layout also requires the donor expressive
+theme for its Material buttons. The signed launcher expects a float at
+private framework ID `0x01050151`, which resolves here to a 2 dp corner
+size. The [launcher overlay](../device/sony/ps4/ruby/launcher-overlay/res/values/dimens.xml)
+links that scale and four taskbar dimensions against local framework names.
+Only the scale has a confirmed crash. Verify the static overlay with
+`cmd overlay list --user current` and check the taskbar after setup.
 
 | Locked input | Path relative to the packed `/system` |
 | --- | --- |

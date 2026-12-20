@@ -1,0 +1,9 @@
+<resources>
+    <!-- Resolve Ruby 17068098's private framework references by name against
+         this platform. The wallpaper scale must remain a float, not a dp size. -->
+    <item type="dimen" name="config_wallpaperMaxScale">@*android:dimen/config_wallpaperMaxScale</item>
+    <item type="dimen" name="taskbar_phone_rounded_corner_content_margin">@*android:dimen/rounded_corner_content_padding</item>
+    <item type="dimen" name="taskbar_phone_size">@*android:dimen/navigation_bar_frame_height</item>
+    <item type="dimen" name="taskbar_size">@*android:dimen/taskbar_frame_height</item>
+    <item type="dimen" name="taskbar_stashed_size">@*android:dimen/taskbar_stashed_size</item>
+</resources>

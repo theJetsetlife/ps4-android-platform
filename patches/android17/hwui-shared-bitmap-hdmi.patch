@@ -1,0 +1,72 @@
+--- a/libs/hwui/jni/Bitmap.cpp
++++ b/libs/hwui/jni/Bitmap.cpp
+@@ -511,7 +511,8 @@
+     traceSliceBegin("Bitmap_copyAshmemConfig", original.getId(), src.computeByteSize(), src.width(),
+                     src.height(), 0, -1, !src.isImmutable(), (int32_t)original.pixelStorageType());
+     auto bitmap = Bitmap_copyAshmemImpl(env, src, dstCT);
+-    jobject ret = createBitmap(env, bitmap, getPremulBitmapCreateFlags(false));
++    jobject ret = bitmap ? createBitmap(env, bitmap, getPremulBitmapCreateFlags(false))
++                         : nullptr;
+     traceSliceEnd();
+     return ret;
+ }
+@@ -521,7 +522,8 @@
+     reinterpret_cast<BitmapWrapper*>(srcHandle)->getSkBitmap(&src);
+     SkColorType dstCT = GraphicsJNI::legacyBitmapConfigToColorType(dstConfigHandle);
+     auto bitmap = Bitmap_copyAshmemImpl(env, src, dstCT);
+-    jobject ret = createBitmap(env, bitmap, getPremulBitmapCreateFlags(false));
++    jobject ret = bitmap ? createBitmap(env, bitmap, getPremulBitmapCreateFlags(false))
++                         : nullptr;
+     return ret;
+ }
+ 
+--- a/libs/hwui/DeviceInfo.cpp
++++ b/libs/hwui/DeviceInfo.cpp
+@@ -50,29 +50,28 @@
+         LOG_ALWAYS_FATAL("Failed to acquire physical displays for WCG support!");
+     }
+ 
++    // HDMI-only systems have no internal panel. Prefer one when present.
++    ADisplay* display = displays[0];
+     for (int i = 0; i < size; ++i) {
+-        // Pick the first internal display for querying the display type
+-        // In practice this is controlled by a sysprop so it doesn't really
+-        // matter which display we use.
+         if (ADisplay_getDisplayType(displays[i]) == DISPLAY_TYPE_INTERNAL) {
+-            // We get the dataspace from DisplayManager already. Allocate space
+-            // for the result here but we don't actually care about using it.
+-            ADataSpace dataspace;
+-            AHardwareBuffer_Format pixelFormat;
+-            ADisplay_getPreferredWideColorFormat(displays[i], &dataspace, &pixelFormat);
+-
+-            if (pixelFormat == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM) {
+-                mWideColorType = SkColorType::kN32_SkColorType;
+-            } else if (pixelFormat == AHARDWAREBUFFER_FORMAT_R16G16B16A16_FLOAT) {
+-                mWideColorType = SkColorType::kRGBA_F16_SkColorType;
+-            } else {
+-                LOG_ALWAYS_FATAL("Unreachable: unsupported pixel format: %d", pixelFormat);
+-            }
+-            ADisplay_release(displays);
+-            return;
++            display = displays[i];
++            break;
+         }
+     }
+-    LOG_ALWAYS_FATAL("Failed to find a valid physical display for WCG support!");
++    // We get the dataspace from DisplayManager already. Allocate space
++    // for the result here but we don't actually care about using it.
++    ADataSpace dataspace;
++    AHardwareBuffer_Format pixelFormat;
++    ADisplay_getPreferredWideColorFormat(display, &dataspace, &pixelFormat);
++
++    if (pixelFormat == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM) {
++        mWideColorType = SkColorType::kN32_SkColorType;
++    } else if (pixelFormat == AHARDWAREBUFFER_FORMAT_R16G16B16A16_FLOAT) {
++        mWideColorType = SkColorType::kRGBA_F16_SkColorType;
++    } else {
++        LOG_ALWAYS_FATAL("Unreachable: unsupported pixel format: %d", pixelFormat);
++    }
++    ADisplay_release(displays);
+ }
+ 
+ int DeviceInfo::maxTextureSize() const {

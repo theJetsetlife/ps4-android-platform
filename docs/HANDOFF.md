@@ -2,26 +2,95 @@
 
 ## Current checkpoint
 
-Boot 25 reached `sys.boot_completed=1` on Baikal after 143.65 seconds.
-ADB captured a black 1920×1080 frame. [Boot 25 measurements](#boot-25-android-boots-and-the-frame-rate-improves-32x)
-cover the boot animation. Setup and desktop usability remain unverified.
+Product 27 is installed on the MX500. All five updated partitions passed
+readback. GPT, metadata and userdata were preserved. The AC-only pass took 12 min 34 s. All 119 host tests
+passed with the product outputs enabled. The two package manifests and
+diagnostic EFI images matched. The raw file is 19,858,980,864 bytes.
+Verify the console reports vbmeta digest
+`881e1b388e21a64bca61d8ae622fbf6b1abae9d66e642a1435831533329e9607`.
+The MX500 was rechecked against its model, serial, size and GPT. Android
+userdata (32 GiB) and metadata (64 MiB) were freshly formatted as ext4.
+Their labels and filesystem UUIDs match the product, and fsck passed. The
+GPT and all 31 other partitions are unchanged. This clears owner 10 and
+provides a clean setup test on the Product 27 boot.
 
-### Product 26 candidate
+Boot 26 reached `sys.boot_completed=1` on Baikal at 73.827 s. Only
+headless user 0 existed. With `fw.max_users=2` and a deliberate Zygote
+restart, Android created and selected owner 10. Applying the donor
+`setupwizard.theme=glif_expressive` and Ethernet handling settings stopped
+the desktop welcome inflation loop. ADB captured the 1920×1080 “Hi there”
+screen with DesktopWelcomeActivity focused. The USB camera and external
+SSD enumerated. Physical keyboard, mouse and HDMI confirmation remain open.
+
+At 314.306 s Android began entering deep suspend. All eleven attempts
+logged USB bus 4 failing suspend with -16. Compute ring tests timed out
+during resume. By 711 s all eight failed. On wake, at 731.079 s, a compute
+submission skipped all eight schedulers. The kernel panicked at
+`drm_sched_job_arm+0x1f/0x40` after queue selection returned no run queue.
+The earlier 16 MiB heap exhaustion was a separate failure.
+
+The [PS4 kernel patch](../patches/kernel/ack-6.18.21-ps4-desktop-suspend.patch)
+applies to the boot 26 ACK tree with the desktop power driver. It holds a
+wakeup source on the AC desktop to block automatic suspend while allowing
+display blanking. AMDGPU checks PS4 compute availability before accepting
+an IB. It returns EIO if no scheduler is ready. This does not repair
+USB suspend or GPU resume and cannot guarantee against a later change of
+scheduler readiness. Do not force suspend. Check the blocker startup log,
+wait through two idle display cycles, wake with input and watch netconsole
+for suspend attempts, ring timeouts or panics. Confirm stable core PIDs
+and responsive rendering for at least 15 minutes.
+
+Product 27 persists the user limit and theme. The Ethernet property had
+the default property label and its necessity was not established. It is
+excluded pending evidence. A system_ext overlay maps five launcher resources
+by name. Boot 26 denied the health HAL access to the supply type. The new kernel
+registers only an online mains supply. Its sysfs subtree uses the standard
+health-readable label. Android's batteryless property requests early disk
+writeback on sudden power loss, and the Ruby SystemUI overlay excludes the
+battery meter alongside the two default exclusions. AOSP healthd's “No
+battery devices found” line is expected on this AC-only configuration.
+
+On the next boot check for an automatic foreground owner, the welcome
+screen without manual changes, `ro.config.batteryless=true`, and
+`dumpsys battery` reporting `AC powered: true` and `present: false`. Verify the
+launcher wallpaper scale resolves to 1.1, watch for new crashes and confirm
+that setup, login and the desktop work with real input. Check Login's
+earlier cross-user exception if it returns. Keep the signed APKs intact.
+The [boot 25 measurements](#boot-25-android-boots-and-the-frame-rate-improves-32x)
+cover the animation only.
+
+### Product 26 installed for console verification
+
+The successful incremental pass took 13m19s. A later duplicate invocation
+was interrupted. The boot, init_boot and system image hashes still matched
+the successful pass. Independent packaging runs agreed on all slot hashes
+and the diagnostic FAT. The SSD passed readback on super, boot_a,
+init_boot_a, vbmeta_a and EFI-SYSTEM. GPT, metadata and userdata were
+preserved. Identify this boot by the vbmeta digest
+`4e3ce0394e9011499521c764533de1d2bf9e7ba0aeb91ddf4b911cf1c12e4063`.
+Boot 26 was identified by this digest over ADB.
 
 The diagnostic loader digest matches boot 25. Tombstones 29, 30 and 32
 show Setup Wizard crashing in shared bitmap creation. Reports 30 and 32
 also log a missing ashmem device. System UI independently aborted twice
 (31 and 33) because HWUI required an internal panel to query wide color.
-All five traces match the staged libhwui build ID.
+All five traces match the boot 25 libhwui build ID. A separate DropBox
+report shows `system_server` exhausting its 16 MiB heap in AppOpsManager.
+At 733.7 seconds init restarted the boot animation and killed Zygote.
+System UI and MediaProvider also logged startup timeouts.
 
 The PS4 product now selects memfd before Zygote starts and keeps the speed
 compiler filters from the working build. The [HWUI patch](../patches/android17/hwui-shared-bitmap-hdmi.patch)
 guards failed bitmap copies and selects the first physical display when
 no internal panel exists. Composer continues to report HDMI as external.
-The host suite passed 117 tests with the two unmodified ACK files from
+The Android 4 GiB heap profile sets a 192 MiB growth limit and 512 MiB
+maximum. The incremental image build passed. The packed image verifier
+matched the rebuilt libhwui, authenticated ADB key, init actions and heap
+properties. The host suite passed 117 tests with the two unmodified ACK files from
 `297a0452`. The next console boot must verify that Setup Wizard draws,
 System UI stays alive, and the keyboard and mouse work. Check the crash
-buffer again after login and measure interactive frame timing.
+buffer again after login, observe uptime beyond 15 minutes and measure
+interactive frame timing.
 
 ## Historical checkpoints
 
@@ -855,16 +924,10 @@ sustains 60 fps. A desktop measurement needs the black screen fixed first.
 
 `sys.boot_completed=1` at 143.65 s, the first time the system has reached it.
 `system_server` survived `PermissionPolicyService`, which had killed boot 23 at
-about 160 s. Netconsole showed no later Zygote, SurfaceFlinger or system_server
-restart, panic or Watchdog. App crashes appear in the SSD reports below. ADB answers over TCP. The format
+about 160 s. The later Android runtime restart at 733.7 seconds is
+documented in the current checkpoint. App crashes appear in the SSD reports below. ADB answers over TCP. The format
 rejection is gone: no `could not create framebuffer`, no `unsupported pixel
 format`, no `AB24`.
-
-The frame rate is improved but not resolved. 83.53 ms is 5.01 vsync periods at
-60 Hz, so flips are still quantised, at five vsyncs rather than sixteen. Roughly
-another 5x remains before the single-vsync target of 16.7 ms. The measurement
-covers the pre-boot_completed window; a steady-state idle figure is not yet
-recorded.
 
 ### Open defect: SetupWizard crash loop leaves the screen black
 

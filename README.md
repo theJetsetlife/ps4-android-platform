@@ -1,18 +1,25 @@
 # PS4 Android Platform
 
 We're bringing Android 17 to the original PlayStation 4, Slim and Pro as a
-native x86-64 desktop. The first goal is to reach the Android startup menu.
-From there, the plan is Googlebook Ruby setup and login, a launcher, keyboard
+native x86-64 desktop. The Android startup menu has appeared on Baikal.
+The next milestones are Googlebook Ruby setup and login, a launcher, keyboard
 and mouse support, a terminal and a Linux VM.
 
 ## Where the project stands
 
-**19 December 2026** · Android now boots to completion on a Baikal console.
-`sys.boot_completed` is set at 143 seconds, the first time the system has
-reached it. Core services stayed up and ADB responded. During the boot
-animation, the measured flip rate rose from 3.7 to 12 frames per second.
-The screen went black before the startup menu appeared. Crash reports
-show failures in both Setup Wizard and System UI.
+**19 December 2026** · Boot 26 on Baikal reached Android boot completion
+in 73.83 seconds. After live user and setup theme changes, ADB captured
+Ruby’s “Hi there” menu at 1920×1080. At 731 seconds, a wake attempt after
+repeated failed USB suspend attempts left all AMDGPU compute queues
+unavailable, and the kernel panicked.
+
+Product 27 is built, verified and installed on the development MX500.
+It persists owner creation and Ruby’s setup theme, fixes launcher resource
+lookups, reports mains power with no simulated battery, removes the battery
+meter, prevents automatic system suspend, and guards AMDGPU submissions
+when no compute queue is ready. The new build has not yet been verified
+on the console. HDMI, setup completion, keyboard and mouse, login,
+sustained graphics and desktop use still need testing.
 
 The earlier restart loop came from four mismatches between Java classes and
 their native graphics code, all fixed and confirmed on the console. Four more
@@ -49,11 +56,13 @@ fivefold gain is available before a frame lands on every refresh.
 
 ### What is blocking the desktop
 
-Setup Wizard crashed while sharing a bitmap through a missing ashmem
-device. System UI also aborted when Android tried to query an internal
-panel on a console with only HDMI. The [next build](docs/HANDOFF.md#current-checkpoint)
-selects memfd for shared memory and lets Android query the HDMI display.
-Both changes need confirmation on the console.
+Boot 26 uses memfd for shared bitmaps, queries the HDMI display and raises
+the heap growth limit to 192 MiB. The previous native setup and System UI
+crashes have not recurred so far. The launcher still crashes while reading
+a wallpaper scale. Its signed APK references a private framework resource
+that resolves to a corner size on this build. [Product 27](docs/HANDOFF.md#current-checkpoint)
+targets this mismatch, owner creation, setup styling and AC-only power reporting.
+The console runs on mains power with no laptop battery.
 
 One known gap remains: the `eng` variant ships the debug ART runtime, which the
 product cannot override. A `userdebug` build is the clean remedy.
@@ -77,7 +86,7 @@ readback after each update, and the console now boots from it to completion.
 Diagnosis no longer depends on reading crash reports from the drive between
 boots. ADB now answers over the network on a booted console, so logs, crash
 reports and screen captures can be read live while it runs. This is how the
-black screen above was traced to the setup wizard.
+boot 25 black screen was traced to the setup wizard.
 
 ## Graphics pipeline
 

@@ -1,6 +1,6 @@
 # PS4 GPU firmware and initialization status
 
-**Updated 18 December 2026**
+**Updated 19 December 2026**
 **Kernel source:** Android Common Kernel 6.18.21 candidate, local commit
 `297a045204af977da9ed0ac4a1241542fa3be9bc` (`ps4-ack-6.18.21-m2`), with
 uncommitted IOMMU changes and untracked firmware inputs preserved in the
@@ -47,7 +47,14 @@ a module later, re-evaluate module timing, firmware search paths, partition
 placement, init ordering, and SELinux against Android 17 before changing the
 design.
 
-The built kernel contains 39 `.builtin_fw` records, including all 25 PS4 GPU
+Product 27 uses the Boot 26 ACK snapshot with the
+[desktop power and compute guard patch](../patches/kernel/ack-6.18.21-ps4-desktop-suspend.patch).
+Its bzImage SHA-256 is
+`2884f499213883e0395a374893f6529e5b9aff9e0ab7da1c18a7000e28723305`.
+The extracted image contains all 39 configured firmware payloads byte for
+byte. Its embedded configuration matches Boot 26, including PS4_TRNG.
+
+The Boot 26 kernel contains 39 `.builtin_fw` records, including all 25 PS4 GPU
 files listed below. A read-only parser matched all 39 embedded payloads in the
 extracted `bzImage` against the selected local input files (39 matches, zero
 mismatches). Kernel artifact SHA-256:
@@ -57,12 +64,9 @@ plane. The kernel it replaced,
 `8d7622db45e9c81b1c7362367f7b0f673661c42763e3b1043b5268e79eb9bd94`, carries the
 same 39 records.
 
-These 39 records are the only surviving copy of several of the blobs: no source
-tree on disk still holds them, so `CONFIG_EXTRA_FIRMWARE` cannot be satisfied
-from the trees alone and a rebuild fails on `mrvl/sd8897_uapsta.bin`. They can be
-recovered from any kernel that embeds them by walking the `.builtin_fw` table of
-name, data and size triples and resolving each virtual address to a file offset
-through the ELF program headers.
+The local ACK snapshot used for Product 27 contains all 39 files in
+`firmware/`. Keep those private inputs outside Git. Trees missing any of
+these files cannot satisfy `CONFIG_EXTRA_FIRMWARE`.
 This verifies embedding and byte identity only. It does not validate firmware
 origin, licensing, hardware compatibility, successful loading by AMDGPU, or
 GPU operation.

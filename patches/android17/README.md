@@ -1,5 +1,13 @@
 # Android 17 integration patches
 
+## Boot 26 shared bitmaps and HDMI
+
+Apply [the HWUI patch](hwui-shared-bitmap-hdmi.patch) from the `frameworks/base`
+root after the Ruby bitmap JNI adaptations. Check with `git apply --reverse --check`
+first to recognize an already patched tree. The PS4 product sets `sys.use_memfd=true`
+because a failed native copy still raises an exception in Java. The display
+change preserves the internal panel preference on systems that have one.
+
 The current [graphics overlays](../../hardware/ps4/graphics/mesa/patches/README.md)
 include the Mesa and minigbm warning fixes. Do not stack the earlier
 candidate patches below on top of them. The isolated UID Gralloc4 change is

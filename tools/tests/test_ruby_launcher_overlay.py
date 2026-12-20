@@ -1,0 +1,63 @@
+"""Run with PS4_TEST_OUT pointing to the built Android OUT_DIR."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+
+@unittest.skipUnless(os.getenv("PS4_TEST_OUT"), "requires a built Ruby product")
+class RubyLauncherOverlayTest(unittest.TestCase):
+    def test_private_framework_references(self):
+        out = Path(os.environ["PS4_TEST_OUT"]).resolve()
+        host = out / "host/linux-x86/bin"
+        system = out / "target/product/ps4/system"
+        launcher = system / "system_ext/priv-app/NexusLauncherRelease/NexusLauncherRelease.apk"
+        overlay = system / "system_ext/overlay/Ps4RubyLauncherOverlay.apk"
+        framework = subprocess.check_output(
+            [host / "aapt2", "dump", "resources", system / "framework/framework-res.apk"],
+            text=True)
+        expected = {
+            "config_wallpaperMaxScale": "config_wallpaperMaxScale",
+            "taskbar_phone_rounded_corner_content_margin": "rounded_corner_content_padding",
+            "taskbar_phone_size": "navigation_bar_frame_height",
+            "taskbar_size": "taskbar_frame_height",
+            "taskbar_stashed_size": "taskbar_stashed_size",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            mapping = Path(tmp) / "launcher.idmap"
+            subprocess.run([host / "idmap2", "create", "--target-apk-path", launcher,
+                            "--overlay-apk-path", overlay, "--idmap-path", mapping,
+                            "--policy", "public", "--policy", "system"], check=True)
+            for key, name in expected.items():
+                with self.subTest(key=key):
+                    result = subprocess.check_output(
+                        [host / "idmap2", "lookup", "--idmap-path", mapping,
+                         "--config", "", "--resid", "dimen/" + key], text=True)
+                    match = re.search(r"dataType=0x01 data=(0x[0-9a-f]+)", result)
+                    self.assertIsNotNone(match, result)
+                    resource = rf"resource {match[1]} dimen/{name}\n"
+                    if key == "config_wallpaperMaxScale":
+                        resource += r"\s+\(\) 1\.10*\n"
+                    self.assertIsNotNone(re.search(resource, framework), result)
+
+    def test_ac_only_systemui(self):
+        out = Path(os.environ["PS4_TEST_OUT"]).resolve()
+        system = out / "target/product/ps4/system"
+        aapt = out / "host/linux-x86/bin/aapt2"
+        framework = subprocess.check_output(
+            [aapt, "dump", "resources", system / "framework/framework-res.apk"], text=True)
+        ui = subprocess.check_output(
+            [aapt, "dump", "resources", system / "system_ext/priv-app/SystemUI/SystemUI.apk"],
+            text=True)
+        excluded = re.search(
+            r"array/config_statusBarIconsToExclude\n\s+\(\) \(array\) size=\d+\n\s+\[([^]]*)\]", ui)
+        self.assertIsNotNone(excluded)
+        for slot in ("rotate", "headset", "battery"):
+            name = re.search(rf"resource (0x[0-9a-f]+) string/status_bar_{slot}\n", framework)
+            self.assertIsNotNone(name, slot)
+            self.assertIn("@" + name[1], excluded[1], slot)
+        policy = (system / "vendor/etc/selinux/vendor_sepolicy.cil").read_text()
+        self.assertIn('(genfscon sysfs "/devices/platform/ps4-desktop-power/power_supply/ps4-ac" '
+                      '(u object_r sysfs_batteryinfo ', policy)

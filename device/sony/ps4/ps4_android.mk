@@ -1,10 +1,15 @@
 # The eng default (runtime_libart.mk) turns off every build-time dexpreopt and every
 # on-device dexopt to speed up platform iteration. On this CPU that leaves system_server,
 # the framework and every app running in the interpreter: system_server needs minutes to
-# start, and the framework Watchdog kills it before it finishes. Compile the boot image,
-# system_server and the preinstalled apps at build time. This is a plain make variable
-# read with ?= in runtime_libart.mk, so it applies from here.
+# start, and the framework Watchdog kills it before it finishes. Compile at build time.
+# OVERRIDE_DISABLE_DEXOPT_ALL is a plain make variable read with ?= in runtime_libart.mk.
 OVERRIDE_DISABLE_DEXOPT_ALL := false
+# With a profile available the default filter is speed-profile, which compiles only the
+# methods the profile names. services.jar is 37 MB and the profile covers a small part of
+# it, so first boot spent over a minute in interpreted package-manager and permission code.
+# Compile system_server's jars and the apps in full.
+PRODUCT_SYSTEM_SERVER_COMPILER_FILTER := speed
+PRODUCT_DEX_PREOPT_DEFAULT_COMPILER_FILTER := speed
 
 $(call inherit-product, $(SRC_TARGET_DIR)/product/desktop_common.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
@@ -93,6 +98,16 @@ PRODUCT_VENDOR_PROPERTIES += \
 # Android 17 supplies this by default only on user builds. Require host
 # authentication even when adbd selects its fallback network transport.
 ifneq ($(TARGET_BUILD_VARIANT),user)
+# Without dalvik.vm.heap* the runtime defaults to a 16 MB growth limit, which system_server
+# exhausted (OutOfMemoryError in AppOpsManager) 11 minutes after boot. This is the standard
+# profile for a 4 GB device.
+$(call inherit-product, frameworks/native/build/phone-xhdpi-4096-dalvik-heap.mk)
+
+# The PS4 ACK has no /dev/ashmem. Select libcutils memfd before Zygote starts.
+PRODUCT_SYSTEM_PROPERTIES += sys.use_memfd=true
+# AC-only console. Use Android’s power-loss writeback policy.
+PRODUCT_SYSTEM_PROPERTIES += ro.config.batteryless=true
+
 PRODUCT_SYSTEM_PROPERTIES += ro.adb.secure=1
 
 # adbd takes the USB transport whenever the FunctionFS endpoint exists, and init.usb.rc
@@ -152,8 +167,13 @@ ifneq ($(shell cd device/sony/ps4/ruby/inputs && sha256sum -c ../17068098-librar
 $(error Missing or altered Ruby 17068098 desktop libraries)
 endif
 $(call soong_config_set,ps4,ruby_build,17068098)
+# Headless boot reserves one slot before creating the foreground owner.
+PRODUCT_SYSTEM_PROPERTIES += fw.max_users=2
+# Ruby DesktopWelcomeActivity inflates Material widgets with this donor theme.
+PRODUCT_PRODUCT_PROPERTIES += setupwizard.theme=glif_expressive
 PRODUCT_PACKAGES += \
     NexusLauncherRelease \
+    Ps4RubyLauncherOverlay \
     SetupWizardPrebuilt_cl3b \
     SetupWizardDesktopPrebuilt_cl3b \
     Login \

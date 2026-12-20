@@ -61,7 +61,8 @@ class SystemProductTest(unittest.TestCase):
         mount = (device / "init.android-desktop.rc").read_text()
         resize = (device / "init.ps4-data-resize.rc").read_text()
         product.verify_mount_actions(mount, resize)
-        for broken in ("", mount.replace("--late", "--early"),
+        for broken in ("", mount.replace("sys.use_memfd true", "sys.use_memfd false"),
+                       mount.replace("--late", "--early"),
                        mount.replace("on late-fs", "on post-fs-data"),
                        mount.replace("exec_start", "#exec_start")):
             with self.assertRaisesRegex(ValueError, "early mounts"):
@@ -90,6 +91,8 @@ class SystemProductTest(unittest.TestCase):
             "ro.build.version.security_patch": "2026-06-05",
             "ro.build.type": "eng",
             "ro.adb.secure": "1",
+            "sys.use_memfd": "true",
+            "ro.config.batteryless": "true",
         }
         with TemporaryDirectory() as folder:
             prop = Path(folder) / "build.prop"
@@ -114,9 +117,11 @@ class GraphicsProductTest(unittest.TestCase):
             vulkan = "ro.hardware.vulkan=radeon\n"
             egl = "ro.hardware.egl=mesa\n"
             api = "ro.product.first_api_level=37\nro.board.api_level=202604\n"
+            api += "dalvik.vm.heapgrowthlimit=192m\ndalvik.vm.heapsize=512m\n"
             prop.write_text("# vendor properties\n" + api + vulkan + egl)
             product.verify_vendor_properties(prop)
-            for contents in (api + egl, api + vulkan, api + vulkan + egl + vulkan,
+            for contents in (api.replace("192m", "16m") + vulkan + egl,
+                             api + egl, api + vulkan, api + vulkan + egl + vulkan,
                              api + vulkan + "ro.hardware.egl=angle\n",
                              api.replace("37", "10000") + vulkan + egl,
                              api.replace("202604", "202504") + vulkan + egl,

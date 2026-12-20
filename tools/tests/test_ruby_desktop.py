@@ -33,7 +33,7 @@ class RubyDesktopTest(unittest.TestCase):
         (self.root / "Makefile").write_text(
             "TARGET_COPY_OUT_SYSTEM := system\n"
             "include device/sony/ps4/ps4_android.mk\n"
-            "all:\n\t@echo $(PRODUCT_PACKAGES) $(PRODUCT_PACKAGE_OVERLAYS) $(PRODUCT_COPY_FILES)\n"
+            "all:\n\t@echo $(PRODUCT_PACKAGES) $(PRODUCT_SYSTEM_PROPERTIES) $(PRODUCT_PRODUCT_PROPERTIES) $(PRODUCT_PACKAGE_OVERLAYS) $(PRODUCT_COPY_FILES)\n"
         )
 
     def evaluate(self):
@@ -44,6 +44,8 @@ class RubyDesktopTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("NexusLauncherRelease", result.stdout)
         self.assertNotIn("ruby/overlay", result.stdout)
+        for token in ("fw.max_users=2", "setupwizard.theme=glif_expressive", "Ps4RubyLauncherOverlay"):
+            self.assertNotIn(token, result.stdout.split())
         self.assertNotIn("privapp-permissions-ps4-ruby", result.stdout)
 
     def test_only_complete_matching_inputs_select_overlay(self):
@@ -61,6 +63,8 @@ class RubyDesktopTest(unittest.TestCase):
         for path in self.paths:
             self.assertIn(Path(path).stem, result.stdout.split())
         self.assertIn("device/sony/ps4/ruby/overlay", result.stdout)
+        for token in ("fw.max_users=2", "setupwizard.theme=glif_expressive", "Ps4RubyLauncherOverlay"):
+            self.assertIn(token, result.stdout.split())
         for part in ("product", "system_ext"):
             self.assertIn(f"privapp-permissions-ps4-ruby-{part}.xml", result.stdout.split())
         self.assertIn("vendor.google.libraries.desktop.serviceability.xml", result.stdout.split())
