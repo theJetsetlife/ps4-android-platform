@@ -37,6 +37,29 @@ Intermittent black bars up to half the screen persisted on Welcome.
 Eight spaced screencaps had similar mean luminance, which cannot exclude
 transient corruption. Check HDMI and framebuffer presentation separately.
 
+The final Product 31 shutdown unmounted data and metadata, synchronized
+the drive and logged `reboot: Power down` at 988.730 s. Back on the laptop,
+the SSD passed read-only identity, partition map and filesystem size checks.
+
+### Product 32 source changes awaiting physical validation
+
+Product 31 reached Google services, but Accept repeatedly returned there.
+Desktop setup crashed loading GoogleCertificates.apk. The module existed
+in GMS data but was absent from the setup process mount namespace. Play
+Store VpaService also failed the foreground-service exemption check. See
+[Ruby setup](RUBY-DESKTOP.md#product-31-accept-loop) for the donor policy.
+On a fresh boot, verify both paths, check setup completion for the foreground
+user and ensure HOME resolves to Ruby. Avoid logging account data.
+
+Enabling Wi-Fi on Product 31 exposed a missing init mapping for
+`ISupplicant/default` and absent vendor data directories. The vendor binary
+and VINTF entry alone passed the old check. The new board flag selects AOSP's
+own init script. The vendor post-fs-data action creates the Wi-Fi directories.
+Check lazy service registration, scanning, association and DHCP separately.
+Wi-Fi was returned to off in persistent settings. Bluetooth reached ON.
+The [horizontal bands](DISPLAY-INTEGRATION.md#product-31-horizontal-bands)
+also occur during boot animation. Their cause is open.
+
 Test the app drawer, recent tasks, USB input, networking, audio and idle/wake.
 The kernel has Binder IPC and binderfs. The ABI list is x86_64 only and the
 native bridge property is 0. ARM64-only APKs remain unsupported.

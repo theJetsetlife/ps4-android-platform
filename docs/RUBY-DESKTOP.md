@@ -1,5 +1,22 @@
 # Ruby Desktop compatibility on PS4
 
+## Product 31 Accept loop
+
+On the Slim, the setup activity TidepoolHighlightWrapper failed with
+GoogleCertificatesRslt after the Google services page. The GMS process
+could see its read-only GoogleCertificates.apk but Android setup could
+not see the same path in its mount namespace. The product restores the
+GMS-only app-data-isolation-whitelisted-app entry from Ruby 17068098
+product/etc/sysconfig/google.xml. This makes the package's directory
+visible across app namespaces, subject to file permissions and SELinux.
+Strict GMS signature checks remain enabled.
+
+Play Store already held FOREGROUND_SERVICE_SYSTEM_EXEMPTED but lacked the
+second qualifying condition. Restore Ruby's allow-in-power-save-except-idle
+entry for com.android.vending. Android 17 AppRestrictionController loads
+this set from SystemConfig at startup. Adding the package to DeviceIdle
+at runtime did not prevent the next failure. Retest both on a fresh image.
+
 ## Product 29: confirmed launcher crash
 
 Product 29 reached `sys.boot_completed=1` at 143.65 seconds on the PS4 Slim.
@@ -24,7 +41,7 @@ task IDs. Run the test on Android and verify Ruby Home, the app drawer,
 keyboard and mouse navigation, recent tasks and idle/wake on the Slim.
 
 The operator then requested `adb reboot` and confirmed the console returned to
-Orbis. Android is currently off and ADB is expected to be unavailable. The
+Orbis. The
 earlier successful boot remains evidence that Product 29 can start Android; it
 does not establish a usable desktop.
 

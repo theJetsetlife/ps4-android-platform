@@ -23,6 +23,26 @@ not establish unique frames or steady desktop performance. A later wake
 restored a visible ADB capture despite DP clock-recovery errors. Confirm
 physical HDMI recovery independently.
 
+## Product 31 horizontal bands
+
+The Slim operator saw intermittent horizontal dark bands during boot animation
+and throughout setup. Across 606 camera frames, examples at 0.964, 5.034
+and 17.300 seconds span the wallpaper and dialog. Both neighboring frames
+look normal in each example. The image remains aligned through the band.
+This differs from the sustained black screen when SystemUI lost focus.
+The phone's exposure can affect the captured shape and duration.
+
+SurfaceFlinger reported RadeonSI on Liverpool and a 16,666,667 ns display
+period. Composer waits on acquire fences and requests a page-flip event
+without the async flag. The approximate video window (754–775 s uptime)
+contained 700 netconsole flip requests, no reported GPU reset, DP retraining
+or unexpected flip IRQ. During 60–235 s of boot, dmesg logged 111 unexpected
+flip IRQs. Neither count measures successful unique frames. The kernel skips
+`dce_v8_0_bandwidth_update` for both PS4 ASICs. There is no direct evidence
+of underflow yet. Leave those clock and watermark calculations alone until
+instrumented. Compare synchronized pre-scanout capture and HDMI capture,
+check underflow status at matching vblanks and repeat through idle desktop.
+
 ## Before debugging scanout
 
 Check that the allocator publishes `IAllocator/default` and that the matching

@@ -9,6 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+import xml.etree.ElementTree as ET
 from unittest.mock import patch
 from zipfile import ZIP_STORED, ZipFile
 
@@ -134,6 +135,15 @@ class SystemProductTest(unittest.TestCase):
         for setting in ("update_config=1", "eapol_version=1", "ap_scan=1"):
             self.assertIn(setting, supplicant)
 
+    def test_ruby_setup_shared_modules_and_store_policy(self):
+        config = ET.parse(product.RUBY / "services/ps4-ruby-product-sysconfig.xml")
+        shared = config.findall("app-data-isolation-whitelisted-app")
+        self.assertEqual([node.get("package") for node in shared], ["com.google.android.gms"])
+        self.assertIsNotNone(config.find(
+            "allow-in-power-save-except-idle[@package='com.android.vending']"))
+        self.assertIsNotNone(config.find(
+            "require-strict-signature[@package='com.google.android.gms']"))
+
     def test_radio_services_are_declared_and_packaged(self):
         with TemporaryDirectory() as tmp:
             system = Path(tmp)
@@ -162,6 +172,19 @@ class SystemProductTest(unittest.TestCase):
             wifi.parent.mkdir(parents=True)
             wifi.write_text("update_config=1\neapol_version=1\nap_scan=1\n")
 
+            rc = system / "vendor/etc/init/android.hardware.wifi.supplicant-service.rc"
+            rc.parent.mkdir(parents=True)
+            with self.assertRaisesRegex(ValueError, "supplicant init service"):
+                product.verify_radio_services(system)
+            service = "service wpa_supplicant /vendor/bin/hw/wpa_supplicant"
+            rc.write_text(service)
+            with self.assertRaisesRegex(ValueError, "AIDL interface"):
+                product.verify_radio_services(system)
+            interface = "    interface aidl android.hardware.wifi.supplicant.ISupplicant/default"
+            rc.write_text(f"{service}\nservice other /vendor/bin/other\n{interface}\n")
+            with self.assertRaisesRegex(ValueError, "AIDL interface"):
+                product.verify_radio_services(system)
+            rc.write_text(f"{service}\n{interface}\n")
             product.verify_radio_services(system)
             stale = fragments / "android.hardware.wifi-service.xml"
             stale.write_text('<manifest><hal><name>android.hardware.wifi</name>'

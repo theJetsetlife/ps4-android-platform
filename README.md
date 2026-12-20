@@ -13,7 +13,9 @@ The packed image includes the Ruby recent-task fix and all 17 files in the
 All 127 host tests passed. Android completed boot in 236.8 seconds. SystemUI
 timed out repeatedly and setup went black. A framework restart with release
 ART restored Welcome. Personal then advanced through check-in to the Google
-sign-in screen. Intermittent black bars remain under investigation.
+sign-in screen. [Accept loops during setup](docs/RUBY-DESKTOP.md#product-31-accept-loop).
+[Horizontal bands](docs/DISPLAY-INTEGRATION.md#product-31-horizontal-bands)
+appear during boot animation and throughout setup.
 Google sign-in, Play Store, the Gmail web preload
 and launcher stability still need a clean console test. This build supports
 x86-64 native code. ARM64-only apps require a native bridge.

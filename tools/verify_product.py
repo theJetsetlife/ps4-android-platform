@@ -598,6 +598,26 @@ def verify_radio_services(system):
                    for item in root.findall("feature")):
             raise ValueError(f"Missing Android feature android.hardware.{feature}")
 
+    # VINTF advertises the instance but init needs a lazy service mapping too.
+    init = system / "vendor/etc/init"
+    rc = init / "android.hardware.wifi.supplicant-service.rc"
+    try:
+        lines = [line.split() for line in rc.read_text().splitlines()]
+    except OSError as error:
+        raise ValueError(f"Missing Wi-Fi supplicant init service: {rc}") from error
+    service = ["service", "wpa_supplicant", "/vendor/bin/hw/wpa_supplicant"]
+    interface = ["interface", "aidl", "android.hardware.wifi.supplicant.ISupplicant/default"]
+    in_supplicant = False
+    for line in lines:
+        if not line or line[0].startswith("#"):
+            continue
+        if line[0] in ("service", "on", "import"):
+            in_supplicant = line[:3] == service
+        elif in_supplicant and line == interface:
+            break
+    else:
+        raise ValueError("Missing Wi-Fi supplicant init service or AIDL interface")
+
     supplicant = system / "vendor/etc/wifi/wpa_supplicant.conf"
     try:
         config = supplicant.read_text()
@@ -666,6 +686,9 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
     compare("vendor/etc/vintf/manifest/health.xml")
     compare("system_ext/bin/wificond")
     compare("vendor/bin/hw/wpa_supplicant")
+    compare("vendor/etc/init/android.hardware.wifi.supplicant-service.rc")
+    compare("vendor/etc/init/init.ps4-wifi.rc", RUBY.parent / "wifi/init.ps4-wifi.rc")
+    compare("vendor/etc/wifi/wpa_supplicant.conf", RUBY.parent / "wifi/wpa_supplicant.conf")
     compare("vendor/etc/vintf/manifest/android.hardware.wifi.supplicant.xml")
     compare("lib64/libhwui.so")
     if adb_key is not None:

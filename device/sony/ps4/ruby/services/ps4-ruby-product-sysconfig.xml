@@ -28,4 +28,6 @@
     <install-in user-type="android.os.usertype.profile.MANAGED" />
   </install-in-user-type>
   <require-strict-signature package="com.google.android.gms" />
+  <allow-in-power-save-except-idle package="com.android.vending" />
+  <app-data-isolation-whitelisted-app package="com.google.android.gms" />
 </config>

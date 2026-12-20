@@ -1,6 +1,10 @@
 TARGET_BOARD_PLATFORM := ps4
 TARGET_BOOTLOADER_BOARD_NAME := ps4
 
+# Android 17 uses this legacy-named switch to install the vendor AIDL
+# ISupplicant/default lazy service alongside wpa_supplicant.
+WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true
+
 # The upstream x86_64 variant is a compatible baseline. Modules in
 # hardware/ps4 use their own btver2 compiler flags.
 TARGET_ARCH := x86_64
