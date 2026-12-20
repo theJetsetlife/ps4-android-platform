@@ -42,6 +42,12 @@ signature is `NegativeArraySizeException: -1` in
 `IRecentTasks.getRecentTasks` and Ruby's task-thumbnail preloader. No
 system_server, SurfaceFlinger or Watchdog failure is recorded in that buffer.
 This directly supports the Shell parcel mismatch as the Home failure.
+REA decompilation of the locked launcher confirms its expected payload is a
+count followed by task IDs and `ExtraTaskInfo` values (`long lastFocusedTime`,
+`float cornerRadius`). The proposed writer matches that byte order. Android 17
+already parcels `TaskInfo.lastActiveTime`, which supplies the timestamp in the
+patch. This verifies the schema against the shipped reader; it does not replace
+the required compile, unit test or PS4 runtime check.
 
 `eth0` had DHCP, routes and DNS, and Android recorded successful HTTP and HTTPS
 204 validation. Setup's slow-network page therefore does not show an Ethernet
