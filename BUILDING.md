@@ -1,5 +1,10 @@
 # PS4 Android build and validation
 
+For a new build start with the [replay wrapper](reproduce/README.md).
+For existing work check [job ownership](#nvme-resume) and the
+[latest module and image](docs/HANDOFF.md). Earlier product sections
+describe the original investigations.
+
 ## Product 36
 
 Use the [desktop replay instructions](reproduce/product36/README.md).
@@ -19,7 +24,7 @@ to the replayed source can duplicate changes. Preserve active build outputs.
 
 Product 29 booted on the Slim. For the follow-up build, use its verified
 diagnostic bzImage as a separate kernel input. The digest is recorded in
-[the handoff](docs/HANDOFF.md#product-29-desktop-and-radio-evidence).
+[the handoff](docs/HISTORY.md#product-29-desktop-and-radio-evidence).
 Apply the [release ART, Shell and SystemUI patches](patches/android17/README.md) and
 sync the device overlay as well as BoardConfig.mk and ps4_android.mk.
 The product needs `handheld_product.mk` for standard apps and their user
@@ -42,7 +47,7 @@ Two earlier image attempts omitted `OUT_DIR=out-ps4` and resolved the preserved 
 The successful pass explicitly mapped the NVMe tree and bind-mounted the legacy
 output read-only.
 Product 28 lost HDMI signal during the first boot attempt. The receiver saw
-no kernel messages. The subsequent test used a [diagnostic kernel](docs/HANDOFF.md#product-28-diagnostic)
+no kernel messages. The subsequent test used a [diagnostic kernel](docs/HISTORY.md#product-28-diagnostic)
 that schedules AMDGPU registration after netconsole.
 
 Review the completed build log with:
@@ -65,7 +70,7 @@ The [current checkpoint](docs/HANDOFF.md#current-checkpoint) records the
 checkout, hashes and completed stages. The product uses a relative output
 path. An absolute output path caused Siso v1.5.8 to lose header dependencies.
 The [reproduction](tools/siso/deps_abs_vs_rel.sh) and
-[diagnosis](docs/HANDOFF.md#every-build-recompiles-from-zero-root-cause-2026-12-17)
+[diagnosis](docs/HISTORY.md#every-build-recompiles-from-zero-root-cause-2026-12-17)
 explain the one-time recompilation. The previous HDD output is preserved.
 
 ```bash

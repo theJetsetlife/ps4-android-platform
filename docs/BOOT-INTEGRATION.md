@@ -1,5 +1,9 @@
 # PS4 kernel and Android boot integration
 
+See the [current hardware checkpoint](HANDOFF.md) for the tested image and
+[replay guide](../reproduce/README.md) for the active build procedure.
+The investigations below retain their original build context.
+
 Kernel qualification and Android image packaging have independent checks. The initial 15 December review used the local Android 17 r1 manifest, Cuttlefish configuration and pinned BOOT28 sources. See the [current gate status](#current-gate-status) for the 18 December boot diagnosis and image correction, and the [handoff](HANDOFF.md) for the next physical boot check.
 
 ## Current facts
@@ -139,7 +143,7 @@ untouched. These exits are separate from the prng_seeder startup failure.
 ### Earlier boot evidence
 
 Product 28 lost signal on its first attempt. The
-[diagnostic kernel](HANDOFF.md#product-28-diagnostic) scheduled AMDGPU after
+[diagnostic kernel](HISTORY.md#product-28-diagnostic) scheduled AMDGPU after
 netconsole and reached Ruby welcome. The initial loss of signal remains
 unexplained. Keep that diagnostic kernel for the next comparison.
 

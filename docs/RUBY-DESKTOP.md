@@ -1,5 +1,19 @@
 # Ruby Desktop compatibility on PS4
 
+## App drawer on Product 36
+
+On the Slim, Quickstep logged a launch tap for Settings, resolved the
+correct component and dismissed the drawer. ActivityManager recorded
+Binder code 19 returning -74. The same Settings activity launched over
+ADB in a desktop window. No permission override was needed.
+
+Ruby 17068098 sends a PendingIntent, Bundle and display ID to
+`IDesktopMode.startLaunchIntentTransition` using code 19. The generated
+cp2a stub ends with that method at 17. The installed SystemUI matched
+the original staged APK. The [Product 37 candidate](../reproduce/product37/README.md)
+routes this one call through the existing stub. The sections below describe
+earlier builds and their distinct failures.
+
 ## Product 31 Accept loop
 
 On the Slim, the setup activity TidepoolHighlightWrapper failed with

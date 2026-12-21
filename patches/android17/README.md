@@ -1,5 +1,11 @@
 # Android 17 integration patches
 
+## Product 37 launcher candidate
+
+Apply [the desktop launch change](ruby-37-launch.patch) once after Product 36
+through the [replay wrapper](../../reproduce/README.md). See the
+[Binder evidence](../../docs/RUBY-DESKTOP.md#app-drawer-on-product-36).
+
 ## Product 36 Ruby desktop integration
 
 [ruby-36-desktop.patch](ruby-36-desktop.patch) applies to the staged

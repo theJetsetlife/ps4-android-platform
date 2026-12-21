@@ -1,5 +1,9 @@
 # PS4 display integration
 
+See the [current hardware checkpoint](HANDOFF.md) for the tested image and
+[replay guide](../reproduce/README.md) for the active build procedure.
+The investigations below retain their original build context.
+
 The [graphics path](ARCHITECTURE.md#graphics-path) ends with a client
 target supplied by SurfaceFlinger. Composer3 imports that target, associates
 it with a framebuffer, and requests scanout on the PS4 HDMI output. Product

@@ -1,5 +1,9 @@
 # PS4 GPU firmware and initialization status
 
+See the [current hardware checkpoint](HANDOFF.md) for the tested image and
+[replay guide](../reproduce/README.md) for the active build procedure.
+The investigations below retain their original build context.
+
 **Updated 19 December 2026**
 **Kernel source:** Android Common Kernel 6.18.21 candidate, local commit
 `297a045204af977da9ed0ac4a1241542fa3be9bc` (`ps4-ack-6.18.21-m2`), with

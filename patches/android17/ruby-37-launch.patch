@@ -1,0 +1,23 @@
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+index 6594790897fa..ce3eac45f7ab 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+@@ -50,4 +50,5 @@ import android.os.Bundle
+ import android.os.Handler
+ import android.os.IBinder
++import android.os.Parcel
+ import android.os.RemoteException
+ import android.os.Trace
+@@ -6864,4 +6865,12 @@ class DesktopTasksController(
+     ) : IDesktopMode.Stub(), ExternalInterfaceBinder {
+
++        // Ruby 17068098 sends startLaunchIntentTransition as 19. cp2a ends at
++        // 17 with the identical synchronous PendingIntent, Bundle, int layout.
++        // Keep cp2a callers and the generated parcel and task permission checks.
++        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
++            val transaction = if (code == 19 && flags == 0 && reply != null) 17 else code
++            return super.onTransact(transaction, data, reply, flags)
++        }
++
+         private lateinit var remoteListener:
+             SingleInstanceRemoteListener<DesktopTasksController, IDesktopTaskListener>

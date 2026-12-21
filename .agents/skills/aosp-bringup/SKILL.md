@@ -33,8 +33,8 @@ If ADB never starts, correlate the netconsole timestamps and vbmeta digest
 with the [Baikal diagnostics](../../../docs/BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts).
 Replay a dirty ext4 journal only on a disposable offline copy when collecting
 evidence. Use matching unstripped binaries to resolve tombstone addresses.
-The [SAMU checker](../../../docs/BOOT-INTEGRATION.md#checking-a-samu-discovery-fault)
-expects a single kernel boot and reports ambiguous captures.
+The [Product 27 probe](../../../docs/BOOT-INTEGRATION.md#product-27-included-an-unverified-samu-probe)
+was retired. Keep the no-SAMU kernel.
 
 ## 3. Resolve an SELinux denial safely
 

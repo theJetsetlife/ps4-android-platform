@@ -1,0 +1,29 @@
+# Documentation
+
+[Project overview](../README.md) · [Current checkpoint](HANDOFF.md)
+
+## Build and verify
+
+| Task | Start here |
+| --- | --- |
+| Rebuild from a clean checkout | [Replay guide](../reproduce/README.md) |
+| Understand each revision | [35 base](../reproduce/product35/README.md) · [36 desktop](../reproduce/product36/README.md) · [37 launcher candidate](../reproduce/product37/README.md) |
+| Resume a build | [Job ownership](../BUILDING.md#nvme-resume) · [Output mapping](../BUILDING.md#output-directory-for-every-build) · [Incremental images](../BUILDING.md#incremental-image-build) |
+| Investigate a warning | [Compiler diagnostics](BUILD-DEPRECATIONS.md) · [Android patch history](../patches/android17/README.md) |
+| Check the loader and disk | [Boot integration](BOOT-INTEGRATION.md) · [Private packaging](BOOT-INTEGRATION.md#packaging-a-private-test-image) |
+
+## Understand the platform
+
+- [Architecture](ARCHITECTURE.md) explains how the Android product, kernel and graphics drivers fit together.
+- [Ruby Desktop](RUBY-DESKTOP.md) covers setup, launcher contracts and service dependencies.
+- [Display integration](DISPLAY-INTEGRATION.md) covers buffer ownership, fences and HDMI recovery.
+- [Mesa and minigbm](../hardware/ps4/graphics/mesa/patches/README.md) records source pins and driver changes.
+- [GPU firmware](PS4-GPU-FIRMWARE.md) tracks kernel inputs and board selection.
+- [ARM64 Binder experiments](../tools/arm64_binder/README.md) separates VM results from product support.
+
+## Maintain the project
+
+Read the [requirements](../requests.md), [workflow](../AGENTS.md) and
+[bring-up checklist](../.agents/skills/aosp-bringup/SKILL.md).
+Use the [test archive](HISTORY.md) to investigate a regression and the
+[BOOT28 inventory](LEGACY-TOOL-INVENTORY.md) to trace older tools.

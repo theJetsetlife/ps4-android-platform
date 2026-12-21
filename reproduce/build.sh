@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Build in an exclusively new workspace. No deployment or access to block devices.
+set -eo pipefail
+umask 077
+if [[ $# != 4 || ! $1 =~ ^(36|37)$ ]]; then
+    echo "usage: $0 36|37 NEW_WORKSPACE RUBY_TREE FIRMWARE_ROOT" >&2
+    exit 2
+fi
+version=$1
+export PS4_PLATFORM=$(realpath "$(dirname "$0")/..")
+kit=$PS4_PLATFORM/reproduce/product35
+work=$(realpath -m "$2")
+ruby=$(realpath -e "$3")
+fw=$(realpath -e "$4")
+: "${ANDROID_NDK_HOME:?supply the absolute path to NDK r30}"
+grep -Eq '^Pkg.Revision *= *30\.0\.16248370[[:space:]]*$' "$ANDROID_NDK_HOME/source.properties"
+[[ "$ANDROID_NDK_HOME" == /* && "$work" != *[[:space:]]* ]]
+for tool in repo git bwrap python3 dump.erofs ninja; do command -v "$tool" >/dev/null; done
+if [[ -n $(git -C "$PS4_PLATFORM" status --porcelain) ]]; then
+    echo "Use a clean platform checkout to record the exact revision." >&2
+    exit 1
+fi
+python3 -B "$PS4_PLATFORM/reproduce/check.py"
+(cd "$fw" && sha256sum -c "$kit/firmware.sha256")
+mkdir -- "$work"
+git -C "$PS4_PLATFORM" rev-parse HEAD > "$work/platform.commit"
+echo "$version" > "$work/product"
+top=$work/android
+mkdir "$top"
+key=()
+if [[ -n ${PS4_REPLAY_ADB_PUBLIC_KEY:-} ]]; then
+    key=(--adb-public-key "$(realpath -e "$PS4_REPLAY_ADB_PUBLIC_KEY")")
+fi
+"$kit/manifest.sh" "$work/manifest"
+cd "$top"
+repo init -u "file://$work/manifest" -b boot28-pinned --no-clone-bundle
+repo sync -j4 --no-clone-bundle
+python3 -B "$kit/apply.py" "$top" --apply
+"$PS4_PLATFORM/reproduce/product36/apply.sh" "$top"
+if [[ "$version" == 37 ]]; then
+    "$PS4_PLATFORM/reproduce/product37/apply.sh" "$top"
+fi
+python3 -B "$kit/stage.py" "$top" "$ruby" "${key[@]}"
+git init "$work/ack"
+git -C "$work/ack" fetch --depth=1 https://android.googlesource.com/kernel/common 3938c8d97142d5cf31543aa96f864a2cf832dda0
+"$kit/kernel.sh" "$work/ack" "$fw" "$top" "$work/kernel"
+python3 -B "$kit/verify_kernel.py" "$work/kernel/out"
+kernel="$work/kernel/out/arch/x86/boot/bzImage"
+PS4_KERNEL_SHA256=$(sha256sum "$kernel" | cut -d' ' -f1)
+export PS4_KERNEL_SHA256
+export PS4_R8_API37="$work/r8"
+git init "$PS4_R8_API37"
+git -C "$PS4_R8_API37" fetch --depth=1 https://android.googlesource.com/platform/prebuilts/r8 7966fc3f199dd167c1a7acc9ea5fa62241e58b7a
+git -C "$PS4_R8_API37" checkout --detach FETCH_HEAD
+python3 -m venv "$work/venv"
+source "$work/venv/bin/activate"
+python3 -m pip install meson==1.12.1 Mako==1.4.3 MarkupSafe==3.0.4 packaging==26.4 PyYAML==6.0.4
+export MESON="$work/venv/bin/meson"
+"$kit/build.sh" "$top" "$kernel" "$work/package"
+python3 -B "$PS4_PLATFORM/reproduce/product36/verify.py" "$top/out-ps4"
+product="$top/out-ps4/target/product/ps4"
+ui=system/system_ext/priv-app/SystemUI/SystemUI.apk
+dump.erofs --cat --path="/$ui" "$product/system.img" | cmp - "$product/$ui"
+sha256sum "$product/$ui" > "$work/SystemUI.sha256"
+echo "Verified Product $version in $work/package"

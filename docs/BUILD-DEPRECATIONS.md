@@ -1,5 +1,9 @@
 # Compiler diagnostics: PS4 product builds
 
+See the [current hardware checkpoint](HANDOFF.md) for the tested image and
+[replay guide](../reproduce/README.md) for the active build procedure.
+The investigations below retain their original build context.
+
 ## Product 36 · 20 December
 
 The image build succeeded. The combined log contained 7,390 lines with
@@ -60,7 +64,7 @@ whether it belongs to this product.
 ## Product 14 framework rebuild, 18 December
 
 The `framework-minus-apex` and `libhwui` passes for the
-[JNI registration repair](HANDOFF.md#product-14-the-zygote-abort-on-the-1223-pacific-baikal-boot)
+[JNI registration repair](HISTORY.md#product-14-the-zygote-abort-on-the-1223-pacific-baikal-boot)
 returned zero. No diagnostic names `Bitmap.java`, `HardwareRenderer.java` or
 `libs/hwui/jni/Bitmap.cpp`. The two `error:` matches in the log are the
 `thiserror` crate name, not diagnostics.
