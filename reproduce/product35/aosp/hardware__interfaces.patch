@@ -1,0 +1,106 @@
+diff --git a/audio/aidl/default/Bluetooth.cpp b/audio/aidl/default/Bluetooth.cpp
+index 681683dcc42e4e95f0f7fb7b8d8fb505ca94c736..e0d2cbcf5b36936a98b2a9805300b74b798d2d84 100644
+--- a/audio/aidl/default/Bluetooth.cpp
++++ b/audio/aidl/default/Bluetooth.cpp
+@@ -66,8 +66,10 @@ ndk::ScopedAStatus Bluetooth::setHfpConfig(const HfpConfig& in_config, HfpConfig
+         LOG(ERROR) << __func__ << ": invalid sample rate: " << in_config.sampleRate.value().value;
+         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+     }
+-    if (in_config.volume.has_value() && (in_config.volume.value().value < HfpConfig::VOLUME_MIN ||
+-                                         in_config.volume.value().value > HfpConfig::VOLUME_MAX)) {
++    constexpr float minVolume = static_cast<float>(HfpConfig::VOLUME_MIN);
++    constexpr float maxVolume = static_cast<float>(HfpConfig::VOLUME_MAX);
++    if (in_config.volume.has_value() &&
++        (in_config.volume.value().value < minVolume || in_config.volume.value().value > maxVolume)) {
+         LOG(ERROR) << __func__ << ": invalid volume: " << in_config.volume.value().value;
+         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+     }
+diff --git a/audio/aidl/default/SoundDose.cpp b/audio/aidl/default/SoundDose.cpp
+index 90ec5ae101df75d88772920d39c6a48e05d20470..335520907a82f3710e28b1e8289dce4183bbb35a 100644
+--- a/audio/aidl/default/SoundDose.cpp
++++ b/audio/aidl/default/SoundDose.cpp
+@@ -31,7 +31,9 @@ using aidl::android::media::audio::common::AudioFormatDescription;
+ namespace aidl::android::hardware::audio::core::sounddose {
+ 
+ ndk::ScopedAStatus SoundDose::setOutputRs2UpperBound(float in_rs2ValueDbA) {
+-    if (in_rs2ValueDbA < MIN_RS2 || in_rs2ValueDbA > DEFAULT_MAX_RS2) {
++    constexpr float minRs2 = static_cast<float>(MIN_RS2);
++    constexpr float maxRs2 = static_cast<float>(DEFAULT_MAX_RS2);
++    if (in_rs2ValueDbA < minRs2 || in_rs2ValueDbA > maxRs2) {
+         LOG(ERROR) << __func__ << ": RS2 value is invalid: " << in_rs2ValueDbA;
+         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+     }
+diff --git a/audio/aidl/default/Stream.cpp b/audio/aidl/default/Stream.cpp
+index 2670c4042d63f583af853441aac5242c15106d36..3ee571d13543fd3c08a8654e6c08d0856fb5ac7d 100644
+--- a/audio/aidl/default/Stream.cpp
++++ b/audio/aidl/default/Stream.cpp
+@@ -1197,8 +1197,10 @@ ndk::ScopedAStatus StreamInHwGainHelper::setHwGainImpl(const std::vector<float>&
+                    << ": channel count does not match stream channel count: " << mChannelCount;
+         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+     }
++    constexpr float minGain = static_cast<float>(StreamIn::HW_GAIN_MIN);
++    constexpr float maxGain = static_cast<float>(StreamIn::HW_GAIN_MAX);
+     for (float gain : in_channelGains) {
+-        if (gain < StreamIn::HW_GAIN_MIN || gain > StreamIn::HW_GAIN_MAX) {
++        if (gain < minGain || gain > maxGain) {
+             LOG(ERROR) << __func__ << ": gain value out of range: " << gain;
+             return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+         }
+@@ -1350,8 +1352,10 @@ ndk::ScopedAStatus StreamOutHwVolumeHelper::setHwVolumeImpl(
+                    << ": channel count does not match stream channel count: " << mChannelCount;
+         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+     }
++    constexpr float minVolume = static_cast<float>(StreamOut::HW_VOLUME_MIN);
++    constexpr float maxVolume = static_cast<float>(StreamOut::HW_VOLUME_MAX);
+     for (float volume : in_channelVolumes) {
+-        if (volume < StreamOut::HW_VOLUME_MIN || volume > StreamOut::HW_VOLUME_MAX) {
++        if (volume < minVolume || volume > maxVolume) {
+             LOG(ERROR) << __func__ << ": volume value out of range: " << volume;
+             return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+         }
+diff --git a/audio/aidl/default/Telephony.cpp b/audio/aidl/default/Telephony.cpp
+index f13b326ddec64c4f81e42187138240e074e8980e..40c024165b4e7c992368eabc142e3a19f99639e7 100644
+--- a/audio/aidl/default/Telephony.cpp
++++ b/audio/aidl/default/Telephony.cpp
+@@ -57,9 +57,11 @@ ndk::ScopedAStatus Telephony::switchAudioMode(AudioMode in_mode) {
+ 
+ ndk::ScopedAStatus Telephony::setTelecomConfig(const TelecomConfig& in_config,
+                                                TelecomConfig* _aidl_return) {
++    constexpr float minVolume = static_cast<float>(TelecomConfig::VOICE_VOLUME_MIN);
++    constexpr float maxVolume = static_cast<float>(TelecomConfig::VOICE_VOLUME_MAX);
+     if (in_config.voiceVolume.has_value() &&
+-        (in_config.voiceVolume.value().value < TelecomConfig::VOICE_VOLUME_MIN ||
+-         in_config.voiceVolume.value().value > TelecomConfig::VOICE_VOLUME_MAX)) {
++        (in_config.voiceVolume.value().value < minVolume ||
++         in_config.voiceVolume.value().value > maxVolume)) {
+         LOG(ERROR) << __func__
+                    << ": voice volume value is invalid: " << in_config.voiceVolume.value().value;
+         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+diff --git a/health/utils/libhealthshim/shim.cpp b/health/utils/libhealthshim/shim.cpp
+index 2ddf97e9c9bb00088fe943929c842d6ba24b3f7f..d57918af439e67c0c904c6ac794ea559ca1680bb 100644
+--- a/health/utils/libhealthshim/shim.cpp
++++ b/health/utils/libhealthshim/shim.cpp
+@@ -221,8 +221,7 @@ ScopedAStatus HealthShim::getHealthInfo(HealthInfo* out) {
+     return ReturnAndResultToStatus(ret, out_result);
+ }
+ 
+-ScopedAStatus HealthShim::setChargingPolicy(BatteryChargingPolicy in_value) {
+-    in_value = static_cast<BatteryChargingPolicy>(0);
++ScopedAStatus HealthShim::setChargingPolicy(BatteryChargingPolicy /*in_value*/) {
+     return ResultToStatus(Result::NOT_SUPPORTED);
+ }
+ 
+diff --git a/neuralnetworks/aidl/utils/src/Conversions.cpp b/neuralnetworks/aidl/utils/src/Conversions.cpp
+index 9f920bb122bb8d221ecce29bb2179fa1e9d5cae1..7b2208edecde76a070a9a6e63346a728292e3aa8 100644
+--- a/neuralnetworks/aidl/utils/src/Conversions.cpp
++++ b/neuralnetworks/aidl/utils/src/Conversions.cpp
+@@ -1131,8 +1131,8 @@ nn::GeneralResult<Capabilities> unvalidatedConvert(const nn::Capabilities& capab
+     const auto ifPerformance = NN_TRY(unvalidatedConvert(capabilities.ifPerformance));
+     const auto whilePerformance = NN_TRY(unvalidatedConvert(capabilities.whilePerformance));
+     return Capabilities{
+-            .relaxedFloat32toFloat16PerformanceTensor = relaxedFloat32toFloat16PerformanceTensor,
+             .relaxedFloat32toFloat16PerformanceScalar = relaxedFloat32toFloat16PerformanceScalar,
++            .relaxedFloat32toFloat16PerformanceTensor = relaxedFloat32toFloat16PerformanceTensor,
+             .operandPerformance = std::move(operandPerformance),
+             .ifPerformance = ifPerformance,
+             .whilePerformance = whilePerformance,

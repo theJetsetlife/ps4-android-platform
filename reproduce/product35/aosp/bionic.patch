@@ -1,0 +1,13 @@
+diff --git a/libc/platform/bionic/malloc.h b/libc/platform/bionic/malloc.h
+index da85cf526b0e277956d9c76f0353b5f2e9f5e549..6f0de990bcc3a632d60cc0fe4339f0185eb35c49 100644
+--- a/libc/platform/bionic/malloc.h
++++ b/libc/platform/bionic/malloc.h
+@@ -115,7 +115,7 @@ enum {
+ 
+ #pragma clang diagnostic push
+ #pragma clang diagnostic ignored "-Wnullability-completeness"
+-typedef struct {
++typedef struct android_mallopt_gwp_asan_options {
+   // The null-terminated name that the zygote is spawning. Because native
+   // SpecializeCommon (where the GWP-ASan mallopt() is called from) happens
+   // before argv[0] is set, we need the zygote to tell us the new app name.

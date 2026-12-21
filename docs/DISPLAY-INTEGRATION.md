@@ -206,3 +206,47 @@ reader and close every descriptor sharing that DRM file description. Then
 call `ps4_clear_closed_targets` to release the mapper imports. Retry any
 failed release before discarding the cache. Rediscover the output and
 initialize a fresh cache for the new connection.
+
+### Product 33 Slim display fault review
+
+The 702 s capture matched Product 33 by vbmeta digest. No GPU VM fault,
+ring timeout, reset, or native tombstone was observed. Automatic GPU recovery
+was disabled. The two VMID 15 SAM read/write faults in the combined receiver
+log belong to Product 27. Product 33 logged no SAMU initialization.
+
+The driver ignored 48 page-flip interrupts without a submitted flip, 36
+while idle and 12 while pending. Those paths return before sending a
+completion event. Separately, the last DCE8 sample recorded 83 pending
+updates at 16,321 submitted flip interrupts, zero underflow observations
+and 16,321 address mismatches. A constant mismatch cannot distinguish a
+flash from normal display. Compare the programmed primary, previous and
+in-use surfaces at the interrupt and following vblank before changing
+buffer retirement. Count matches without recording raw addresses.
+
+At 218.98 s userspace set the CRTC to NOFB. At 293.73 s it restored
+1920x1080 at 60 Hz. Clock recovery errors clustered at initial modesets,
+this restore and shutdown. No synchronized recording identifies which
+events, if any, accompanied brief flashes. Keep the launcher exceptions
+separate from the display diagnosis.
+
+### Product 34 flip completion candidate
+
+Use [the latch patch](../patches/kernel/diagnostic/ack-6.18.21-ps4-flip-latch.patch)
+in place of the Product 33 sampler on the same ACK base, retaining the
+netconsole ordering patch. The framebuffer address mismatch is not a
+completion condition. ACK takes a vblank reference before page_flip_target
+and allocates each flip with kzalloc. The driver now retains the event,
+reference and prior buffer when a synchronous Liverpool or Gladius head 0
+flip interrupt arrives with GRPH_SURFACE_UPDATE_PENDING set. A subsequent
+flip interrupt or vblank can finish that deferred work once the bit clears.
+The event lock serializes submission and both completion paths. Vblank
+alone cannot retire a fresh request.
+
+The host test extracts the patched completion function and simulates IRQ
+ordering. It cannot establish register semantics on PS4. On the Slim,
+check for "PS4 DCE8 deferred pending flip" followed by "PS4 DCE8 latched"
+and continued page flips. Messages are rate limited. If the pending bit
+never clears, the flip remains outstanding and presentation may stall.
+Check boot animation, setup transitions, repeated Recents, idle and wake
+against a simultaneous HDMI recording. Compare with Product 33 if stalls
+or frame pacing regress. Preserve the prior diagnostic kernel for rollback.

@@ -2,6 +2,56 @@
 
 ## Current checkpoint
 
+### Products 34 and 35 · December 20
+
+Product 34 compiled the ACK flip latch candidate and Android framework.
+It includes the freeform port 0 policy and Ruby remote animation field.
+Its staged resources still disable the navigation surface that Quickstep
+requires for taskbar creation. Keep Product 34 as a comparison build.
+
+Product 35 adds the [desktop resource corrections](RUBY-DESKTOP.md#product-34-desktop-audit-and-product-35-corrections).
+Product 34 passed 131 tests before the guarded overlay sync. Product 35
+completed the incremental build and packaging. All 134 host tests and
+10 graphics tests passed. The packed image passed AVB, GPT, EROFS payload,
+release ART, HWUI, ADB key, Shell descriptor and HDMI policy checks.
+AAPT2 and idmap2 verified the desktop resources in the actual image.
+Neither candidate has been boot-tested. Packaging did not write the SSD.
+
+* [Private package hashes](../reproduce/product35/reference-images.json)
+  cover seven payloads and the 19,858,980,864-byte disk image.
+* Match the console's `ro.boot.vbmeta.digest` to
+  `5e75058306c97dd02ee839cdf6934a2776c8aae187fe62548d670ba4a4dbebbc`.
+* The [replay guide](../reproduce/product35/README.md) records the separate
+  kernel rebuild, three differing build IDs and required private inputs.
+  Preserve the original kernel and debug key for this physical test.
+* Test taskbar, drawer, keyboard, mouse, freeform resizing and Recents.
+  Watch HDMI during startup, setup transitions and wake. Capture crash
+  evidence and flip timing. Check Wi-Fi association and Bluetooth pairing.
+  Keep the development image private. Release preparation is pending
+  physical testing and operator approval.
+
+### Product 33 physical test · December 20
+
+The Slim reached boot completion around 98 seconds. The operator completed
+setup and both provisioning flags were set. Release ART, AC power without a
+battery, validated Ethernet and both certificate module views were confirmed.
+Wi-Fi became enabled with supplicant running. Association remains unverified.
+
+Home resolved to the locked Ruby 17068098 NexusLauncher APK. The operator
+saw a generic launcher with no app drawer. HDMI port 0 was fullscreen,
+desktop support was false and the taskbar context was null. Ten launcher
+crashes referenced the missing RemoteAnimationTarget.cornerRadius field.
+The next source changes enable desktop support and freeform on port 0
+and restore the Ruby animation field and parcel layout. Verify the packed
+resources and retest the drawer, taskbar and Recents on hardware.
+
+Setup still flickered. The last diagnostic sample counted 16,321 flips,
+83 pending, 16,321 mismatches and zero underflow observations. Validate the
+address comparison before drawing conclusions. The console shut down cleanly
+at 702.335 seconds. Confirm the SSD location before further diagnostics.
+
+## Prior installation record
+
 ### Product 33 · December 20, 2026
 
 The incremental `ps4_android-cp2a-eng` build passed all 128 host tests.

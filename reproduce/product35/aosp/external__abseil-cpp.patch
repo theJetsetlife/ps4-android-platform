@@ -1,0 +1,101 @@
+diff --git a/absl/base/options.h b/absl/base/options.h
+index 4067d6a9bbe3cb5521e747d130d380cbf74176d3..b1796285f25a8e570f8bc89cfa475c4b7e156dbd 100644
+--- a/absl/base/options.h
++++ b/absl/base/options.h
+@@ -124,9 +124,9 @@
+ 
+ #define ABSL_OPTION_USE_INLINE_NAMESPACE 1
+ #ifdef ANDROID_DISABLE_TLS_FOR_LINKER
+-#define ABSL_OPTION_INLINE_NAMESPACE_NAME lts_20260107_notls
++#define ABSL_OPTION_INLINE_NAMESPACE_NAME lts_20260526_notls
+ #else
+-#define ABSL_OPTION_INLINE_NAMESPACE_NAME lts_20260107
++#define ABSL_OPTION_INLINE_NAMESPACE_NAME lts_20260526
+ #endif
+ 
+ // ABSL_OPTION_HARDENED
+diff --git a/absl/hash/internal/hash.cc b/absl/hash/internal/hash.cc
+index 23caae9d79eae9fec945f3278285195be75c3853..2dd13a0c77b06135ed697ccdb99890ae26209939 100644
+--- a/absl/hash/internal/hash.cc
++++ b/absl/hash/internal/hash.cc
+@@ -28,7 +28,7 @@
+ 
+ #ifdef ABSL_AES_INTERNAL_HAVE_X86_SIMD
+ #error ABSL_AES_INTERNAL_HAVE_X86_SIMD cannot be directly set
+-#elif defined(__SSE4_2__) && defined(__AES__)
++#elif defined(__SSE4_2__) && defined(__AES__) && !defined(ABSL_DISABLE_AES_SIMD)
+ #define ABSL_AES_INTERNAL_HAVE_X86_SIMD
+ #endif
+ 
+@@ -50,10 +50,22 @@ void PrefetchFutureDataToLocalCache(const uint8_t* ptr) {
+ }
+ 
+ #ifdef ABSL_AES_INTERNAL_HAVE_X86_SIMD
++static __inline__ __m128i __attribute__((__always_inline__, __target__("aes,no-vaes")))
++LegacyAesEnc(__m128i state, __m128i round_key) {
++  __asm__("aesenc %1, %0" : "+x"(state) : "x"(round_key));
++  return state;
++}
++
++static __inline__ __m128i __attribute__((__always_inline__, __target__("aes,no-vaes")))
++LegacyAesDec(__m128i state, __m128i round_key) {
++  __asm__("aesdec %1, %0" : "+x"(state) : "x"(round_key));
++  return state;
++}
++
+ uint64_t Mix4x16Vectors(__m128i a, __m128i b, __m128i c, __m128i d) {
+   // res128 = encrypt(a + c, d) + decrypt(b - d, a)
+-  auto res128 = _mm_add_epi64(_mm_aesenc_si128(_mm_add_epi64(a, c), d),
+-                              _mm_aesdec_si128(_mm_sub_epi64(b, d), a));
++  auto res128 = _mm_add_epi64(LegacyAesEnc(_mm_add_epi64(a, c), d),
++                              LegacyAesDec(_mm_sub_epi64(b, d), a));
+   auto x64 = static_cast<uint64_t>(_mm_cvtsi128_si64(res128));
+   auto y64 = static_cast<uint64_t>(_mm_extract_epi64(res128, 1));
+   return x64 ^ y64;
+@@ -70,18 +82,18 @@ uint64_t LowLevelHash33To64(uint64_t seed, const uint8_t* ptr, size_t len) {
+   auto c = _mm_loadu_si128(reinterpret_cast<const __m128i*>(last32_ptr));
+   auto d = _mm_loadu_si128(reinterpret_cast<const __m128i*>(last32_ptr + 16));
+ 
+-  // Bits of the second argument to _mm_aesdec_si128/_mm_aesenc_si128 are
++  // Bits of the second argument to LegacyAesDec/LegacyAesEnc are
+   // XORed with the state argument after encryption.
+   // We use each value as the first argument to shuffle all the bits around.
+   // We do not add any salt to the state or loaded data, instead we vary
+-  // instructions used to mix bits _mm_aesdec_si128/_mm_aesenc_si128 and
++  // instructions used to mix bits LegacyAesDec/LegacyAesEnc and
+   // _mm_add_epi64/_mm_sub_epi64.
+   // _mm_add_epi64/_mm_sub_epi64 are combined to one instruction with data
+   // loading like `vpaddq  xmm1, xmm0, xmmword ptr [rdi]`.
+-  auto na = _mm_aesdec_si128(_mm_add_epi64(state, a), state);
+-  auto nb = _mm_aesdec_si128(_mm_sub_epi64(state, b), state);
+-  auto nc = _mm_aesenc_si128(_mm_add_epi64(state, c), state);
+-  auto nd = _mm_aesenc_si128(_mm_sub_epi64(state, d), state);
++  auto na = LegacyAesDec(_mm_add_epi64(state, a), state);
++  auto nb = LegacyAesDec(_mm_sub_epi64(state, b), state);
++  auto nc = LegacyAesEnc(_mm_add_epi64(state, c), state);
++  auto nd = LegacyAesEnc(_mm_sub_epi64(state, d), state);
+ 
+   // We perform another round of encryption to mix bits between two halves of
+   // the input.
+@@ -117,8 +129,8 @@ LowLevelHashLenGt64(uint64_t seed, const void* data, size_t len) {
+     // state1 = decrypt(state1 - b, state1);
+     auto a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p));
+     auto b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + 16));
+-    state0 = _mm_aesdec_si128(_mm_add_epi64(state0, a), state0);
+-    state1 = _mm_aesdec_si128(_mm_sub_epi64(state1, b), state1);
++    state0 = LegacyAesDec(_mm_add_epi64(state0, a), state0);
++    state1 = LegacyAesDec(_mm_sub_epi64(state1, b), state1);
+   };
+   auto mix_cd = [&state2,
+                  &state3](const uint8_t* p) ABSL_ATTRIBUTE_ALWAYS_INLINE {
+@@ -128,8 +140,8 @@ LowLevelHashLenGt64(uint64_t seed, const void* data, size_t len) {
+     // state3 = encrypt(state3 - d, state3);
+     auto c = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p));
+     auto d = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + 16));
+-    state2 = _mm_aesenc_si128(_mm_add_epi64(state2, c), state2);
+-    state3 = _mm_aesenc_si128(_mm_sub_epi64(state3, d), state3);
++    state2 = LegacyAesEnc(_mm_add_epi64(state2, c), state2);
++    state3 = LegacyAesEnc(_mm_sub_epi64(state3, d), state3);
+   };
+ 
+   do {

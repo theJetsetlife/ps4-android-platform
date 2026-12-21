@@ -1,0 +1,215 @@
+diff --git a/media/codec2/sfplugin/utils/Codec2CommonUtils.cpp b/media/codec2/sfplugin/utils/Codec2CommonUtils.cpp
+index aa87e976f91275f6a69f0a47a59f5513369e81b0..b10b59119f6c2f26528b695dded935b47d8eafe3 100644
+--- a/media/codec2/sfplugin/utils/Codec2CommonUtils.cpp
++++ b/media/codec2/sfplugin/utils/Codec2CommonUtils.cpp
+@@ -93,8 +93,8 @@ bool isHalPixelFormatSupported(AHardwareBuffer_Format format) {
+     const AHardwareBuffer_Desc consumableForDisplayOrGpu = {
+             .width = 320,
+             .height = 240,
+-            .format = format,
+             .layers = 1,
++            .format = format,
+             .usage = AHARDWAREBUFFER_USAGE_CPU_READ_RARELY |
+                      AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN |
+                      AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
+@@ -108,8 +108,8 @@ bool isHalPixelFormatSupported(AHardwareBuffer_Format format) {
+     const AHardwareBuffer_Desc consumableForHwEncoder = {
+             .width = 320,
+             .height = 240,
+-            .format = format,
+             .layers = 1,
++            .format = format,
+             .usage = AHARDWAREBUFFER_USAGE_CPU_READ_RARELY |
+                      AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN |
+                      AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
+@@ -123,8 +123,8 @@ bool isHalPixelFormatSupported(AHardwareBuffer_Format format) {
+     const AHardwareBuffer_Desc consumableForSwEncoder = {
+             .width = 320,
+             .height = 240,
+-            .format = format,
+             .layers = 1,
++            .format = format,
+             .usage = AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN |
+                      AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN |
+                      AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
+diff --git a/media/module/libmediatranscoding/TranscoderWrapper.cpp b/media/module/libmediatranscoding/TranscoderWrapper.cpp
+index 60b780fb4e5312d942a830d87c3386e2f2f74afa..f2600afb52efb113e9dce5bb48adae1ca3ec9c51 100644
+--- a/media/module/libmediatranscoding/TranscoderWrapper.cpp
++++ b/media/module/libmediatranscoding/TranscoderWrapper.cpp
+@@ -226,7 +226,7 @@ void TranscoderWrapper::start(ClientIdType clientId, SessionIdType sessionId,
+                               const TranscodingRequestParcel& requestParcel, uid_t callingUid,
+                               const std::shared_ptr<ITranscodingClientCallback>& clientCb) {
+     TranscodingRequest request{requestParcel};
+-    queueEvent(Event::Start, clientId, sessionId, [=] {
++    queueEvent(Event::Start, clientId, sessionId, [=, this] {
+         media_status_t err = handleStart(clientId, sessionId, request, callingUid, clientCb);
+         if (err != AMEDIA_OK) {
+             cleanup();
+@@ -241,7 +241,7 @@ void TranscoderWrapper::start(ClientIdType clientId, SessionIdType sessionId,
+ }
+ 
+ void TranscoderWrapper::pause(ClientIdType clientId, SessionIdType sessionId) {
+-    queueEvent(Event::Pause, clientId, sessionId, [=] {
++    queueEvent(Event::Pause, clientId, sessionId, [=, this] {
+         media_status_t err = handlePause(clientId, sessionId);
+ 
+         cleanup();
+@@ -261,7 +261,7 @@ void TranscoderWrapper::resume(ClientIdType clientId, SessionIdType sessionId,
+                                const TranscodingRequestParcel& requestParcel, uid_t callingUid,
+                                const std::shared_ptr<ITranscodingClientCallback>& clientCb) {
+     TranscodingRequest request{requestParcel};
+-    queueEvent(Event::Resume, clientId, sessionId, [=] {
++    queueEvent(Event::Resume, clientId, sessionId, [=, this] {
+         media_status_t err = handleResume(clientId, sessionId, request, callingUid, clientCb);
+         if (err != AMEDIA_OK) {
+             cleanup();
+@@ -276,7 +276,7 @@ void TranscoderWrapper::resume(ClientIdType clientId, SessionIdType sessionId,
+ }
+ 
+ void TranscoderWrapper::stop(ClientIdType clientId, SessionIdType sessionId, bool abandon) {
+-    queueEvent(Event::Stop, clientId, sessionId, [=] {
++    queueEvent(Event::Stop, clientId, sessionId, [=, this] {
+         if (mTranscoder != nullptr && clientId == mCurrentClientId &&
+             sessionId == mCurrentSessionId) {
+             // Cancelling the currently running session.
+@@ -301,7 +301,7 @@ void TranscoderWrapper::stop(ClientIdType clientId, SessionIdType sessionId, boo
+ }
+ 
+ void TranscoderWrapper::onFinish(ClientIdType clientId, SessionIdType sessionId) {
+-    queueEvent(Event::Finish, clientId, sessionId, [=] {
++    queueEvent(Event::Finish, clientId, sessionId, [=, this] {
+         if (mTranscoder != nullptr && clientId == mCurrentClientId &&
+             sessionId == mCurrentSessionId) {
+             logSessionEnded(TranscodingLogger::SessionEndedReason::FINISHED, AMEDIA_OK);
+@@ -319,7 +319,7 @@ void TranscoderWrapper::onError(ClientIdType clientId, SessionIdType sessionId,
+                                 media_status_t error) {
+     queueEvent(
+             Event::Error, clientId, sessionId,
+-            [=] {
++            [=, this] {
+                 if (mTranscoder != nullptr && clientId == mCurrentClientId &&
+                     sessionId == mCurrentSessionId) {
+                     logSessionEnded(TranscodingLogger::SessionEndedReason::ERROR, error);
+@@ -334,7 +334,7 @@ void TranscoderWrapper::onProgress(ClientIdType clientId, SessionIdType sessionI
+                                    int32_t progress) {
+     queueEvent(
+             Event::Progress, clientId, sessionId,
+-            [=] {
++            [=, this] {
+                 auto callback = mCallback.lock();
+                 if (callback != nullptr) {
+                     callback->onProgressUpdate(clientId, sessionId, progress);
+@@ -344,7 +344,7 @@ void TranscoderWrapper::onProgress(ClientIdType clientId, SessionIdType sessionI
+ }
+ 
+ void TranscoderWrapper::onHeartBeat(ClientIdType clientId, SessionIdType sessionId) {
+-    queueEvent(Event::HeartBeat, clientId, sessionId, [=] {
++    queueEvent(Event::HeartBeat, clientId, sessionId, [=, this] {
+         auto callback = mCallback.lock();
+         if (callback != nullptr) {
+             callback->onHeartBeat(clientId, sessionId);
+diff --git a/media/module/libmediatranscoding/TranscodingSessionController.cpp b/media/module/libmediatranscoding/TranscodingSessionController.cpp
+index e9d19d307011a06149aa8ad64aa69deaf8dc4548..5e7f9ce1af475a4f1e1f6dcb236b07e29fef4426 100644
+--- a/media/module/libmediatranscoding/TranscodingSessionController.cpp
++++ b/media/module/libmediatranscoding/TranscodingSessionController.cpp
+@@ -908,7 +908,7 @@ void TranscodingSessionController::notifyClient(ClientIdType clientId, SessionId
+ }
+ 
+ void TranscodingSessionController::onStarted(ClientIdType clientId, SessionIdType sessionId) {
+-    notifyClient(clientId, sessionId, "started", [=](const SessionKeyType& sessionKey) {
++    notifyClient(clientId, sessionId, "started", [=, this](const SessionKeyType& sessionKey) {
+         auto callback = mSessionMap[sessionKey].callback.lock();
+         if (callback != nullptr) {
+             callback->onTranscodingStarted(sessionId);
+@@ -917,7 +917,7 @@ void TranscodingSessionController::onStarted(ClientIdType clientId, SessionIdTyp
+ }
+ 
+ void TranscodingSessionController::onPaused(ClientIdType clientId, SessionIdType sessionId) {
+-    notifyClient(clientId, sessionId, "paused", [=](const SessionKeyType& sessionKey) {
++    notifyClient(clientId, sessionId, "paused", [=, this](const SessionKeyType& sessionKey) {
+         auto callback = mSessionMap[sessionKey].callback.lock();
+         if (callback != nullptr) {
+             callback->onTranscodingPaused(sessionId);
+@@ -926,7 +926,7 @@ void TranscodingSessionController::onPaused(ClientIdType clientId, SessionIdType
+ }
+ 
+ void TranscodingSessionController::onResumed(ClientIdType clientId, SessionIdType sessionId) {
+-    notifyClient(clientId, sessionId, "resumed", [=](const SessionKeyType& sessionKey) {
++    notifyClient(clientId, sessionId, "resumed", [=, this](const SessionKeyType& sessionKey) {
+         auto callback = mSessionMap[sessionKey].callback.lock();
+         if (callback != nullptr) {
+             callback->onTranscodingResumed(sessionId);
+@@ -935,7 +935,7 @@ void TranscodingSessionController::onResumed(ClientIdType clientId, SessionIdTyp
+ }
+ 
+ void TranscodingSessionController::onFinish(ClientIdType clientId, SessionIdType sessionId) {
+-    notifyClient(clientId, sessionId, "finish", [=](const SessionKeyType& sessionKey) {
++    notifyClient(clientId, sessionId, "finish", [=, this](const SessionKeyType& sessionKey) {
+         {
+             auto clientCallback = mSessionMap[sessionKey].callback.lock();
+             if (clientCallback != nullptr) {
+@@ -957,7 +957,7 @@ void TranscodingSessionController::onFinish(ClientIdType clientId, SessionIdType
+ 
+ void TranscodingSessionController::onError(ClientIdType clientId, SessionIdType sessionId,
+                                            TranscodingErrorCode err) {
+-    notifyClient(clientId, sessionId, "error", [=](const SessionKeyType& sessionKey) {
++    notifyClient(clientId, sessionId, "error", [=, this](const SessionKeyType& sessionKey) {
+         if (err == TranscodingErrorCode::kWatchdogTimeout) {
+             // Abandon the transcoder, as its handler thread might be stuck in some call to
+             // MediaTranscoder altogether, and may not be able to handle any new tasks.
+@@ -986,7 +986,7 @@ void TranscodingSessionController::onError(ClientIdType clientId, SessionIdType
+ 
+ void TranscodingSessionController::onProgressUpdate(ClientIdType clientId, SessionIdType sessionId,
+                                                     int32_t progress) {
+-    notifyClient(clientId, sessionId, "progress", [=](const SessionKeyType& sessionKey) {
++    notifyClient(clientId, sessionId, "progress", [=, this](const SessionKeyType& sessionKey) {
+         auto callback = mSessionMap[sessionKey].callback.lock();
+         if (callback != nullptr) {
+             callback->onProgressUpdate(sessionId, progress);
+@@ -997,13 +997,13 @@ void TranscodingSessionController::onProgressUpdate(ClientIdType clientId, Sessi
+ 
+ void TranscodingSessionController::onHeartBeat(ClientIdType clientId, SessionIdType sessionId) {
+     notifyClient(clientId, sessionId, "heart-beat",
+-                 [=](const SessionKeyType& /*sessionKey*/) { mWatchdog->keepAlive(); });
++                 [=, this](const SessionKeyType& /*sessionKey*/) { mWatchdog->keepAlive(); });
+ }
+ 
+ void TranscodingSessionController::onResourceLost(ClientIdType clientId, SessionIdType sessionId) {
+     ALOGI("%s", __FUNCTION__);
+ 
+-    notifyClient(clientId, sessionId, "resource_lost", [=](const SessionKeyType& sessionKey) {
++    notifyClient(clientId, sessionId, "resource_lost", [=, this](const SessionKeyType& sessionKey) {
+         if (mResourceLost) {
+             return;
+         }
+diff --git a/media/module/service.mediatranscoding/SimulatedTranscoder.cpp b/media/module/service.mediatranscoding/SimulatedTranscoder.cpp
+index e80dbc5dd5468d4d1417fd35867eef883c691b17..cd957f7a53f1d9d1173d5dc093bb3d0b01eeaf8f 100644
+--- a/media/module/service.mediatranscoding/SimulatedTranscoder.cpp
++++ b/media/module/service.mediatranscoding/SimulatedTranscoder.cpp
+@@ -72,7 +72,7 @@ void SimulatedTranscoder::start(
+         mRemainingTimeMap.emplace(key, processingTimeUs);
+     }
+ 
+-    queueEvent(Event::Start, clientId, sessionId, [=] {
++    queueEvent(Event::Start, clientId, sessionId, [=, this] {
+         auto callback = mCallback.lock();
+         if (callback != nullptr) {
+             callback->onStarted(clientId, sessionId);
+@@ -81,7 +81,7 @@ void SimulatedTranscoder::start(
+ }
+ 
+ void SimulatedTranscoder::pause(ClientIdType clientId, SessionIdType sessionId) {
+-    queueEvent(Event::Pause, clientId, sessionId, [=] {
++    queueEvent(Event::Pause, clientId, sessionId, [=, this] {
+         auto callback = mCallback.lock();
+         if (callback != nullptr) {
+             callback->onPaused(clientId, sessionId);
+@@ -93,7 +93,7 @@ void SimulatedTranscoder::resume(
+         ClientIdType clientId, SessionIdType sessionId, const TranscodingRequestParcel& /*request*/,
+         uid_t /*callingUid*/,
+         const std::shared_ptr<ITranscodingClientCallback>& /*clientCallback*/) {
+-    queueEvent(Event::Resume, clientId, sessionId, [=] {
++    queueEvent(Event::Resume, clientId, sessionId, [=, this] {
+         auto callback = mCallback.lock();
+         if (callback != nullptr) {
+             callback->onResumed(clientId, sessionId);

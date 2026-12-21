@@ -1,0 +1,315 @@
+diff --git a/crc32_simd.c b/crc32_simd.c
+index 1ca6642b18034bfb3df81ad3c7c5ed51b23bf749..4d1aa9a029122a290e2dbd88bead0b431c0330f8 100644
+--- a/crc32_simd.c
++++ b/crc32_simd.c
+@@ -212,6 +212,27 @@ uint32_t ZLIB_INTERNAL crc32_avx512_simd_(  /* AVX512+PCLMUL */
+ #include <smmintrin.h>
+ #include <wmmintrin.h>
+ 
++/* Keep SSE4.2+PCLMUL dispatch paths on legacy PCLMULQDQ encodings. Android
++ * LLVM can otherwise select VEX VPCLMULQDQ from the 128-bit intrinsic while
++ * compiling for a target that also enables AVX. */
++static __inline__ __m128i __attribute__((__always_inline__, __target__("pclmul,no-avx")))
++LegacyPclmul00(__m128i a, __m128i b) {
++    __asm__("pclmulqdq $0x00, %1, %0" : "+x"(a) : "x"(b));
++    return a;
++}
++
++static __inline__ __m128i __attribute__((__always_inline__, __target__("pclmul,no-avx")))
++LegacyPclmul10(__m128i a, __m128i b) {
++    __asm__("pclmulqdq $0x10, %1, %0" : "+x"(a) : "x"(b));
++    return a;
++}
++
++static __inline__ __m128i __attribute__((__always_inline__, __target__("pclmul,no-avx")))
++LegacyPclmul11(__m128i a, __m128i b) {
++    __asm__("pclmulqdq $0x11, %1, %0" : "+x"(a) : "x"(b));
++    return a;
++}
++
+ #if defined(__GNUC__)
+ __attribute__((__target__("sse4.2,pclmul")))
+ #endif
+@@ -251,15 +272,15 @@ uint32_t ZLIB_INTERNAL crc32_sse42_simd_(  /* SSE4.2+PCLMUL */
+      */
+     while (len >= 64)
+     {
+-        x5 = _mm_clmulepi64_si128(x1, x0, 0x00);
+-        x6 = _mm_clmulepi64_si128(x2, x0, 0x00);
+-        x7 = _mm_clmulepi64_si128(x3, x0, 0x00);
+-        x8 = _mm_clmulepi64_si128(x4, x0, 0x00);
++        x5 = LegacyPclmul00(x1, x0);
++        x6 = LegacyPclmul00(x2, x0);
++        x7 = LegacyPclmul00(x3, x0);
++        x8 = LegacyPclmul00(x4, x0);
+ 
+-        x1 = _mm_clmulepi64_si128(x1, x0, 0x11);
+-        x2 = _mm_clmulepi64_si128(x2, x0, 0x11);
+-        x3 = _mm_clmulepi64_si128(x3, x0, 0x11);
+-        x4 = _mm_clmulepi64_si128(x4, x0, 0x11);
++        x1 = LegacyPclmul11(x1, x0);
++        x2 = LegacyPclmul11(x2, x0);
++        x3 = LegacyPclmul11(x3, x0);
++        x4 = LegacyPclmul11(x4, x0);
+ 
+         y5 = _mm_loadu_si128((__m128i *)(buf + 0x00));
+         y6 = _mm_loadu_si128((__m128i *)(buf + 0x10));
+@@ -285,18 +306,18 @@ uint32_t ZLIB_INTERNAL crc32_sse42_simd_(  /* SSE4.2+PCLMUL */
+      */
+     x0 = _mm_load_si128((__m128i *)k3k4);
+ 
+-    x5 = _mm_clmulepi64_si128(x1, x0, 0x00);
+-    x1 = _mm_clmulepi64_si128(x1, x0, 0x11);
++    x5 = LegacyPclmul00(x1, x0);
++    x1 = LegacyPclmul11(x1, x0);
+     x1 = _mm_xor_si128(x1, x2);
+     x1 = _mm_xor_si128(x1, x5);
+ 
+-    x5 = _mm_clmulepi64_si128(x1, x0, 0x00);
+-    x1 = _mm_clmulepi64_si128(x1, x0, 0x11);
++    x5 = LegacyPclmul00(x1, x0);
++    x1 = LegacyPclmul11(x1, x0);
+     x1 = _mm_xor_si128(x1, x3);
+     x1 = _mm_xor_si128(x1, x5);
+ 
+-    x5 = _mm_clmulepi64_si128(x1, x0, 0x00);
+-    x1 = _mm_clmulepi64_si128(x1, x0, 0x11);
++    x5 = LegacyPclmul00(x1, x0);
++    x1 = LegacyPclmul11(x1, x0);
+     x1 = _mm_xor_si128(x1, x4);
+     x1 = _mm_xor_si128(x1, x5);
+ 
+@@ -307,8 +328,8 @@ uint32_t ZLIB_INTERNAL crc32_sse42_simd_(  /* SSE4.2+PCLMUL */
+     {
+         x2 = _mm_loadu_si128((__m128i *)buf);
+ 
+-        x5 = _mm_clmulepi64_si128(x1, x0, 0x00);
+-        x1 = _mm_clmulepi64_si128(x1, x0, 0x11);
++        x5 = LegacyPclmul00(x1, x0);
++        x1 = LegacyPclmul11(x1, x0);
+         x1 = _mm_xor_si128(x1, x2);
+         x1 = _mm_xor_si128(x1, x5);
+ 
+@@ -319,7 +340,7 @@ uint32_t ZLIB_INTERNAL crc32_sse42_simd_(  /* SSE4.2+PCLMUL */
+     /*
+      * Fold 128-bits to 64-bits.
+      */
+-    x2 = _mm_clmulepi64_si128(x1, x0, 0x10);
++    x2 = LegacyPclmul10(x1, x0);
+     x3 = _mm_setr_epi32(~0, 0, ~0, 0);
+     x1 = _mm_srli_si128(x1, 8);
+     x1 = _mm_xor_si128(x1, x2);
+@@ -328,7 +349,7 @@ uint32_t ZLIB_INTERNAL crc32_sse42_simd_(  /* SSE4.2+PCLMUL */
+ 
+     x2 = _mm_srli_si128(x1, 4);
+     x1 = _mm_and_si128(x1, x3);
+-    x1 = _mm_clmulepi64_si128(x1, x0, 0x00);
++    x1 = LegacyPclmul00(x1, x0);
+     x1 = _mm_xor_si128(x1, x2);
+ 
+     /*
+@@ -337,9 +358,9 @@ uint32_t ZLIB_INTERNAL crc32_sse42_simd_(  /* SSE4.2+PCLMUL */
+     x0 = _mm_load_si128((__m128i*)poly);
+ 
+     x2 = _mm_and_si128(x1, x3);
+-    x2 = _mm_clmulepi64_si128(x2, x0, 0x10);
++    x2 = LegacyPclmul10(x2, x0);
+     x2 = _mm_and_si128(x2, x3);
+-    x2 = _mm_clmulepi64_si128(x2, x0, 0x00);
++    x2 = LegacyPclmul00(x2, x0);
+     x1 = _mm_xor_si128(x1, x2);
+ 
+     /*
+diff --git a/crc_folding.c b/crc_folding.c
+index e33bc6bce33c4c738d0a1aa624474d159d4b2fb2..d5c5e5e6452f025bced5ec85d8780779848101d5 100644
+--- a/crc_folding.c
++++ b/crc_folding.c
+@@ -25,6 +25,26 @@
+ #include <immintrin.h>
+ #include <wmmintrin.h>
+ 
++/* Use legacy PCLMULQDQ encodings in the SSE4.2+PCLMUL dispatch path. */
++static __inline__ __m128i __attribute__((__always_inline__, __target__("pclmul,no-avx")))
++LegacyPclmul00(__m128i a, __m128i b) {
++    __asm__("pclmulqdq $0x00, %1, %0" : "+x"(a) : "x"(b));
++    return a;
++}
++
++static __inline__ __m128i __attribute__((__always_inline__, __target__("pclmul,no-avx")))
++LegacyPclmul01(__m128i a, __m128i b) {
++    __asm__("pclmulqdq $0x01, %1, %0" : "+x"(a) : "x"(b));
++    return a;
++}
++
++static __inline__ __m128i __attribute__((__always_inline__, __target__("pclmul,no-avx")))
++LegacyPclmul10(__m128i a, __m128i b) {
++    __asm__("pclmulqdq $0x10, %1, %0" : "+x"(a) : "x"(b));
++    return a;
++}
++
++
+ #define CRC_LOAD(s) \
+     do { \
+         __m128i xmm_crc0 = _mm_loadu_si128((__m128i *)s->crc0 + 0);\
+@@ -72,8 +92,8 @@ local void fold_1(deflate_state *const s,
+     x_tmp3 = *xmm_crc3;
+ 
+     *xmm_crc3 = *xmm_crc0;
+-    *xmm_crc0 = _mm_clmulepi64_si128(*xmm_crc0, xmm_fold4, 0x01);
+-    *xmm_crc3 = _mm_clmulepi64_si128(*xmm_crc3, xmm_fold4, 0x10);
++    *xmm_crc0 = LegacyPclmul01(*xmm_crc0, xmm_fold4);
++    *xmm_crc3 = LegacyPclmul10(*xmm_crc3, xmm_fold4);
+     ps_crc0 = _mm_castsi128_ps(*xmm_crc0);
+     ps_crc3 = _mm_castsi128_ps(*xmm_crc3);
+     ps_res = _mm_xor_ps(ps_crc0, ps_crc3);
+@@ -102,15 +122,15 @@ local void fold_2(deflate_state *const s,
+     x_tmp2 = *xmm_crc2;
+ 
+     *xmm_crc3 = *xmm_crc1;
+-    *xmm_crc1 = _mm_clmulepi64_si128(*xmm_crc1, xmm_fold4, 0x01);
+-    *xmm_crc3 = _mm_clmulepi64_si128(*xmm_crc3, xmm_fold4, 0x10);
++    *xmm_crc1 = LegacyPclmul01(*xmm_crc1, xmm_fold4);
++    *xmm_crc3 = LegacyPclmul10(*xmm_crc3, xmm_fold4);
+     ps_crc3 = _mm_castsi128_ps(*xmm_crc3);
+     ps_crc1 = _mm_castsi128_ps(*xmm_crc1);
+     ps_res31= _mm_xor_ps(ps_crc3, ps_crc1);
+ 
+     *xmm_crc2 = *xmm_crc0;
+-    *xmm_crc0 = _mm_clmulepi64_si128(*xmm_crc0, xmm_fold4, 0x01);
+-    *xmm_crc2 = _mm_clmulepi64_si128(*xmm_crc2, xmm_fold4, 0x10);
++    *xmm_crc0 = LegacyPclmul01(*xmm_crc0, xmm_fold4);
++    *xmm_crc2 = LegacyPclmul10(*xmm_crc2, xmm_fold4);
+     ps_crc0 = _mm_castsi128_ps(*xmm_crc0);
+     ps_crc2 = _mm_castsi128_ps(*xmm_crc2);
+     ps_res20= _mm_xor_ps(ps_crc0, ps_crc2);
+@@ -138,22 +158,22 @@ local void fold_3(deflate_state *const s,
+     x_tmp3 = *xmm_crc3;
+ 
+     *xmm_crc3 = *xmm_crc2;
+-    *xmm_crc2 = _mm_clmulepi64_si128(*xmm_crc2, xmm_fold4, 0x01);
+-    *xmm_crc3 = _mm_clmulepi64_si128(*xmm_crc3, xmm_fold4, 0x10);
++    *xmm_crc2 = LegacyPclmul01(*xmm_crc2, xmm_fold4);
++    *xmm_crc3 = LegacyPclmul10(*xmm_crc3, xmm_fold4);
+     ps_crc2 = _mm_castsi128_ps(*xmm_crc2);
+     ps_crc3 = _mm_castsi128_ps(*xmm_crc3);
+     ps_res32 = _mm_xor_ps(ps_crc2, ps_crc3);
+ 
+     *xmm_crc2 = *xmm_crc1;
+-    *xmm_crc1 = _mm_clmulepi64_si128(*xmm_crc1, xmm_fold4, 0x01);
+-    *xmm_crc2 = _mm_clmulepi64_si128(*xmm_crc2, xmm_fold4, 0x10);
++    *xmm_crc1 = LegacyPclmul01(*xmm_crc1, xmm_fold4);
++    *xmm_crc2 = LegacyPclmul10(*xmm_crc2, xmm_fold4);
+     ps_crc1 = _mm_castsi128_ps(*xmm_crc1);
+     ps_crc2 = _mm_castsi128_ps(*xmm_crc2);
+     ps_res21= _mm_xor_ps(ps_crc1, ps_crc2);
+ 
+     *xmm_crc1 = *xmm_crc0;
+-    *xmm_crc0 = _mm_clmulepi64_si128(*xmm_crc0, xmm_fold4, 0x01);
+-    *xmm_crc1 = _mm_clmulepi64_si128(*xmm_crc1, xmm_fold4, 0x10);
++    *xmm_crc0 = LegacyPclmul01(*xmm_crc0, xmm_fold4);
++    *xmm_crc1 = LegacyPclmul10(*xmm_crc1, xmm_fold4);
+     ps_crc0 = _mm_castsi128_ps(*xmm_crc0);
+     ps_crc1 = _mm_castsi128_ps(*xmm_crc1);
+     ps_res10= _mm_xor_ps(ps_crc0, ps_crc1);
+@@ -185,26 +205,26 @@ local void fold_4(deflate_state *const s,
+     x_tmp2 = *xmm_crc2;
+     x_tmp3 = *xmm_crc3;
+ 
+-    *xmm_crc0 = _mm_clmulepi64_si128(*xmm_crc0, xmm_fold4, 0x01);
+-    x_tmp0 = _mm_clmulepi64_si128(x_tmp0, xmm_fold4, 0x10);
++    *xmm_crc0 = LegacyPclmul01(*xmm_crc0, xmm_fold4);
++    x_tmp0 = LegacyPclmul10(x_tmp0, xmm_fold4);
+     ps_crc0 = _mm_castsi128_ps(*xmm_crc0);
+     ps_t0 = _mm_castsi128_ps(x_tmp0);
+     ps_res0 = _mm_xor_ps(ps_crc0, ps_t0);
+ 
+-    *xmm_crc1 = _mm_clmulepi64_si128(*xmm_crc1, xmm_fold4, 0x01);
+-    x_tmp1 = _mm_clmulepi64_si128(x_tmp1, xmm_fold4, 0x10);
++    *xmm_crc1 = LegacyPclmul01(*xmm_crc1, xmm_fold4);
++    x_tmp1 = LegacyPclmul10(x_tmp1, xmm_fold4);
+     ps_crc1 = _mm_castsi128_ps(*xmm_crc1);
+     ps_t1 = _mm_castsi128_ps(x_tmp1);
+     ps_res1 = _mm_xor_ps(ps_crc1, ps_t1);
+ 
+-    *xmm_crc2 = _mm_clmulepi64_si128(*xmm_crc2, xmm_fold4, 0x01);
+-    x_tmp2 = _mm_clmulepi64_si128(x_tmp2, xmm_fold4, 0x10);
++    *xmm_crc2 = LegacyPclmul01(*xmm_crc2, xmm_fold4);
++    x_tmp2 = LegacyPclmul10(x_tmp2, xmm_fold4);
+     ps_crc2 = _mm_castsi128_ps(*xmm_crc2);
+     ps_t2 = _mm_castsi128_ps(x_tmp2);
+     ps_res2 = _mm_xor_ps(ps_crc2, ps_t2);
+ 
+-    *xmm_crc3 = _mm_clmulepi64_si128(*xmm_crc3, xmm_fold4, 0x01);
+-    x_tmp3 = _mm_clmulepi64_si128(x_tmp3, xmm_fold4, 0x10);
++    *xmm_crc3 = LegacyPclmul01(*xmm_crc3, xmm_fold4);
++    x_tmp3 = LegacyPclmul10(x_tmp3, xmm_fold4);
+     ps_crc3 = _mm_castsi128_ps(*xmm_crc3);
+     ps_t3 = _mm_castsi128_ps(x_tmp3);
+     ps_res3 = _mm_xor_ps(ps_crc3, ps_t3);
+@@ -273,8 +293,8 @@ local void partial_fold(deflate_state *const s, const size_t len,
+     *xmm_crc_part = _mm_shuffle_epi8(*xmm_crc_part, xmm_shl);
+     *xmm_crc3 = _mm_or_si128(*xmm_crc3, *xmm_crc_part);
+ 
+-    xmm_a0_1 = _mm_clmulepi64_si128(xmm_a0_0, xmm_fold4, 0x10);
+-    xmm_a0_0 = _mm_clmulepi64_si128(xmm_a0_0, xmm_fold4, 0x01);
++    xmm_a0_1 = LegacyPclmul10(xmm_a0_0, xmm_fold4);
++    xmm_a0_0 = LegacyPclmul01(xmm_a0_0, xmm_fold4);
+ 
+     ps_crc3 = _mm_castsi128_ps(*xmm_crc3);
+     psa0_0 = _mm_castsi128_ps(xmm_a0_0);
+@@ -463,18 +483,18 @@ unsigned ZLIB_INTERNAL crc_fold_512to32(deflate_state *const s)
+      */
+     crc_fold = _mm_load_si128((__m128i *)crc_k);
+ 
+-    x_tmp0 = _mm_clmulepi64_si128(xmm_crc0, crc_fold, 0x10);
+-    xmm_crc0 = _mm_clmulepi64_si128(xmm_crc0, crc_fold, 0x01);
++    x_tmp0 = LegacyPclmul10(xmm_crc0, crc_fold);
++    xmm_crc0 = LegacyPclmul01(xmm_crc0, crc_fold);
+     xmm_crc1 = _mm_xor_si128(xmm_crc1, x_tmp0);
+     xmm_crc1 = _mm_xor_si128(xmm_crc1, xmm_crc0);
+ 
+-    x_tmp1 = _mm_clmulepi64_si128(xmm_crc1, crc_fold, 0x10);
+-    xmm_crc1 = _mm_clmulepi64_si128(xmm_crc1, crc_fold, 0x01);
++    x_tmp1 = LegacyPclmul10(xmm_crc1, crc_fold);
++    xmm_crc1 = LegacyPclmul01(xmm_crc1, crc_fold);
+     xmm_crc2 = _mm_xor_si128(xmm_crc2, x_tmp1);
+     xmm_crc2 = _mm_xor_si128(xmm_crc2, xmm_crc1);
+ 
+-    x_tmp2 = _mm_clmulepi64_si128(xmm_crc2, crc_fold, 0x10);
+-    xmm_crc2 = _mm_clmulepi64_si128(xmm_crc2, crc_fold, 0x01);
++    x_tmp2 = LegacyPclmul10(xmm_crc2, crc_fold);
++    xmm_crc2 = LegacyPclmul01(xmm_crc2, crc_fold);
+     xmm_crc3 = _mm_xor_si128(xmm_crc3, x_tmp2);
+     xmm_crc3 = _mm_xor_si128(xmm_crc3, xmm_crc2);
+ 
+@@ -484,13 +504,13 @@ unsigned ZLIB_INTERNAL crc_fold_512to32(deflate_state *const s)
+     crc_fold = _mm_load_si128((__m128i *)crc_k + 1);
+ 
+     xmm_crc0 = xmm_crc3;
+-    xmm_crc3 = _mm_clmulepi64_si128(xmm_crc3, crc_fold, 0);
++    xmm_crc3 = LegacyPclmul00(xmm_crc3, crc_fold);
+     xmm_crc0 = _mm_srli_si128(xmm_crc0, 8);
+     xmm_crc3 = _mm_xor_si128(xmm_crc3, xmm_crc0);
+ 
+     xmm_crc0 = xmm_crc3;
+     xmm_crc3 = _mm_slli_si128(xmm_crc3, 4);
+-    xmm_crc3 = _mm_clmulepi64_si128(xmm_crc3, crc_fold, 0x10);
++    xmm_crc3 = LegacyPclmul10(xmm_crc3, crc_fold);
+     xmm_crc3 = _mm_xor_si128(xmm_crc3, xmm_crc0);
+     xmm_crc3 = _mm_and_si128(xmm_crc3, xmm_mask2);
+ 
+@@ -501,12 +521,12 @@ unsigned ZLIB_INTERNAL crc_fold_512to32(deflate_state *const s)
+     xmm_crc2 = xmm_crc3;
+     crc_fold = _mm_load_si128((__m128i *)crc_k + 2);
+ 
+-    xmm_crc3 = _mm_clmulepi64_si128(xmm_crc3, crc_fold, 0);
++    xmm_crc3 = LegacyPclmul00(xmm_crc3, crc_fold);
+     xmm_crc3 = _mm_xor_si128(xmm_crc3, xmm_crc2);
+     xmm_crc3 = _mm_and_si128(xmm_crc3, xmm_mask);
+ 
+     xmm_crc2 = xmm_crc3;
+-    xmm_crc3 = _mm_clmulepi64_si128(xmm_crc3, crc_fold, 0x10);
++    xmm_crc3 = LegacyPclmul10(xmm_crc3, crc_fold);
+     xmm_crc3 = _mm_xor_si128(xmm_crc3, xmm_crc2);
+     xmm_crc3 = _mm_xor_si128(xmm_crc3, xmm_crc1);
+ 

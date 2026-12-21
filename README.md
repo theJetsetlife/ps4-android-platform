@@ -1,88 +1,36 @@
 # PS4 Android Platform
 
-We're bringing Android 17 to the original PlayStation 4, Slim and Pro as a
-native x86-64 desktop. The Android startup menu has appeared on Baikal.
-The next milestones are Googlebook Ruby setup and login, a launcher, keyboard
-and mouse support, a terminal and a Linux VM.
+This project brings Android 17 to the original PlayStation 4, Slim and Pro
+as a native x86-64 desktop. The target is a usable Googlebook Ruby desktop
+with HDMI, a keyboard and mouse, a terminal and Linux VM support.
+
+[Reproduce Product 35](reproduce/product35/README.md) · [Build guide](BUILDING.md) · [Test history](docs/HANDOFF.md) · [Architecture](docs/ARCHITECTURE.md)
 
 ## Where the project stands
 
-**20 December 2026 · Product 33 is flashed and awaiting a PS4 Slim test.**
-All 128 host tests passed. The [new image](docs/HANDOFF.md) uses release ART,
-restores two Google setup policies and includes the init service for on-demand Wi-Fi startup.
-Its diagnostic kernel records display state at page flips to investigate
-brief full-screen blackouts. A physical test is still needed to evaluate these changes.
+**Last hardware test · Product 33 on the PS4 Slim.** Android completed boot
+in about 98 seconds. The operator completed Ruby setup and reached the
+launcher. Android reported AC power without a battery and validated Ethernet.
+The signed Ruby launcher looked generic, the app drawer was missing and
+Recents triggered ten crashes. Setup still flickered. Wi-Fi enabled and
+the supplicant started. Association and Bluetooth pairing need testing.
 
-**Last console test · Product 31 on the PS4 Slim**
-The packed image includes the Ruby recent-task fix and all 17 files in the
-[signed Google services bundle](docs/RUBY-DESKTOP.md#signed-google-services-candidate).
-All 127 host tests passed. Android completed boot in 236.8 seconds. SystemUI
-timed out repeatedly and setup went black. A framework restart with release
-ART restored Welcome. Personal then advanced through check-in to the Google
-sign-in screen. [Accept loops during setup](docs/RUBY-DESKTOP.md#product-31-accept-loop).
-[Brief blackouts](docs/DISPLAY-INTEGRATION.md#product-31-horizontal-bands)
-appear during boot animation and throughout setup.
-Google sign-in, Play Store, the Gmail web preload
-and launcher stability still need a clean console test. This build supports
-x86-64 native code. ARM64-only apps require a native bridge.
+**Product 35 desktop candidate.** Product 34 restored the missing Ruby
+animation field, set the HDMI display to freeform and changed AMDGPU to
+hold the old framebuffer while the display reports an update pending.
+Product 35 adds the navigation surface required by Quickstep, Ruby's
+desktop launcher settings and SystemUI desktop controls. The image build,
+134 host tests, 10 graphics tests, AVB and packed desktop checks passed.
+The [image checksums](reproduce/product35/reference-images.json) identify
+the private test build. Verify the taskbar,
+drawer, app resizing, Recents, idle/wake and visible display stability
+on the console before treating these as working features.
 
-**Earlier baseline · Product 29 on the Slim**
-`sys.boot_completed=1` arrived at 143.65 seconds, and the desktop user was
-provisioned for offline use. Product 29 passed 125 host tests, packed-image
-and AVB checks, and was installed on the identified MX500 with partition
-readback. `/data` was recreated and resized to 32 GiB.
-
-On Product 29 the selected Home role was the locked Ruby
-`NexusLauncherRelease`, but its task-list preloader crashes while reading
-recent-task metadata from Android Shell. The AOSP Android 17 Shell parcel
-does not include the trailing `TaskIdToExtraInfo` object that this Ruby
-launcher expects. This is why the home surface can go black and the app drawer
-never becomes usable; the device is not falling back to the AOSP launcher.
-A focused framework patch is prepared in
-[`patches/android17/ruby-grouped-taskinfo-extras.patch`](patches/android17/ruby-grouped-taskinfo-extras.patch).
-It is now applied in the separate AOSP worktree. The shared Shell target and
-`WMShellUnitTests` APK build successfully; the unit tests have not yet run on
-the console. Product 31 includes the patch and the desktop configuration below.
-
-The Android settings fields will use **PlayStation 4** for both the model and
-the default device name. The build target remains `ps4_android-cp2a-eng`.
-Android's desktop product characteristics, headless-system-user login, large
-screen resources and a 160 dpi display density are now set explicitly. The
-product uses AOSP's standard app list to retain Camera, Calendar, Contacts,
-Clock and the keyboard while omitting the separate cellular provisioning layer.
-The SystemUI overlay excludes the legacy battery icon and the Compose patch
-checks the batteryless property. The health HAL reports AC power and no battery.
-These changes still need a fresh
-physical boot before they can be called validated.
-
-After `adb reboot`, the console returned to Orbis. Android is currently off,
-so ADB and live Android services are unavailable until the operator starts the
-Android loader again. The latest Android session had completed boot; this
-reboot did not produce evidence of an Android kernel boot failure.
-
-Product 29 adds local app search and selects gesture navigation for Ruby.
-Ethernet came up on `eth0` and passed Android’s HTTP and HTTPS Internet
-validation checks. Setup still showed a slow-connection page because the
-Google account check-in failed and the device identifier was missing; Google
-services were absent from Product 29. Wi-Fi was disabled and no scan was recorded in
-this session, so the radio was not tested. Android 17 supports an
-existing-interface path using `wifi.interface`, wificond and supplicant even
-without a supported vendor HAL; that path still needs a real scan and
-association test. The MT7668 board calibration record is missing from the
-checked inputs. Bluetooth reached ON, but pairing has not been tested.
-
-The health service reports AC power, no battery and level 100. The new
-SystemUI configuration hides the meaningless battery icon; verify that AC
-state remains visible to Android services and that no question mark appears
-after a clean physical boot. The earlier taskbar and SystemUI input issues
-also need rechecking after the launcher fix.
-
-AudioServer's earlier crashes came from missing AIDL audio services. Product
-27 started those services; its final AudioServer `SIGKILL` was part of an
-orderly shutdown, not a crash. HDMI audio playback remains untested. Product
-29 passed all 125 host tests. Its completed `droid` log contains 1,269 AOSP
-API documentation warnings and no PS4-owned compiler warnings. See the
-[compiler diagnostics](docs/BUILD-DEPRECATIONS.md) report.
+The device presents itself as **PlayStation 4**. The lunch target remains
+`ps4_android-cp2a-eng`. The product keeps Camera, Calendar, Contacts, Clock
+and the keyboard. It omits cellular provisioning. Google account sign-in,
+Play Store, HDMI audio and sustained desktop performance remain open.
+ARM64-only native apps require a native bridge.
 
 ### The display no longer converts every frame
 
@@ -170,8 +118,8 @@ The [private test package](docs/BOOT-INTEGRATION.md#packaging-a-private-test-ima
 is a 19,858,980,864-byte raw image. Before a new installation, the host
 prepares a disk layout with a 32 GiB userdata partition. Android grows the
 small ext4 filesystem before mounting it. Copying the download directly
-leaves the partition at 1.75 GiB. Keep existing userdata and metadata
-intact when updating an installed SSD.
+leaves the partition at 1.75 GiB. Development installs initialize the designated Android userdata and
+metadata partitions cleanly unless failure analysis requires preservation.
 
 The engineering image includes private [Ruby Desktop inputs](docs/RUBY-DESKTOP.md),
 development signing and software-backed keys. Keep images, proprietary

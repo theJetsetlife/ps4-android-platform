@@ -150,10 +150,19 @@ def unpack_super(stage, product, host):
     return path
 
 
+def max_data_gib(disk_bytes):
+    # Leave room for the secondary GPT. The ext4 seed lacks the 64bit
+    # feature and uses 4096-byte blocks, so it cannot reach 16 TiB.
+    require(disk_bytes % SECTOR == 0 and disk_bytes >= IMAGE_BYTES, "Invalid target capacity")
+    usable = disk_bytes - (DATA_START + 33) * SECTOR
+    return min(usable, (2**32 - 1) * 4096) // GIB
+
+
 def table(raw, *, disk_bytes=IMAGE_BYTES, userdata=DATA_SEED):
     require(IMAGE_BYTES <= 20_000_000_000, "Image exceeds the decimal 20 GB cap")
-    require(disk_bytes % SECTOR == 0 and userdata in (DATA_SEED, DATA_TARGET) and
-            disk_bytes >= DATA_START * SECTOR + userdata + 33 * SECTOR,
+    maximum = max_data_gib(disk_bytes) * GIB
+    require(userdata == DATA_SEED or
+            (DATA_SEED < userdata <= maximum and userdata % GIB == 0),
             "Insufficient or unaligned target capacity")
     layout = Path(__file__).with_name("ps4-layout.sfdisk").read_text()
     layout = layout.replace("USERDATA_SECTORS", str(userdata // SECTOR))

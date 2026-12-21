@@ -63,6 +63,36 @@ class RubyDesktopTest(unittest.TestCase):
             "@*android:string/status_bar_battery",
         })
 
+    def test_hdmi_desktop_and_taskbar(self):
+        device = Path(__file__).resolve().parents[2] / "device/sony/ps4"
+        display = ET.parse(device / "display_settings.xml")
+        self.assertEqual(display.find("config").get("identifier"), "1")
+        self.assertEqual(display.find("display[@name='port:0']").get("windowingMode"), "5")
+        for path, names in (
+            ("overlay/frameworks/base/core/res/res/values/config.xml",
+             ["config_isDesktopModeSupported", "config_enterDesktopByDefaultOnFreeformDisplay",
+              "config_showNavigationBar", "config_showHomeBehindDesktop"]),
+            ("overlay/frameworks/base/packages/SystemUI/res/values/config.xml",
+             ["config_useDesktopStatusBar", "config_statusBarTapToExpandShade",
+              "config_enableHideNotificationsShadeOnAllAppsKey"]),
+        ):
+            values = ET.parse(device / path)
+            for name in names:
+                with self.subTest(resource=name):
+                    self.assertEqual(values.findtext(f"bool[@name='{name}']"), "true")
+
+    def test_ruby_desktop_launcher_defaults(self):
+        device = Path(__file__).resolve().parents[2] / "device/sony/ps4"
+        overlay = ET.parse(device / "ruby/launcher-overlay/res/values/bools.xml")
+        for name, expected in {
+            "desktop_form_factor": "true",
+            "apps_list_pref_two_lines_toggle": "true",
+            "pref_add_icon_to_home_default": "false",
+            "reduce_workspace_blur_usage": "true",
+        }.items():
+            with self.subTest(resource=name):
+                self.assertEqual(overlay.findtext(f"bool[@name='{name}']"), expected)
+
     def test_unstaged_product_keeps_default(self):
         result = self.evaluate()
         self.assertEqual(result.returncode, 0, result.stderr)

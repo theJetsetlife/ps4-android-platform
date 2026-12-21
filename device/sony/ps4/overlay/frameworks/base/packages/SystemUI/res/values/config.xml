@@ -6,4 +6,8 @@
         <item>@*android:string/status_bar_headset</item>
         <item>@*android:string/status_bar_battery</item>
     </string-array>
+    <!-- Ruby desktop keeps the status bar visible and provides mouse and All Apps access. -->
+    <bool name="config_useDesktopStatusBar">true</bool>
+    <bool name="config_statusBarTapToExpandShade">true</bool>
+    <bool name="config_enableHideNotificationsShadeOnAllAppsKey">true</bool>
 </resources>

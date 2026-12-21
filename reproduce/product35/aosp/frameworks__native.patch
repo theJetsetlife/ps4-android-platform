@@ -1,0 +1,335 @@
+diff --git a/cmds/dumpstate/DumpPool.cpp b/cmds/dumpstate/DumpPool.cpp
+index 4d3a67bcd3be586548150b2c518d06ea6bca86cd..d49bc8cf91fd82fa4f77905a2154cccec6356186 100644
+--- a/cmds/dumpstate/DumpPool.cpp
++++ b/cmds/dumpstate/DumpPool.cpp
+@@ -81,7 +81,7 @@ void DumpPool::start(int thread_counts) {
+     MYLOGI("Start thread pool:%d\n", thread_counts);
+     shutdown_ = false;
+     for (int i = 0; i < thread_counts; i++) {
+-        threads_.emplace_back(std::thread([=]() {
++        threads_.emplace_back(std::thread([=, this]() {
+             setThreadName(pthread_self(), i + 1);
+             loop();
+         }));
+diff --git a/cmds/dumpstate/DumpPool.h b/cmds/dumpstate/DumpPool.h
+index 104318b428d3d3bdf0577bb247a6e9f825664938..103fdfd2283211ebef7cc901972fca796c6daca4 100644
+--- a/cmds/dumpstate/DumpPool.h
++++ b/cmds/dumpstate/DumpPool.h
+@@ -154,7 +154,7 @@ class DumpPool {
+ 
+     template<class T>
+     std::future<std::string> post(const std::string& duration_title, T dump_func) {
+-        Task packaged_task([=]() {
++        Task packaged_task([=, this]() {
+             std::unique_ptr<TmpFile> tmp_file_ptr = createTempFile();
+             if (!tmp_file_ptr) {
+                 return std::string("");
+diff --git a/cmds/dumpstate/dumpstate.cpp b/cmds/dumpstate/dumpstate.cpp
+index 4aa8489af5f56c6e2f19db975ac63c56a547c8e3..96f10e7cdd8fd75297a76afa606508cae814b12e 100644
+--- a/cmds/dumpstate/dumpstate.cpp
++++ b/cmds/dumpstate/dumpstate.cpp
+@@ -3423,7 +3423,7 @@ Dumpstate::RunStatus Dumpstate::RunInternal(int32_t calling_uid,
+     // Enable the parallel run if the client requests to output to a file.
+     EnableParallelRunIfNeeded();
+     // Using scope guard to make sure the dump pool can be shut down correctly.
+-    auto scope_guard_to_shutdown_pool = android::base::make_scope_guard([=]() {
++    auto scope_guard_to_shutdown_pool = android::base::make_scope_guard([=, this]() {
+         ShutdownDumpPool();
+     });
+ 
+@@ -3762,7 +3762,7 @@ void Dumpstate::ShutdownDumpPool() {
+ 
+ void Dumpstate::EnqueueAddZipEntryAndCleanupIfNeeded(const std::string& entry_name,
+         const std::string& entry_path) {
+-    auto func_add_zip_entry_and_cleanup = [=](bool task_cancelled) {
++    auto func_add_zip_entry_and_cleanup = [=, this](bool task_cancelled) {
+         if (!task_cancelled) {
+             AddZipEntry(entry_name, entry_path);
+         }
+diff --git a/libs/renderengine/tests/RenderEngineThreadedTest.cpp b/libs/renderengine/tests/RenderEngineThreadedTest.cpp
+index bdd94023cc7c64e5c803c9601da7ef9da1d9f4e5..5fd101420bf9f490f7f165bc4f4472bcd33daa3a 100644
+--- a/libs/renderengine/tests/RenderEngineThreadedTest.cpp
++++ b/libs/renderengine/tests/RenderEngineThreadedTest.cpp
+@@ -15,6 +15,8 @@
+  */
+ 
+ #include <cutils/properties.h>
++#include <chrono>
++#include <future>
+ #include <gmock/gmock.h>
+ #include <gtest/gtest.h>
+ #include <hardware/gralloc.h>
+@@ -26,8 +28,10 @@
+ namespace android {
+ 
+ using renderengine::PrimeCacheConfig;
++using namespace std::chrono_literals;
+ using testing::_;
+ using testing::Eq;
++using testing::HasSubstr;
+ using testing::Mock;
+ using testing::Return;
+ 
+@@ -49,6 +53,63 @@ TEST_F(RenderEngineThreadedTest, dump) {
+     mThreadedRE->dump(testString);
+ }
+ 
++TEST_F(RenderEngineThreadedTest, dumpTimesOutCoalescesAndRecoversAfterWorkerUnblocks) {
++    std::promise<void> dumpStartedPromise;
++    std::promise<void> allowFirstDumpToFinishPromise;
++    std::promise<void> firstDumpFinishedPromise;
++    std::promise<void> secondDumpFinishedPromise;
++    auto allowFirstDumpToFinish = allowFirstDumpToFinishPromise.get_future().share();
++    auto firstDumpFinished = firstDumpFinishedPromise.get_future();
++    auto secondDumpFinished = secondDumpFinishedPromise.get_future();
++
++    EXPECT_CALL(*mRenderEngine, dump(_))
++            .Times(2)
++            .WillOnce([&](std::string&) {
++                dumpStartedPromise.set_value();
++                allowFirstDumpToFinish.wait();
++                firstDumpFinishedPromise.set_value();
++            })
++            .WillOnce([&](std::string& result) {
++                result.append("second dump completed");
++                secondDumpFinishedPromise.set_value();
++            });
++    EXPECT_CALL(*mRenderEngine, getContextPriority()).WillRepeatedly(Return(0));
++
++    auto firstDump = std::async(std::launch::async, [this] {
++        std::string result;
++        mThreadedRE->dump(result);
++        return result;
++    });
++    auto dumpStarted = dumpStartedPromise.get_future();
++    const auto dumpStartedStatus = dumpStarted.wait_for(5s);
++    const auto firstDumpStatus = firstDump.wait_for(2s);
++
++    std::string coalescedResult;
++    mThreadedRE->dump(coalescedResult);
++
++    // Complete the timed-out work immediately, then synchronize with the worker before retrying.
++    allowFirstDumpToFinishPromise.set_value();
++    const auto firstWorkerStatus = firstDumpFinished.wait_for(5s);
++    mThreadedRE->getContextPriority();
++
++    std::string recoveredResult;
++    mThreadedRE->dump(recoveredResult);
++    const auto secondWorkerStatus = secondDumpFinished.wait_for(5s);
++    if (firstDump.wait_for(0s) == std::future_status::ready) {
++        const std::string firstResult = firstDump.get();
++        EXPECT_THAT(firstResult, HasSubstr("RenderEngine dump timed out after 1s"));
++    } else {
++        ADD_FAILURE() << "Timed-out RenderEngine dump caller did not return";
++    }
++
++    EXPECT_EQ(std::future_status::ready, dumpStartedStatus);
++    EXPECT_EQ(std::future_status::ready, firstDumpStatus);
++    EXPECT_EQ(std::future_status::ready, firstWorkerStatus);
++    EXPECT_EQ(std::future_status::ready, secondWorkerStatus);
++    EXPECT_THAT(coalescedResult, HasSubstr("another dump is pending or running"));
++    EXPECT_THAT(recoveredResult, HasSubstr("second dump completed"));
++}
++
+ MATCHER_P(EqConfig, other, "Equality for prime cache config") {
+     return arg.cacheHolePunchLayer == other.cacheHolePunchLayer &&
+             arg.cacheSolidLayers == other.cacheSolidLayers &&
+diff --git a/libs/renderengine/threaded/RenderEngineThreaded.cpp b/libs/renderengine/threaded/RenderEngineThreaded.cpp
+index 3790ecd7e4a23df4d9f55a9d1aaeb94e4197fcd9..9db937bbb6a84a5b59d501feae7ec040eadfd447 100644
+--- a/libs/renderengine/threaded/RenderEngineThreaded.cpp
++++ b/libs/renderengine/threaded/RenderEngineThreaded.cpp
+@@ -173,19 +173,33 @@ std::future<void> RenderEngineThreaded::primeCache(PrimeCacheConfig config) {
+ }
+ 
+ void RenderEngineThreaded::dump(std::string& result) {
+-    std::promise<std::string> resultPromise;
+-    std::future<std::string> resultFuture = resultPromise.get_future();
++    static constexpr auto kDumpTimeout = 1s;
++    if (mDumpPending.exchange(true)) {
++        result.append("\nRenderEngine dump skipped: another dump is pending or running\n");
++        return;
++    }
++
++    std::string initialResult = result;
++    auto resultPromise = std::make_shared<std::promise<std::string>>();
++    std::future<std::string> resultFuture = resultPromise->get_future();
+     {
+         std::lock_guard lock(mThreadMutex);
+-        mFunctionCalls.push([&resultPromise, &result](renderengine::RenderEngine& instance) {
++        mFunctionCalls.push([this, resultPromise, initialResult = std::move(initialResult)](
++                                    renderengine::RenderEngine& instance) mutable {
+             SFTRACE_NAME("REThreaded::dump");
+-            std::string localResult = result;
+-            instance.dump(localResult);
+-            resultPromise.set_value(std::move(localResult));
++            struct PendingDumpReset {
++                std::atomic_bool& pending;
++                ~PendingDumpReset() { pending.store(false); }
++            } reset{mDumpPending};
++            instance.dump(initialResult);
++            resultPromise->set_value(std::move(initialResult));
+         });
+     }
+     mCondition.notify_one();
+-    // Note: This is an rvalue.
++    if (resultFuture.wait_for(kDumpTimeout) != std::future_status::ready) {
++        result.append("\nRenderEngine dump timed out after 1s; it remains queued or running\n");
++        return;
++    }
+     result.assign(resultFuture.get());
+ }
+ 
+diff --git a/libs/renderengine/threaded/RenderEngineThreaded.h b/libs/renderengine/threaded/RenderEngineThreaded.h
+index 6c3c619da524d533c678dddbc138a350e5f00a15..85f499bd02f12ed8e6ba19139aa1a71bf6c87321 100644
+--- a/libs/renderengine/threaded/RenderEngineThreaded.h
++++ b/libs/renderengine/threaded/RenderEngineThreaded.h
+@@ -103,6 +103,7 @@ private:
+     std::thread mThread GUARDED_BY(mThreadMutex);
+     std::atomic<bool> mRunning = true;
+     std::atomic<bool> mNeedsPostRenderCleanup = false;
++    std::atomic_bool mDumpPending = false;
+ 
+     using Work = std::function<void(renderengine::RenderEngine&)>;
+     mutable std::queue<Work> mFunctionCalls GUARDED_BY(mThreadMutex);
+diff --git a/libs/ui/Gralloc4.cpp b/libs/ui/Gralloc4.cpp
+index 2a607308d1e8fb3d1d9ebce609531d1b355ee9bf..6f43307848eeceee2ce65b4c38b66d9409812e25 100644
+--- a/libs/ui/Gralloc4.cpp
++++ b/libs/ui/Gralloc4.cpp
+@@ -1016,7 +1016,7 @@ Gralloc4Allocator::Gralloc4Allocator(const Gralloc4Mapper& mapper) : mMapper(map
+             uid_t aid = multiuser_get_app_id(getuid());
+             if (aid >= AID_ISOLATED_START && aid <= AID_ISOLATED_END) {
+                 mAidlAllocator = AidlIAllocator::fromBinder(ndk::SpAIBinder(
+-                        AServiceManager_getService(kAidlAllocatorServiceName.c_str())));
++                        AServiceManager_checkService(kAidlAllocatorServiceName.c_str())));
+             } else {
+                 mAidlAllocator = AidlIAllocator::fromBinder(ndk::SpAIBinder(
+                         AServiceManager_waitForService(kAidlAllocatorServiceName.c_str())));
+diff --git a/services/surfaceflinger/SurfaceFlinger.cpp b/services/surfaceflinger/SurfaceFlinger.cpp
+index 7565080d29ef8fa6852a83017c24da6749cce724..86c48b9d46db73fc07c0942957181fdce6248834 100644
+--- a/services/surfaceflinger/SurfaceFlinger.cpp
++++ b/services/surfaceflinger/SurfaceFlinger.cpp
+@@ -7144,10 +7144,18 @@ void SurfaceFlinger::dumpRenderCommandBuffers(std::string& result) {
+ 
+ void SurfaceFlinger::dumpAll(const DumpArgs& args, const std::string& compositionLayers,
+                              std::string& result) const {
++    // RenderEngineThreaded serializes dump() on the RenderEngine worker and waits for it to
++    // complete. A worker may still be processing a slow GPU operation when a dump arrives. Do not
++    // hold mStateLock while waiting: the main thread needs it to commit the next frame, and HWC
++    // callbacks need it to update vsync state.
++    std::string renderEngineDump;
++    getRenderEngine().dump(renderEngineDump);
++
+     TimedLock lock(mStateLock, s2ns(1), __func__);
+     if (!lock.locked()) {
+-        StringAppendF(&result, "Dumping without lock after timeout: %s (%d)\n",
++        StringAppendF(&result, "SurfaceFlinger dump stopped after lock timeout: %s (%d)\n",
+                       strerror(-lock.status), lock.status);
++        return;
+     }
+ 
+     const bool colorize = !args.empty() && args[0] == String16("--color");
+@@ -7217,7 +7225,7 @@ void SurfaceFlinger::dumpAll(const DumpArgs& args, const std::string& compositio
+     result.append("SurfaceFlinger global state:\n");
+     colorizer.reset(result);
+ 
+-    getRenderEngine().dump(result);
++    result.append(renderEngineDump);
+ 
+     result.append("ClientCache state:\n");
+     ClientCache::getInstance().dump(result);
+diff --git a/services/surfaceflinger/SurfaceFlinger.h b/services/surfaceflinger/SurfaceFlinger.h
+index b278487d20ec33ad0c3e1f9a65d512965992a04b..8ac0ea889af72dacf4fe460815739b7189bc80f4 100644
+--- a/services/surfaceflinger/SurfaceFlinger.h
++++ b/services/surfaceflinger/SurfaceFlinger.h
+@@ -466,8 +466,9 @@ private:
+         return [this, dump](const DumpArgs& args, bool asProto, std::string& result) -> void {
+             TimedLock lock(mStateLock, s2ns(1), __func__);
+             if (!lock.locked()) {
+-                base::StringAppendF(&result, "Dumping without lock after timeout: %s (%d)\n",
++                base::StringAppendF(&result, "SurfaceFlinger dump stopped after lock timeout: %s (%d)\n",
+                                     strerror(-lock.status), lock.status);
++                return;
+             }
+             dump(args, asProto, result);
+         };
+diff --git a/services/surfaceflinger/tests/unittests/SurfaceFlinger_DumpTest.cpp b/services/surfaceflinger/tests/unittests/SurfaceFlinger_DumpTest.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..37980ed89c526f05ac240a043e37c4d501549d45
+--- /dev/null
++++ b/services/surfaceflinger/tests/unittests/SurfaceFlinger_DumpTest.cpp
+@@ -0,0 +1,59 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include <chrono>
++#include <future>
++#include <thread>
++
++#include <gmock/gmock.h>
++#include <gtest/gtest.h>
++
++#include "CommitAndCompositeTest.h"
++
++namespace android {
++
++using namespace std::chrono_literals;
++using testing::_;
++
++struct SurfaceFlingerDumpTest : CommitAndCompositeTest {};
++
++TEST_F(SurfaceFlingerDumpTest, CommitProgressesWhileRenderEngineDumpIsBlocked) {
++    std::promise<void> renderEngineDumpStarted;
++    std::promise<void> allowRenderEngineDumpToFinish;
++    auto allowDumpFuture = allowRenderEngineDumpToFinish.get_future().share();
++    EXPECT_CALL(*mRenderEngine, dump(_)).WillOnce([&](std::string&) {
++        renderEngineDumpStarted.set_value();
++        allowDumpFuture.wait();
++    });
++
++    std::string result;
++    std::thread dumpThread([&] { mFlinger.dumpAllForTest("", result); });
++    const auto dumpStarted = renderEngineDumpStarted.get_future().wait_for(5s);
++
++    auto commitFuture = std::async(std::launch::async, [&] { mFlinger.commit(); });
++    const auto commitStatus = commitFuture.wait_for(500ms);
++
++    // Release the blocked mock before asserting so the regression still joins cleanly on failure.
++    allowRenderEngineDumpToFinish.set_value();
++    dumpThread.join();
++    commitFuture.wait();
++
++    EXPECT_EQ(std::future_status::ready, dumpStarted);
++    EXPECT_EQ(std::future_status::ready, commitStatus)
++            << "SurfaceFlinger could not commit while waiting for RenderEngine diagnostics";
++}
++
++} // namespace android
+diff --git a/services/surfaceflinger/tests/unittests/TestableSurfaceFlinger.h b/services/surfaceflinger/tests/unittests/TestableSurfaceFlinger.h
+index d84271630c56cc03cec1579f8d5ee77e1b0d33e0..273c06aa47b3588e2130f56b1d289e430d77b5bd 100644
+--- a/services/surfaceflinger/tests/unittests/TestableSurfaceFlinger.h
++++ b/services/surfaceflinger/tests/unittests/TestableSurfaceFlinger.h
+@@ -161,6 +161,11 @@ public:
+         mFlinger->mCompositionEngine->setRenderEngine(mFlinger->mRenderEngine.get());
+     }
+ 
++    void dumpAllForTest(const std::string& compositionLayers, std::string& result) {
++        SurfaceFlinger::DumpArgs args;
++        mFlinger->dumpAll(args, compositionLayers, result);
++    }
++
+     void setupComposer(std::unique_ptr<Hwc2::Composer> composer) {
+         mFlinger->mHWComposer = std::make_unique<impl::HWComposer>(std::move(composer));
+         mFlinger->mCompositionEngine->setHwComposer(mFlinger->mHWComposer.get());

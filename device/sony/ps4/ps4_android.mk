@@ -38,6 +38,7 @@ PRODUCT_PACKAGES += \
 PRODUCT_USE_HSUM := true
 PRODUCT_CHARACTERISTICS := desktop
 PRODUCT_PACKAGE_OVERLAYS += device/sony/ps4/overlay
+PRODUCT_COPY_FILES += device/sony/ps4/display_settings.xml:$(TARGET_COPY_OUT_VENDOR)/etc/display_settings.xml
 
 PRODUCT_NAME := ps4_android
 PRODUCT_DEVICE := ps4

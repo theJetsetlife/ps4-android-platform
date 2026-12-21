@@ -1,0 +1,5 @@
+<display-settings>
+    <!-- Identify the PS4 HDMI connector independently of the attached monitor's EDID. -->
+    <config identifier="1" />
+    <display name="port:0" windowingMode="5" />
+</display-settings>

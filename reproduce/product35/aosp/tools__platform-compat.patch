@@ -1,0 +1,13 @@
+diff --git a/java/android/processor/compat/unsupportedappusage/UnsupportedAppUsageProcessor.java b/java/android/processor/compat/unsupportedappusage/UnsupportedAppUsageProcessor.java
+index 9626af000e7ccc503837a88bcec7ae17a1b6c037..f31e542d9999e23fce9525a8ee8b103349de4467 100644
+--- a/java/android/processor/compat/unsupportedappusage/UnsupportedAppUsageProcessor.java
++++ b/java/android/processor/compat/unsupportedappusage/UnsupportedAppUsageProcessor.java
+@@ -53,7 +53,7 @@ import javax.tools.FileObject;
+  * annotation.
+  */
+ @SupportedAnnotationTypes({"android.compat.annotation.UnsupportedAppUsage"})
+-@SupportedSourceVersion(SourceVersion.RELEASE_17)
++@SupportedSourceVersion(SourceVersion.RELEASE_21)
+ public final class UnsupportedAppUsageProcessor extends SingleAnnotationProcessor {
+ 
+     private static final String GENERATED_INDEX_FILE_EXTENSION = ".uau";

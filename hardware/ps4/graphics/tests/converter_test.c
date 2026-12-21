@@ -16,8 +16,16 @@
 #define SRC_PITCH 32
 #define DST_PITCH 64
 
-static int syncs, dumb_created, dumb_destroyed, rmfb;
-static uint32_t added_format;
+static int syncs, dumb_created, dumb_destroyed, rmfb, gem_closed;
+static uint32_t added_format, direct_format;
+/* Whether the mocked kernel's primary plane advertises the BGR orders. */
+static int plane_accepts_bgr;
+
+#define PRIME_HANDLE 7
+
+static int is_bgr(uint32_t f) {
+    return f == DRM_FORMAT_ABGR8888 || f == DRM_FORMAT_XBGR8888;
+}
 
 int __wrap_ioctl(int fd, unsigned long op, ...) {
     (void)fd;
@@ -38,11 +46,28 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
         struct drm_mode_map_dumb *r = va_arg(ap, struct drm_mode_map_dumb *);
         assert(r->handle == 5);
         r->offset = 0;
+    } else if (op == DRM_IOCTL_PRIME_FD_TO_HANDLE) {
+        va_arg(ap, struct drm_prime_handle *)->handle = PRIME_HANDLE;
+    } else if (op == DRM_IOCTL_GEM_CLOSE) {
+        assert(va_arg(ap, struct drm_gem_close *)->handle == PRIME_HANDLE);
+        ++gem_closed;
     } else if (op == DRM_IOCTL_MODE_ADDFB2) {
         struct drm_mode_fb_cmd2 *r = va_arg(ap, struct drm_mode_fb_cmd2 *);
-        assert(r->handles[0] == 5 && r->pitches[0] == DST_PITCH && !r->offsets[0]);
-        added_format = r->pixel_format;
-        r->fb_id = 31;
+        if (r->handles[0] == PRIME_HANDLE) {
+            /* The imported buffer itself. A plane that does not advertise the
+             * BGR orders makes the kernel reject it, exactly as ADDFB2 does. */
+            if (is_bgr(r->pixel_format) && !plane_accepts_bgr) {
+                va_end(ap);
+                errno = EINVAL;
+                return -1;
+            }
+            direct_format = r->pixel_format;
+            r->fb_id = 42;
+        } else {
+            assert(r->handles[0] == 5 && r->pitches[0] == DST_PITCH && !r->offsets[0]);
+            added_format = r->pixel_format;
+            r->fb_id = 31;
+        }
     } else if (op == DRM_IOCTL_GET_CAP) {
         struct drm_get_cap *r = va_arg(ap, struct drm_get_cap *);
         r->value = 0;
@@ -50,13 +75,40 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
         assert(va_arg(ap, struct drm_mode_destroy_dumb *)->handle == 5);
         ++dumb_destroyed;
     } else if (op == DRM_IOCTL_MODE_RMFB) {
-        assert(*va_arg(ap, uint32_t *) == 31);
+        uint32_t id = *va_arg(ap, uint32_t *);
+        assert(id == 31 || id == 42);
         ++rmfb;
     } else {
         assert(!"unexpected ioctl");
     }
     va_end(ap);
     return 0;
+}
+
+/* A plane that advertises the BGR orders scans the buffer out as it is:
+ * no dumb buffer, no mapping and no per-frame copy. */
+static void check_direct(uint32_t format) {
+    plane_accepts_bgr = 1;
+    int src = memfd_create("src", 0), kms = memfd_create("kms", 0);
+    assert(src >= 0 && kms >= 0);
+    assert(!ftruncate(src, SRC_PITCH * H + 16));
+    struct ps4_scanout_buffer layout = {.width = W, .height = H, .pitch = SRC_PITCH, .offset = 16,
+        .format = format, .modifier = DRM_FORMAT_MOD_LINEAR,
+        .allocation_bytes = SRC_PITCH * H + 16};
+    struct ps4_import_result r;
+    int dumb_before = dumb_created;
+    assert(!ps4_import_framebuffer(kms, src, &layout, &r));
+    assert(r.framebuffer == 42 && !r.converter && !r.cleanup_error);
+    assert(direct_format == format && r.width == W && r.height == H);
+    assert(dumb_created == dumb_before && gem_closed == 1);
+    assert(!ps4_remove_framebuffer(kms, r.framebuffer) && rmfb == 1);
+    /* Releasing a target that has no converter is a no-op. */
+    assert(!ps4_converter_destroy(kms, r.converter));
+    close(src);
+    close(kms);
+    rmfb = gem_closed = 0;
+    direct_format = 0;
+    plane_accepts_bgr = 0;
 }
 
 static void check(uint32_t format, uint32_t expected_format) {
@@ -88,16 +140,19 @@ static void check(uint32_t format, uint32_t expected_format) {
             /* B,G,R,A in memory is ARGB8888 */
             assert(q[0] == 30 + x + y && q[1] == 20 + y && q[2] == 10 + x && q[3] == 200);
         }
+    assert(gem_closed == 1);
     assert(!ps4_remove_framebuffer(kms, r.framebuffer) && rmfb == 1);
     assert(!ps4_converter_destroy(kms, r.converter) && dumb_destroyed == 1);
     munmap(d, DST_PITCH * H);
     munmap(s, SRC_PITCH * H + 16);
     close(src);
     close(kms);
-    syncs = rmfb = dumb_destroyed = 0;
+    syncs = rmfb = dumb_destroyed = gem_closed = 0;
 }
 
 int main(void) {
+    check_direct(DRM_FORMAT_ABGR8888);
+    check_direct(DRM_FORMAT_XBGR8888);
     check(DRM_FORMAT_ABGR8888, DRM_FORMAT_ARGB8888);
     check(DRM_FORMAT_XBGR8888, DRM_FORMAT_XRGB8888);
     /* A layout that does not fit its allocation is refused before any ioctl. */

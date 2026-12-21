@@ -1,0 +1,13 @@
+diff --git a/src/dnsmasq.c b/src/dnsmasq.c
+index 46d15eeac9c11faefca193029e746ada4c150036..1006be0d0f34efd8766b0b0f2a98005405e58a64 100644
+--- a/src/dnsmasq.c
++++ b/src/dnsmasq.c
+@@ -350,7 +350,7 @@ int main(int argc, char** argv) {
+ 
+     if (!(daemon->options & OPT_DEBUG) && getuid() == 0) {
+         int bad_capabilities = 0;
+-        gid_t unused;
++        gid_t unused = 0;
+ 
+         /* remove all supplimentary groups */
+         if (gp && (setgroups(0, &unused) == -1 || setgid(gp->gr_gid) == -1)) {

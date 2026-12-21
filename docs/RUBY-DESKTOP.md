@@ -213,3 +213,40 @@ On a clean boot check APEX activation, foreground-user package availability,
 setup check-in, account selection, Play Store launch and Gmail launch. Leave
 credential entry to the operator. Save service errors separately from network
 validation and avoid collecting account identifiers or authentication tokens.
+
+## Product 34 desktop audit and Product 35 corrections
+
+The Slim's Product 33 Quickstep dump recorded an unlocked user with setup
+complete, a taskbar-capable device profile, hasNavigationBar=false and a null
+taskbar context. Android 17 DisplayPolicy reads config_showNavigationBar for
+the default display. NavigationBarController queries WindowManager and
+LauncherProxyService publishes SYSUI_STATE_NAVIGATION_BAR_DISABLED if that
+display cannot create navigation. PerDisplayTaskbarResource rejects this state
+and TaskbarManagerImpl exits before creating the taskbar.
+
+Product 34 staging confirmed port 0 freeform, desktop support, desktop by
+default on freeform displays, multi-window, desktop characteristics, 160 dpi,
+large-screen settings and the window extensions. Its framework still reported
+config_showNavigationBar=false and config_showHomeBehindDesktop=false.
+The signed launcher defaulted to desktop_form_factor=false. The PS4 launcher
+overlay supplied dimensions only.
+
+For Product 35 the framework overlay enables both missing resources.
+SystemUI uses the desktop status bar, supports tap to expand the shade and
+hides the shade on the All Apps key. The PS4 launcher overlay mirrors the four
+booleans from Ruby 17068098 NexusLauncherOverlayDesktop. Android CLI verified
+the APK identities. AAPT2 compiled all three resource changes and host idmap2
+resolved all four candidate launcher booleans against the signed target.
+
+Keep the external HDMI classification. Ruby's internal panel, lid, backlight,
+factory launcher and audio routing defaults require independent justification.
+The factory LauncherConfigOverlay-Ruby targets com.google.android.factory.launcher.
+It does not configure NexusLauncher. The desktop serviceability client still
+does not supply a working service.
+
+Product 35 passed the [packed desktop check](../reproduce/product35/verify_desktop.py).
+All seven framework and SystemUI booleans and all four launcher mappings
+resolved as expected. On the Slim, verify the navigation-disabled flag
+is clear, the taskbar context exists, desktop-first mode is true and the
+drawer opens with a mouse and keyboard. Test launching an app, resizing it,
+Recents and returning Home without a launcher restart.

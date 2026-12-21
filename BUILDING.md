@@ -1,6 +1,14 @@
 # PS4 Android build and validation
 
-## Desktop candidate after Product 29
+## Product 35
+
+For a new checkout, follow the [source replay guide](reproduce/product35/README.md).
+It reconstructs the pinned manifest, replays the cumulative Android and ACK
+changes, stages the Ruby inputs and checks the packed desktop resources.
+Use the individual patches below for historical review. Applying them again
+to the replayed source can duplicate changes. Preserve active build outputs.
+
+## Historical desktop candidate after Product 29
 
 Product 29 booted on the Slim. For the follow-up build, use its verified
 diagnostic bzImage as a separate kernel input. The digest is recorded in

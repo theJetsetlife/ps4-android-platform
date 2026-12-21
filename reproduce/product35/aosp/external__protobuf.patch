@@ -1,0 +1,36 @@
+diff --git a/Android.bp b/Android.bp
+index 27f5b2c45224136b8a7bb6cb05436cc7b77e65cf..e918990c76288391c2a787809d60216fa1ba62db 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -227,7 +227,7 @@ cc_defaults {
+ 
+     // This suffix must be updated when a new version is imported.
+     // It should match the "cpp" entry in version.json.
+-    suffix: "-6.33.5",
++    suffix: "-6.33.5-absl20260526",
+ }
+ 
+ // Defaults for the lite library when thread-local storage is enabled.
+@@ -305,6 +305,10 @@ cc_library_static {
+     visibility: [
+         "//system/core/debuggerd:__subpackages__",
+     ],
++    apex_available: [
++        "//apex_available:platform",
++        "com.android.runtime",
++    ],
+     defaults: [
+         "absl_notls_defaults",
+         "libprotobuf-cpp-lite-tlsagnostic-defaults",
+diff --git a/src/google/protobuf/micro_string.h b/src/google/protobuf/micro_string.h
+index 651494fc3ab6d2089863544cce86e297dcba254d..914fb31d25bf8f0be2444a050f996cc030933626 100644
+--- a/src/google/protobuf/micro_string.h
++++ b/src/google/protobuf/micro_string.h
+@@ -140,6 +140,7 @@ class PROTOBUF_EXPORT MicroString {
+   // using arenas, no destruction is necessary and calls to `Destroy()` are
+   // invalid.
+   ~MicroString() = default;
++  MicroString& operator=(const MicroString&) = default;
+ 
+   union UnownedPayload {
+     LargeRep payload;

@@ -1,0 +1,130 @@
+diff --git a/core/Makefile b/core/Makefile
+index 39cad66a4443bfe6cf8d06e53e82e53bb0e30ae5..5790fc2207f06672b1f24a0867e4057373778292 100644
+--- a/core/Makefile
++++ b/core/Makefile
+@@ -5159,9 +5159,12 @@ BOARD_AVB_MAKE_VBMETA_SYSTEM_IMAGE_ARGS += --padding_size 4096
+ BOARD_AVB_MAKE_VBMETA_VENDOR_IMAGE_ARGS += --padding_size 4096
+ 
+ ifeq (eng,$(filter eng, $(TARGET_BUILD_VARIANT)))
+-# We only need the flag in top-level vbmeta.img.
++# Keep the platform default for eng builds, unless a device explicitly requires
++# dm-verity enforcement for hardware qualification.
++ifneq ($(BOARD_AVB_DISABLE_HASHTREE_FOR_ENG),false)
+ BOARD_AVB_MAKE_VBMETA_IMAGE_ARGS += --set_hashtree_disabled_flag
+ endif
++endif
+ 
+ ifdef BOARD_AVB_ROLLBACK_INDEX
+ BOARD_AVB_MAKE_VBMETA_IMAGE_ARGS += --rollback_index $(BOARD_AVB_ROLLBACK_INDEX)
+@@ -5581,6 +5584,7 @@ my_board_extracted_kernel :=
+ # Algorithms that are in the script but not in this list will be found in PATH.
+ my_decompress_tools := \
+     lz4:$(HOST_OUT_EXECUTABLES)/lz4 \
++    zstd:$(HOST_OUT_EXECUTABLES)/zstd \
+ 
+ 
+ # BOARD_KERNEL_VERSION can be used to override the values extracted
+diff --git a/core/config.mk b/core/config.mk
+index 60a99c2ed5dbc10c476f150e6a13ef58ee45f1a9..b54f9ccf9d6a54c57c1f4888a6c0622c67f2890b 100644
+--- a/core/config.mk
++++ b/core/config.mk
+@@ -1139,13 +1139,13 @@ first_non_empty_of_three = $(if $(1),$(1),$(if $(2),$(2),$(3)))
+ DEX2OAT_TARGET_ARCH := $(TARGET_ARCH)
+ DEX2OAT_TARGET_CPU_VARIANT := $(call first_non_empty_of_three,$(TARGET_CPU_VARIANT),$(TARGET_ARCH_VARIANT),default)
+ DEX2OAT_TARGET_CPU_VARIANT_RUNTIME := $(call first_non_empty_of_three,$(TARGET_CPU_VARIANT_RUNTIME),$(TARGET_ARCH_VARIANT),default)
+-DEX2OAT_TARGET_INSTRUCTION_SET_FEATURES := default
++DEX2OAT_TARGET_INSTRUCTION_SET_FEATURES ?= default
+ 
+ ifdef TARGET_2ND_ARCH
+ $(TARGET_2ND_ARCH_VAR_PREFIX)DEX2OAT_TARGET_ARCH := $(TARGET_2ND_ARCH)
+ $(TARGET_2ND_ARCH_VAR_PREFIX)DEX2OAT_TARGET_CPU_VARIANT := $(call first_non_empty_of_three,$(TARGET_2ND_CPU_VARIANT),$(TARGET_2ND_ARCH_VARIANT),default)
+ $(TARGET_2ND_ARCH_VAR_PREFIX)DEX2OAT_TARGET_CPU_VARIANT_RUNTIME := $(call first_non_empty_of_three,$(TARGET_2ND_CPU_VARIANT_RUNTIME),$(TARGET_2ND_ARCH_VARIANT),default)
+-$(TARGET_2ND_ARCH_VAR_PREFIX)DEX2OAT_TARGET_INSTRUCTION_SET_FEATURES := default
++$(TARGET_2ND_ARCH_VAR_PREFIX)DEX2OAT_TARGET_INSTRUCTION_SET_FEATURES ?= default
+ endif
+ 
+ # ###############################################################
+diff --git a/core/soong_extra_config.mk b/core/soong_extra_config.mk
+index 03fcc961ddd23213e6a61c8133616663ebafb924..059924ce8a0915cc4d1409fb680e0d4a89a47365 100644
+--- a/core/soong_extra_config.mk
++++ b/core/soong_extra_config.mk
+@@ -11,11 +11,9 @@ $(call add_json_str, Dex2oatTargetInstructionSetFeatures,    $(DEX2OAT_TARGET_IN
+ $(call add_json_str, SecondaryDex2oatCpuVariantRuntime,      $($(TARGET_2ND_ARCH_VAR_PREFIX)DEX2OAT_TARGET_CPU_VARIANT_RUNTIME))
+ $(call add_json_str, SecondaryDex2oatInstructionSetFeatures, $($(TARGET_2ND_ARCH_VAR_PREFIX)DEX2OAT_TARGET_INSTRUCTION_SET_FEATURES))
+ 
+-$(call add_json_str, BoardPlatform,          $(TARGET_BOARD_PLATFORM))
+ $(call add_json_str, BoardShippingApiLevel,  $(BOARD_SHIPPING_API_LEVEL))
+ $(call add_json_str, ShippingApiLevel,       $(PRODUCT_SHIPPING_API_LEVEL))
+ 
+-$(call add_json_str, ProductModel,                      $(PRODUCT_MODEL))
+ $(call add_json_str, ProductModelForAttestation,        $(PRODUCT_MODEL_FOR_ATTESTATION))
+ $(call add_json_str, ProductBrandForAttestation,        $(PRODUCT_BRAND_FOR_ATTESTATION))
+ $(call add_json_str, ProductNameForAttestation,         $(PRODUCT_NAME_FOR_ATTESTATION))
+diff --git a/target/product/runtime_libart.mk b/target/product/runtime_libart.mk
+index 73256b23e8989492e875a483ed2fe67d52c0e721..0c149b60e58fdaa42eb966aa7098b16dfb620e1c 100644
+--- a/target/product/runtime_libart.mk
++++ b/target/product/runtime_libart.mk
+@@ -49,6 +49,14 @@ endif
+ # PRODUCT_PACKAGES.
+ 
+ art_target_include_debug_build := $(PRODUCT_ART_TARGET_INCLUDE_DEBUG_BUILD)
++# Product imports clear node-local variables. Read the explicit PS4 root
++# setting before expanding this node, filtering out inheritance markers.
++ifeq ($(TARGET_PRODUCT),ps4_android)
++  art_target_include_debug_build := $(filter true false,$($(_node_import_context).$(lastword $(_include_stack)).PRODUCT_ART_TARGET_INCLUDE_DEBUG_BUILD))
++  ifneq ($(art_target_include_debug_build),false)
++    $(error ps4_android requires the release ART runtime)
++  endif
++endif
+ ifneq (false,$(art_target_include_debug_build))
+   ifneq (,$(filter eng,$(TARGET_BUILD_VARIANT)))
+     art_target_include_debug_build := true
+diff --git a/tools/extract_kernel.py b/tools/extract_kernel.py
+index 44fbcdfd3e3153cad8f643f38add18faf18ec19e..d61c0e5876522b62a199a41b0e6281d5d1d13dee 100755
+--- a/tools/extract_kernel.py
++++ b/tools/extract_kernel.py
+@@ -30,6 +30,7 @@ COMPRESSION_ALGO = (
+     (["xz", "-d"], b'\3757zXZ\000'),
+     (["bzip2", "-d"], b'BZh'),
+     (["lz4", "-d", "-l"], b'\002\041\114\030'),
++    (["zstd", "-d", "-c"], b'\050\265\057\375'),
+ 
+     # These are not supported in the build system yet.
+     # (["unlzma"], b'\135\0\0\0'),
+diff --git a/tools/releasetools/check_partition_sizes.py b/tools/releasetools/check_partition_sizes.py
+index 9a99f515f28b144f00c84fb32d6355fa16c786b9..b0c1596c359069a1d0f7ba8d3983321d9bf51a4f 100644
+--- a/tools/releasetools/check_partition_sizes.py
++++ b/tools/releasetools/check_partition_sizes.py
+@@ -141,6 +141,7 @@ class DynamicPartitionSizeChecker(object):
+     alignment = self.info_dict.get("super_partition_alignment")
+     if alignment is None:
+       return size
++    alignment = int(alignment)
+     return (size + alignment - 1) // alignment * alignment
+ 
+   def _CheckSuperPartitionSize(self):
+diff --git a/tools/releasetools/test_check_partition_sizes.py b/tools/releasetools/test_check_partition_sizes.py
+index 4e0add0a153f9829985627fa3302deb164878d65..c9ec9419f3f580ab0605bdf16ea7b9a2e12047bc 100644
+--- a/tools/releasetools/test_check_partition_sizes.py
++++ b/tools/releasetools/test_check_partition_sizes.py
+@@ -16,7 +16,7 @@
+ 
+ import common
+ import test_utils
+-from check_partition_sizes import CheckPartitionSizes
++from check_partition_sizes import CheckPartitionSizes, DynamicPartitionSizeChecker
+ 
+ class CheckPartitionSizesTest(test_utils.ReleaseToolsTestCase):
+   def setUp(self):
+@@ -36,6 +36,11 @@ class CheckPartitionSizesTest(test_utils.ReleaseToolsTestCase):
+         system_other_image_size=10
+         """.split("\n"))
+ 
++  def test_round_partition_size_with_alignment(self):
++    checker = DynamicPartitionSizeChecker({"super_partition_alignment": "4096"})
++    self.assertEqual(checker._RoundPartitionSize(4096), 4096)
++    self.assertEqual(checker._RoundPartitionSize(4097), 8192)
++
+   def test_ab(self):
+     CheckPartitionSizes(self.info_dict)
+ 

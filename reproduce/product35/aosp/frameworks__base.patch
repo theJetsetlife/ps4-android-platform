@@ -1,0 +1,1053 @@
+diff --git a/core/java/android/view/RemoteAnimationTarget.java b/core/java/android/view/RemoteAnimationTarget.java
+index 0cc9033fe0167cbbc235c1b389ca7421bb5acea5..61d8f8698571f7a1ff189f124cd3652bd116d9cd 100644
+--- a/core/java/android/view/RemoteAnimationTarget.java
++++ b/core/java/android/view/RemoteAnimationTarget.java
+@@ -250,6 +250,9 @@ public class RemoteAnimationTarget implements Parcelable {
+ 
+     public int rotationChange;
+ 
++    /** Radius in pixels for the animated surface. Square targets default to zero. */
++    public float cornerRadius;
++
+     public RemoteAnimationTarget(int taskId, int mode, SurfaceControl leash, boolean isTranslucent,
+             Rect clipRect, Rect contentInsets, int prefixOrderIndex, Point position,
+             Rect localBounds, Rect screenSpaceBounds,
+@@ -322,6 +325,7 @@ public class RemoteAnimationTarget implements Parcelable {
+         showBackdrop = in.readBoolean();
+         willShowImeOnTarget = in.readBoolean();
+         rotationChange = in.readInt();
++        cornerRadius = in.readFloat();
+     }
+ 
+     /**
+@@ -384,6 +388,7 @@ public class RemoteAnimationTarget implements Parcelable {
+         dest.writeBoolean(showBackdrop);
+         dest.writeBoolean(willShowImeOnTarget);
+         dest.writeInt(rotationChange);
++        dest.writeFloat(cornerRadius);
+     }
+ 
+     public void dump(PrintWriter pw, String prefix) {
+diff --git a/graphics/java/android/graphics/Bitmap.java b/graphics/java/android/graphics/Bitmap.java
+index 76fd979e59d3c0ecde2b4e81ffb07fe96c0365e5..6ab9029f4a51d9df3013cef4b3b7b4cf94885ebb 100644
+--- a/graphics/java/android/graphics/Bitmap.java
++++ b/graphics/java/android/graphics/Bitmap.java
+@@ -120,6 +120,10 @@ public final class Bitmap implements Parcelable {
+ 
+     private long mId;
+ 
++    // Must match UNDEFINED_BITMAP_ID in libs/hwui/hwui/Bitmap.h: the native
++    // layer passes this when a bitmap has no recorded source bitmap.
++    private static final long UNDEFINED_BITMAP_ID = 0;
++
+     // source id of the bitmap where this bitmap was created from, e.g.
+     // in the case of ashmem bitmap received, mSourceId is the mId of
+     // the bitmap from the sender
+@@ -203,12 +207,12 @@ public final class Bitmap implements Parcelable {
+     Bitmap(long nativeBitmap, int width, int height, int density,
+             boolean requestPremultiplied, byte[] ninePatchChunk,
+             NinePatch.InsetStruct ninePatchInsets) {
+-        this(0, nativeBitmap, width, height, density, requestPremultiplied, ninePatchChunk,
+-                ninePatchInsets, true);
++        this(0, UNDEFINED_BITMAP_ID, nativeBitmap, width, height, density, requestPremultiplied,
++                ninePatchChunk, ninePatchInsets, true);
+     }
+ 
+     // called from JNI and Bitmap_Delegate.
+-    Bitmap(long id, long nativeBitmap, int width, int height, int density,
++    Bitmap(long id, long sourceId, long nativeBitmap, int width, int height, int density,
+             boolean requestPremultiplied, byte[] ninePatchChunk,
+             NinePatch.InsetStruct ninePatchInsets, boolean fromMalloc) {
+         if (nativeBitmap == 0) {
+@@ -226,7 +230,7 @@ public final class Bitmap implements Parcelable {
+         }
+ 
+         mNativePtr = nativeBitmap;
+-        mSourceId = nativeGetSourceId(mNativePtr);
++        mSourceId = sourceId;
+         registerNativeAllocation(fromMalloc);
+ 
+         synchronized (Bitmap.class) {
+@@ -2607,7 +2611,7 @@ public final class Bitmap implements Parcelable {
+                  * @return a new bitmap created from the data in the parcel
+                  */
+                 public Bitmap createFromParcel(Parcel p) {
+-                    Bitmap bm = nativeCreateFromParcel(p);
++                    Bitmap bm = nativeCreateFromParcel(p, UNDEFINED_BITMAP_ID);
+                     if (bm == null) {
+                         throw new RuntimeException("Failed to unparcel Bitmap");
+                     }
+@@ -2780,7 +2784,6 @@ public final class Bitmap implements Parcelable {
+     private static native Bitmap nativeCreateEmptyAshmemBitmap(int width, int height,
+             int nativeConfig, long nativeColorSpace);
+     private static native Bitmap nativeCopyAshmem(long nativeSrcBitmap);
+-    private static native Bitmap nativeCopyAshmemConfig(long nativeSrcBitmap, int nativeConfig);
+     private static native int nativeGetAshmemFD(long nativeBitmap);
+     private static native long nativeGetNativeFinalizer();
+     private static native long nativeGetNativeNoop();
+@@ -2812,7 +2815,11 @@ public final class Bitmap implements Parcelable {
+     private static native void nativeCopyPixelsFromBuffer(long nativeBitmap, Buffer src);
+     private static native int nativeGenerationId(long nativeBitmap);
+ 
+-    private static native Bitmap nativeCreateFromParcel(Parcel p);
++    private static native Bitmap nativeCreateFromParcel(Parcel p, long sourceId);
++    // Reads past one bitmap written by nativeWriteToParcel without creating it.
++    // Registered by libs/hwui/jni/Bitmap.cpp; the native registration aborts
++    // the process if this is not declared here.
++    static native void nativeSkipFromParcel(Parcel p);
+     // returns true on success
+     private static native boolean nativeWriteToParcel(long nativeBitmap,
+                                                       int density,
+@@ -2847,8 +2854,6 @@ public final class Bitmap implements Parcelable {
+ 
+     private static native Gainmap nativeExtractGainmap(long nativePtr);
+     private static native void nativeSetGainmap(long bitmapPtr, long gainmapPtr);
+-    private static native long nativeGetSourceId(long nativePtr);
+-    private static native void nativeSetSourceId(long nativePtr, long sourceId);
+ 
+     // ---------------- @CriticalNative -------------------
+ 
+diff --git a/graphics/java/android/graphics/HardwareRenderer.java b/graphics/java/android/graphics/HardwareRenderer.java
+index 7b7c8890155a8b20a3b8b85df7351de59ec58fbd..c93b40c9664938efd11fabc2724ecc49362a918e 100644
+--- a/graphics/java/android/graphics/HardwareRenderer.java
++++ b/graphics/java/android/graphics/HardwareRenderer.java
+@@ -1790,6 +1790,12 @@ public class HardwareRenderer {
+     protected static native void setupPersistentGraphicsCache(
+             String openglShaderCachePath, String skiaShaderCachePath, String skiaPipelineCachePath);
+ 
++    // Registered by libs/hwui/jni/android_graphics_HardwareRenderer.cpp. The
++    // native registration aborts the process if these are not declared here.
++    static native void nEnableOopr();
++
++    static native boolean nIsOoprEnabled();
++
+     private static native void nRotateProcessStatsBuffer();
+ 
+     private static native void nSetProcessStatsBuffer(int fd);
+diff --git a/graphics/java/android/graphics/ImageDecoder.java b/graphics/java/android/graphics/ImageDecoder.java
+index dfd52978563966bcc16753bf18696e65e08b6547..fb041bf688283afe7b5cde34700ac6908e9ec567 100644
+--- a/graphics/java/android/graphics/ImageDecoder.java
++++ b/graphics/java/android/graphics/ImageDecoder.java
+@@ -846,6 +846,11 @@ public final class ImageDecoder implements AutoCloseable {
+     private final int     mHeight;
+     private final boolean mAnimated;
+     private final boolean mIsNinePatch;
++    // The native decoder supplies these at construction rather than exposing
++    // getters, so libhwui registers no accessor for any of the three.
++    private final String  mMimeType;
++    private final ColorSpace mDefaultColorSpace;
++    private final Rect    mNinePatchPadding;
+ 
+     private int        mDesiredWidth;
+     private int        mDesiredHeight;
+@@ -877,10 +882,14 @@ public final class ImageDecoder implements AutoCloseable {
+      */
+     @SuppressWarnings("unused")
+     private ImageDecoder(long nativePtr, int width, int height,
+-            boolean animated, boolean isNinePatch) {
++            boolean animated, boolean isNinePatch, String mimeType,
++            ColorSpace colorSpace, Rect ninePatchPadding) {
+         mNativePtr = nativePtr;
+         mWidth = width;
+         mHeight = height;
++        mMimeType = mimeType;
++        mDefaultColorSpace = colorSpace;
++        mNinePatchPadding = ninePatchPadding;
+         mDesiredWidth = width;
+         mDesiredHeight = height;
+         mAnimated = animated;
+@@ -1716,11 +1725,16 @@ public final class ImageDecoder implements AutoCloseable {
+     @NonNull
+     private Bitmap decodeBitmapInternal() throws IOException {
+         checkState(false);
+-        return nDecodeBitmap(mNativePtr, this, mPostProcessor != null,
+-                mDesiredWidth, mDesiredHeight, mCropRect,
+-                mMutable, mAllocator, mUnpremultipliedRequired,
+-                mConserveMemory, mDecodeAsAlphaMask, getColorSpacePtr(),
+-                checkForExtended(), mAllocationLimit);
++        int decodeFlags = 0;
++        if (mDecodeAsAlphaMask) decodeFlags |= DECODE_FLAG_ALPHA_MASK;
++        if (checkForExtended()) decodeFlags |= DECODE_FLAG_EXTENDED;
++        if (mConserveMemory) decodeFlags |= DECODE_FLAG_CONSERVE_MEMORY;
++        if (mPostProcessor != null) decodeFlags |= DECODE_FLAG_POST_PROCESS;
++        if (mMutable) decodeFlags |= DECODE_FLAG_MUTABLE;
++        if (mUnpremultipliedRequired) decodeFlags |= DECODE_FLAG_UNPREMULTIPLIED;
++        return nDecodeBitmap(mNativePtr, this, mDesiredWidth, mDesiredHeight,
++                mCropRect, mAllocator, decodeFlags, getColorSpacePtr(),
++                mAllocationLimit);
+     }
+ 
+     private static OnHeaderDecodedListener sDefaultProcessListener = null;
+@@ -1924,7 +1938,7 @@ public final class ImageDecoder implements AutoCloseable {
+                     if (padding == null) {
+                         padding = new Rect();
+                     }
+-                    nGetPadding(decoder.mNativePtr, padding);
++                    copyNinePatchPadding(decoder, padding);
+                     return new NinePatchDrawable(res, bm, np, padding,
+                             opticalInsets, null);
+                 }
+@@ -1998,7 +2012,7 @@ public final class ImageDecoder implements AutoCloseable {
+                 if (padding != null) {
+                     byte[] np = bm.getNinePatchChunk();
+                     if (np != null && NinePatch.isNinePatchChunk(np)) {
+-                        nGetPadding(decoder.mNativePtr, padding);
++                        copyNinePatchPadding(decoder, padding);
+                     }
+                 }
+                 return bm;
+@@ -2084,12 +2098,19 @@ public final class ImageDecoder implements AutoCloseable {
+ 
+     @NonNull
+     private String getMimeType() {
+-        return nGetMimeType(mNativePtr);
++        return mMimeType;
+     }
+ 
+     @Nullable
+     private ColorSpace getColorSpace() {
+-        return nGetColorSpace(mNativePtr);
++        return mDefaultColorSpace;
++    }
++
++    /** Copies the decoder's nine-patch padding, if it reported any. */
++    private static void copyNinePatchPadding(ImageDecoder decoder, Rect outPadding) {
++        if (decoder.mNinePatchPadding != null) {
++            outPadding.set(decoder.mNinePatchPadding);
++        }
+     }
+ 
+     /**
+@@ -2301,19 +2322,23 @@ public final class ImageDecoder implements AutoCloseable {
+     private static native ImageDecoder nCreate(FileDescriptor fd, long length,
+             boolean preferAnimation, Source src) throws IOException;
+     @NonNull
++    // ImageDecoder.cpp packs the decode booleans into one int. The bits are
++    // defined by that file's ImageDecoder_nDecodeBitmap; keep them in step.
++    private static final int DECODE_FLAG_ALPHA_MASK = 1;
++    private static final int DECODE_FLAG_EXTENDED = 2;
++    private static final int DECODE_FLAG_CONSERVE_MEMORY = 4;
++    private static final int DECODE_FLAG_POST_PROCESS = 8;
++    private static final int DECODE_FLAG_MUTABLE = 32;
++    private static final int DECODE_FLAG_UNPREMULTIPLIED = 64;
++
+     private static native Bitmap nDecodeBitmap(long nativePtr,
+             @NonNull ImageDecoder decoder,
+-            boolean doPostProcess,
+             int width, int height,
+-            @Nullable Rect cropRect, boolean mutable,
+-            int allocator, boolean unpremulRequired,
+-            boolean conserveMemory, boolean decodeAsAlphaMask,
+-            long desiredColorSpace, boolean extended, long allocationLimit)
++            @Nullable Rect cropRect,
++            int allocator, int decodeFlags,
++            long desiredColorSpace, long allocationLimit)
+         throws IOException;
+     private static native Size nGetSampledSize(long nativePtr,
+                                                int sampleSize);
+-    private static native void nGetPadding(long nativePtr, @NonNull Rect outRect);
+     private static native void nClose(long nativePtr);
+-    private static native String nGetMimeType(long nativePtr);
+-    private static native ColorSpace nGetColorSpace(long nativePtr);
+ }
+diff --git a/graphics/java/android/graphics/RenderNode.java b/graphics/java/android/graphics/RenderNode.java
+index 1e758918e92cf9fd571f2a8fd79536e4e6932288..46e4fc438e0a702dcd982547bb107cc36637a5dc 100644
+--- a/graphics/java/android/graphics/RenderNode.java
++++ b/graphics/java/android/graphics/RenderNode.java
+@@ -303,11 +303,19 @@ public final class RenderNode {
+         /**
+          * Called by JNI
+          *
++         * <p>The native caller also reports whether the node's transform is a
++         * quarter turn. {@link PositionUpdateListener#positionChanged} carries
++         * no rotation argument, so the flag is accepted and not forwarded; the
++         * signature has to match
++         * {@code register_android_view_RenderNode} either way, or registering
++         * the class aborts the runtime.
++         *
+          * @hide */
+         static boolean callPositionChanged2(WeakReference<PositionUpdateListener> weakListener,
+                 long frameNumber, int left, int top, int right, int bottom,
+                 int clipLeft, int clipTop, int clipRight, int clipBottom,
+-                int nodeWidth, int nodeHeight, boolean shouldDisableClip) {
++                int nodeWidth, int nodeHeight, boolean shouldDisableClip,
++                boolean isRotated90or270) {
+             final PositionUpdateListener listener = weakListener.get();
+             if (listener != null) {
+                 listener.positionChanged(frameNumber, left, top, right, bottom, clipLeft,
+diff --git a/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/ExtraTaskInfo.java b/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/ExtraTaskInfo.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..fdc692170a27fdbc402e4fd5aa2f2ab98fb9c75c
+--- /dev/null
++++ b/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/ExtraTaskInfo.java
+@@ -0,0 +1,62 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.wm.shell.shared;
++
++import android.os.Parcel;
++import android.os.Parcelable;
++
++/** Optional task metadata shared with desktop launchers. */
++public final class ExtraTaskInfo implements Parcelable {
++    public long lastFocusedTime;
++    public float cornerRadius;
++
++    public ExtraTaskInfo() {}
++
++    public ExtraTaskInfo(long lastFocusedTime, float cornerRadius) {
++        this.lastFocusedTime = lastFocusedTime;
++        this.cornerRadius = cornerRadius;
++    }
++
++    private ExtraTaskInfo(Parcel parcel) {
++        lastFocusedTime = parcel.readLong();
++        cornerRadius = parcel.readFloat();
++    }
++
++    @Override
++    public void writeToParcel(Parcel parcel, int flags) {
++        parcel.writeLong(lastFocusedTime);
++        parcel.writeFloat(cornerRadius);
++    }
++
++    @Override
++    public int describeContents() {
++        return 0;
++    }
++
++    public static final Parcelable.Creator<ExtraTaskInfo> CREATOR =
++            new Parcelable.Creator<>() {
++                @Override
++                public ExtraTaskInfo createFromParcel(Parcel parcel) {
++                    return new ExtraTaskInfo(parcel);
++                }
++
++                @Override
++                public ExtraTaskInfo[] newArray(int size) {
++                    return new ExtraTaskInfo[size];
++                }
++            };
++}
+diff --git a/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/GroupedTaskInfo.java b/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/GroupedTaskInfo.java
+index ee69a661789703335a542761e80b1153ca00666f..3c75ee742dc180e74e47b2fd29da144937d24a01 100644
+--- a/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/GroupedTaskInfo.java
++++ b/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/GroupedTaskInfo.java
+@@ -25,6 +25,7 @@ import android.app.ActivityManager.RecentTaskInfo;
+ import android.app.TaskInfo;
+ import android.os.Parcel;
+ import android.os.Parcelable;
++import android.util.SparseArray;
+ 
+ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+@@ -111,6 +112,12 @@ public class GroupedTaskInfo implements Parcelable {
+     @Nullable
+     protected final List<GroupedTaskInfo> mGroupedTasks;
+ 
++    /**
++     * Per-task metadata consumed by the Ruby launcher through the shared Shell parcel contract.
++     */
++    @NonNull
++    private final TaskIdToExtraInfo mTaskExtras;
++
+     /**
+      * Create new for a stack of fullscreen tasks
+      */
+@@ -171,6 +178,7 @@ public class GroupedTaskInfo implements Parcelable {
+         mSplitBounds = splitBounds;
+         mType = type;
+         mMinimizedTaskIds = minimizedFreeformTaskIds;
++        mTaskExtras = createTaskExtras(tasks);
+         ensureAllMinimizedIdsPresent(tasks, minimizedFreeformTaskIds);
+     }
+ 
+@@ -182,6 +190,19 @@ public class GroupedTaskInfo implements Parcelable {
+         mSplitBounds = null;
+         mType = TYPE_MIXED;
+         mMinimizedTaskIds = null;
++        mTaskExtras = createTaskExtras(null);
++    }
++
++    @NonNull
++    private static TaskIdToExtraInfo createTaskExtras(@Nullable List<TaskInfo> tasks) {
++        SparseArray<ExtraTaskInfo> info = new SparseArray<>(tasks == null ? 0 : tasks.size());
++        if (tasks != null) {
++            for (TaskInfo task : tasks) {
++                info.put(task.taskId, new ExtraTaskInfo(
++                        task.lastActiveTime, /* cornerRadius = */ 0f));
++            }
++        }
++        return new TaskIdToExtraInfo(info);
+     }
+ 
+     private void ensureAllMinimizedIdsPresent(
+@@ -208,6 +229,8 @@ public class GroupedTaskInfo implements Parcelable {
+         mSplitBounds = parcel.readTypedObject(SplitBounds.CREATOR);
+         mType = parcel.readInt();
+         mMinimizedTaskIds = parcel.createIntArray();
++        TaskIdToExtraInfo taskExtras = parcel.readTypedObject(TaskIdToExtraInfo.CREATOR);
++        mTaskExtras = taskExtras != null ? taskExtras : createTaskExtras(mTasks);
+     }
+ 
+     /**
+@@ -272,6 +295,23 @@ public class GroupedTaskInfo implements Parcelable {
+         }
+     }
+ 
++    /**
++     * Returns optional metadata for a task in this group.
++     */
++    @Nullable
++    public ExtraTaskInfo getExtraInfoById(int taskId) {
++        if (mType == TYPE_MIXED) {
++            for (GroupedTaskInfo groupedTask : mGroupedTasks) {
++                ExtraTaskInfo extraInfo = groupedTask.getExtraInfoById(taskId);
++                if (extraInfo != null) {
++                    return extraInfo;
++                }
++            }
++            return null;
++        }
++        return mTaskExtras.info.get(taskId);
++    }
++
+     /**
+      * @return Whether this grouped task contains a task with the given {@code taskId}.
+      */
+@@ -416,6 +456,7 @@ public class GroupedTaskInfo implements Parcelable {
+         parcel.writeTypedObject(mSplitBounds, flags);
+         parcel.writeInt(mType);
+         parcel.writeIntArray(mMinimizedTaskIds);
++        parcel.writeTypedObject(mTaskExtras, flags);
+     }
+ 
+     @Override
+diff --git a/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/TaskIdToExtraInfo.java b/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/TaskIdToExtraInfo.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..ffa11b7f485b8c795d04f1515c34577b186b02d3
+--- /dev/null
++++ b/libs/WindowManager/Shell/shared/src/com/android/wm/shell/shared/TaskIdToExtraInfo.java
+@@ -0,0 +1,70 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.wm.shell.shared;
++
++import android.os.BadParcelableException;
++import android.os.Parcel;
++import android.os.Parcelable;
++import android.util.SparseArray;
++
++/** Maps task ids to optional metadata for shared Shell parcelables. */
++public final class TaskIdToExtraInfo implements Parcelable {
++    public final SparseArray<ExtraTaskInfo> info;
++
++    public TaskIdToExtraInfo(SparseArray<ExtraTaskInfo> info) {
++        this.info = info;
++    }
++
++    private TaskIdToExtraInfo(Parcel parcel) {
++        int size = parcel.readInt();
++        if (size < 0) {
++            throw new BadParcelableException("Negative task metadata count: " + size);
++        }
++        info = new SparseArray<>(size);
++        for (int i = 0; i < size; i++) {
++            info.put(parcel.readInt(), ExtraTaskInfo.CREATOR.createFromParcel(parcel));
++        }
++    }
++
++    @Override
++    public void writeToParcel(Parcel parcel, int flags) {
++        int size = info.size();
++        parcel.writeInt(size);
++        for (int i = 0; i < size; i++) {
++            parcel.writeInt(info.keyAt(i));
++            info.valueAt(i).writeToParcel(parcel, flags);
++        }
++    }
++
++    @Override
++    public int describeContents() {
++        return 0;
++    }
++
++    public static final Parcelable.Creator<TaskIdToExtraInfo> CREATOR =
++            new Parcelable.Creator<>() {
++                @Override
++                public TaskIdToExtraInfo createFromParcel(Parcel parcel) {
++                    return new TaskIdToExtraInfo(parcel);
++                }
++
++                @Override
++                public TaskIdToExtraInfo[] newArray(int size) {
++                    return new TaskIdToExtraInfo[size];
++                }
++            };
++}
+diff --git a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/recents/GroupedTaskInfoTest.kt b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/recents/GroupedTaskInfoTest.kt
+index a146ef90afed06db41d12560394c077d02b72841..d7ce7d4fe4756a77b6c151b68667ad4fb5ccc47a 100644
+--- a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/recents/GroupedTaskInfoTest.kt
++++ b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/recents/GroupedTaskInfoTest.kt
+@@ -161,6 +161,8 @@ class GroupedTaskInfoTest : ShellTestCase() {
+         assertThat(taskInfoFromParcel.isBaseType(TYPE_FULLSCREEN)).isTrue()
+         assertThat(taskInfoFromParcel.taskInfo1?.taskId).isEqualTo(1)
+         assertThat(taskInfoFromParcel.taskInfo2).isNull()
++        assertThat(taskInfoFromParcel.getExtraInfoById(1)?.lastFocusedTime).isEqualTo(1000L)
++        assertThat(parcel.dataPosition()).isEqualTo(parcel.dataSize())
+     }
+ 
+     @Test
+@@ -242,8 +244,11 @@ class GroupedTaskInfoTest : ShellTestCase() {
+             .isEqualTo(arrayOf(5).toIntArray())
+         for (i in 1..6) {
+             assertThat(taskInfoFromParcel.containsTask(i)).isTrue()
++            assertThat(taskInfoFromParcel.getExtraInfoById(i)?.lastFocusedTime)
++                .isEqualTo(i * 1000L)
+         }
+         assertThat(taskInfoFromParcel.taskInfoList).hasSize(taskInfo.taskInfoList.size)
++        assertThat(parcel.dataPosition()).isEqualTo(parcel.dataSize())
+     }
+ 
+     @Test
+@@ -316,6 +321,7 @@ class GroupedTaskInfoTest : ShellTestCase() {
+     private fun createTaskInfo(id: Int) =
+         ActivityManager.RecentTaskInfo().apply {
+             taskId = id
++            lastActiveTime = id.toLong() * 1000L
+             token = WindowContainerToken(mock(IWindowContainerToken::class.java))
+         }
+ 
+diff --git a/libs/hwui/Android.bp b/libs/hwui/Android.bp
+index e0a9407582b2029cda1e9197116c505f0de34995..2f41040cc50cad4e53d30b43e7aae40ef4a2ebd6 100644
+--- a/libs/hwui/Android.bp
++++ b/libs/hwui/Android.bp
+@@ -116,7 +116,6 @@ cc_defaults {
+     ],
+     shared_libs: [
+         "aconfig_text_flags_c_lib",
+-        "aconfig_view_accessibility_flags_c_lib",
+         "libaconfig_storage_read_api_cc",
+         "libbase",
+         "libharfbuzz_ng",
+diff --git a/libs/hwui/DeviceInfo.cpp b/libs/hwui/DeviceInfo.cpp
+index af7a49653829ebfee41b2a07cb5f83efdefebb6a..b5fed7b5088281a0486de241fec518376b62fed3 100644
+--- a/libs/hwui/DeviceInfo.cpp
++++ b/libs/hwui/DeviceInfo.cpp
+@@ -50,29 +50,28 @@ void DeviceInfo::updateDisplayInfo() {
+         LOG_ALWAYS_FATAL("Failed to acquire physical displays for WCG support!");
+     }
+ 
++    // HDMI-only systems have no internal panel. Prefer one when present.
++    ADisplay* display = displays[0];
+     for (int i = 0; i < size; ++i) {
+-        // Pick the first internal display for querying the display type
+-        // In practice this is controlled by a sysprop so it doesn't really
+-        // matter which display we use.
+         if (ADisplay_getDisplayType(displays[i]) == DISPLAY_TYPE_INTERNAL) {
+-            // We get the dataspace from DisplayManager already. Allocate space
+-            // for the result here but we don't actually care about using it.
+-            ADataSpace dataspace;
+-            AHardwareBuffer_Format pixelFormat;
+-            ADisplay_getPreferredWideColorFormat(displays[i], &dataspace, &pixelFormat);
+-
+-            if (pixelFormat == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM) {
+-                mWideColorType = SkColorType::kN32_SkColorType;
+-            } else if (pixelFormat == AHARDWAREBUFFER_FORMAT_R16G16B16A16_FLOAT) {
+-                mWideColorType = SkColorType::kRGBA_F16_SkColorType;
+-            } else {
+-                LOG_ALWAYS_FATAL("Unreachable: unsupported pixel format: %d", pixelFormat);
+-            }
+-            ADisplay_release(displays);
+-            return;
++            display = displays[i];
++            break;
+         }
+     }
+-    LOG_ALWAYS_FATAL("Failed to find a valid physical display for WCG support!");
++    // We get the dataspace from DisplayManager already. Allocate space
++    // for the result here but we don't actually care about using it.
++    ADataSpace dataspace;
++    AHardwareBuffer_Format pixelFormat;
++    ADisplay_getPreferredWideColorFormat(display, &dataspace, &pixelFormat);
++
++    if (pixelFormat == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM) {
++        mWideColorType = SkColorType::kN32_SkColorType;
++    } else if (pixelFormat == AHARDWAREBUFFER_FORMAT_R16G16B16A16_FLOAT) {
++        mWideColorType = SkColorType::kRGBA_F16_SkColorType;
++    } else {
++        LOG_ALWAYS_FATAL("Unreachable: unsupported pixel format: %d", pixelFormat);
++    }
++    ADisplay_release(displays);
+ }
+ 
+ int DeviceInfo::maxTextureSize() const {
+diff --git a/libs/hwui/FeatureFlags.h b/libs/hwui/FeatureFlags.h
+index bbccb05e0977f556e3cccffb5458f711f36a0081..1951f852742314890ac53dace7664f25fce822cf 100644
+--- a/libs/hwui/FeatureFlags.h
++++ b/libs/hwui/FeatureFlags.h
+@@ -17,7 +17,6 @@
+ #ifndef ANDROID_HWUI_FEATURE_FLAGS_H
+ #define ANDROID_HWUI_FEATURE_FLAGS_H
+ 
+-#include <android_view_accessibility.h>
+ #include <com_android_text_flags.h>
+ 
+ namespace android {
+@@ -38,8 +37,8 @@ inline bool use_fontation_by_default() {
+ namespace view_accessibility_flags {
+ 
+ inline bool force_invert_color() {
+-    static bool flag = android::view::accessibility::force_invert_color();
+-    return flag;
++    // Ruby's framework has no force-invert-color flag; it is always off there.
++    return false;
+ }
+ 
+ }  // namespace view_accessibility_flags
+diff --git a/libs/hwui/hwui/OutOfProcessRendering.cpp b/libs/hwui/hwui/OutOfProcessRendering.cpp
+index 9d1fe2a9668d879bbac4be2750e0a08edf726ef8..a4f8356b6fb796e8d844b7e112161c283cbf4c9a 100644
+--- a/libs/hwui/hwui/OutOfProcessRendering.cpp
++++ b/libs/hwui/hwui/OutOfProcessRendering.cpp
+@@ -302,6 +302,7 @@ void OoprClient::sendPendingBitmapRegistrations(RenderCommandBuffer* cmds) {
+     if (!unregisterInfo.bufferIds.empty()) {
+         ComposerService::getComposerService()->unregisterGraphicBuffers(unregisterInfo);
+     }
++
+ }
+ 
+ void OoprClient::deregisterBuffer(const sk_sp<SkImage>& image) {
+diff --git a/libs/hwui/jni/Bitmap.cpp b/libs/hwui/jni/Bitmap.cpp
+index d97d1bca4616c352599344075c0ed089aea7c436..7e0a427eaa762624b017d9d55f2c9759f50d503b 100644
+--- a/libs/hwui/jni/Bitmap.cpp
++++ b/libs/hwui/jni/Bitmap.cpp
+@@ -256,7 +256,7 @@ jobject createBitmap(JNIEnv* env, Bitmap* bitmap, int bitmapCreateFlags, jbyteAr
+                      jobject ninePatchInsets, int density) {
+     static jmethodID gBitmap_constructorMethodID =
+         GetMethodIDOrDie(env, gBitmap_class,
+-            "<init>", "(JJIIIZ[BLandroid/graphics/NinePatch$InsetStruct;Z)V");
++            "<init>", "(JJJIIIZ[BLandroid/graphics/NinePatch$InsetStruct;Z)V");
+ 
+     bool isMutable = bitmapCreateFlags & kBitmapCreateFlag_Mutable;
+     bool isPremultiplied = bitmapCreateFlags & kBitmapCreateFlag_Premultiplied;
+@@ -270,6 +270,7 @@ jobject createBitmap(JNIEnv* env, Bitmap* bitmap, int bitmapCreateFlags, jbyteAr
+     }
+     jobject obj = env->NewObject(gBitmap_class, gBitmap_constructorMethodID,
+                                  static_cast<jlong>(bitmap->getId()),
++                                 static_cast<jlong>(bitmap->getSourceId()),
+                                  reinterpret_cast<jlong>(bitmapWrapper), bitmap->width(),
+                                  bitmap->height(), density, isPremultiplied, ninePatchChunk,
+                                  ninePatchInsets, fromMalloc);
+@@ -510,17 +511,19 @@ static jobject Bitmap_copyAshmem(JNIEnv* env, jobject, jlong srcHandle) {
+     traceSliceBegin("Bitmap_copyAshmemConfig", original.getId(), src.computeByteSize(), src.width(),
+                     src.height(), 0, -1, !src.isImmutable(), (int32_t)original.pixelStorageType());
+     auto bitmap = Bitmap_copyAshmemImpl(env, src, dstCT);
+-    jobject ret = createBitmap(env, bitmap, getPremulBitmapCreateFlags(false));
++    jobject ret = bitmap ? createBitmap(env, bitmap, getPremulBitmapCreateFlags(false))
++                         : nullptr;
+     traceSliceEnd();
+     return ret;
+ }
+ 
+-static jobject Bitmap_copyAshmemConfig(JNIEnv* env, jobject, jlong srcHandle, jint dstConfigHandle) {
++[[maybe_unused]] static jobject Bitmap_copyAshmemConfig(JNIEnv* env, jobject, jlong srcHandle, jint dstConfigHandle) {
+     SkBitmap src;
+     reinterpret_cast<BitmapWrapper*>(srcHandle)->getSkBitmap(&src);
+     SkColorType dstCT = GraphicsJNI::legacyBitmapConfigToColorType(dstConfigHandle);
+     auto bitmap = Bitmap_copyAshmemImpl(env, src, dstCT);
+-    jobject ret = createBitmap(env, bitmap, getPremulBitmapCreateFlags(false));
++    jobject ret = bitmap ? createBitmap(env, bitmap, getPremulBitmapCreateFlags(false))
++                         : nullptr;
+     return ret;
+ }
+ 
+@@ -852,7 +855,11 @@ static bool validateImageInfo(const SkImageInfo& info, int32_t rowBytes) {
+     return SkBitmap().setInfo(info, rowBytes);
+ }
+ 
+-static jobject Bitmap_createFromParcel(JNIEnv* env, jobject, jobject parcel) {
++// Ruby's Bitmap.CREATOR reads the Java-side id (written by writeToParcel
++// before the native data) and passes it here; the native data carries the
++// same id, which is what the bitmap's source id is set from.
++static jobject Bitmap_createFromParcel(JNIEnv* env, jobject, jobject parcel,
++                                       jlong /*javaSourceId*/) {
+ #ifdef __linux__ // Only Linux support parcel
+     if (parcel == NULL) {
+         jniThrowNullPointerException(env, "parcel cannot be null");
+@@ -972,6 +979,36 @@ static jobject Bitmap_createFromParcel(JNIEnv* env, jobject, jobject parcel) {
+ #endif
+ }
+ 
++// Reads past one bitmap written by Bitmap_writeToParcel without creating it.
++static void Bitmap_skipFromParcel(JNIEnv* env, jobject, jobject parcel) {
++#ifdef __linux__ // Only Linux support parcel
++    if (parcel == NULL) {
++        jniThrowNullPointerException(env, "parcel cannot be null");
++        return;
++    }
++    ScopedParcel p(env, parcel);
++    p.readInt32();  // isMutable
++    p.readInt32();  // colorType
++    p.readInt32();  // alphaType
++    p.readData();   // color space
++    p.readInt32();  // width
++    p.readInt32();  // height
++    p.readInt32();  // rowBytes
++    p.readInt32();  // density
++    p.readInt64();  // source id
++    p.readInt64();  // parcel id
++    binder_status_t error = readBlob(
++            p.get(), [](std::unique_ptr<int8_t[]>, int32_t) { return STATUS_OK; },
++            [](android::base::unique_fd, int32_t) { return STATUS_OK; });
++    if (error != STATUS_OK) {
++        jniThrowExceptionFmt(env, BadParcelableException, "Failed to read from Parcel, error=%d",
++                             error);
++    }
++#else
++    jniThrowRuntimeException(env, "Cannot use parcels outside of Linux");
++#endif
++}
++
+ #ifdef __linux__  // Only Linux support parcel
+ // Returns whether this bitmap should be written to the parcel as mutable.
+ static bool shouldParcelAsMutable(SkBitmap& bitmap, AParcel* parcel) {
+@@ -1394,12 +1431,12 @@ static void Bitmap_setGainmap(JNIEnv*, jobject, jlong bitmapHandle, jlong gainma
+     bitmapHolder->bitmap().setGainmap(sp<uirenderer::Gainmap>::fromExisting(gainmap));
+ }
+ 
+-static jlong Bitmap_getSourceId(JNIEnv*, jobject, jlong bitmapHandle) {
++[[maybe_unused]] static jlong Bitmap_getSourceId(JNIEnv*, jobject, jlong bitmapHandle) {
+     LocalScopedBitmap bitmapHolder(bitmapHandle);
+     return bitmapHolder.valid() ? bitmapHolder->bitmap().getSourceId() : UNDEFINED_BITMAP_ID;
+ }
+ 
+-static void Bitmap_setSourceId(JNIEnv*, jobject, jlong bitmapHandle, jlong sourceId) {
++[[maybe_unused]] static void Bitmap_setSourceId(JNIEnv*, jobject, jlong bitmapHandle, jlong sourceId) {
+     LocalScopedBitmap bitmapHolder(bitmapHandle);
+     if (bitmapHolder.valid()) {
+         bitmapHolder->bitmap().setSourceId(sourceId);
+@@ -1414,7 +1451,6 @@ static const JNINativeMethod gBitmapMethods[] = {
+         {"nativeCreateEmptyAshmemBitmap", "(IIIJ)Landroid/graphics/Bitmap;",
+          (void*)Bitmap_createEmptyAshmemBitmap},
+         {"nativeCopyAshmem", "(J)Landroid/graphics/Bitmap;", (void*)Bitmap_copyAshmem},
+-        {"nativeCopyAshmemConfig", "(JI)Landroid/graphics/Bitmap;", (void*)Bitmap_copyAshmemConfig},
+         {"nativeGetAshmemFD", "(J)I", (void*)Bitmap_getAshmemFd},
+         {"nativeGetNativeFinalizer", "()J", (void*)Bitmap_getNativeFinalizer},
+         {"nativeGetNativeNoop", "()J", (void*)Bitmap_getNativeNoop},
+@@ -1431,7 +1467,8 @@ static const JNINativeMethod gBitmapMethods[] = {
+         {"nativeSetPremultiplied", "(JZ)V", (void*)Bitmap_setPremultiplied},
+         {"nativeHasMipMap", "(J)Z", (void*)Bitmap_hasMipMap},
+         {"nativeSetHasMipMap", "(JZ)V", (void*)Bitmap_setHasMipMap},
+-        {"nativeCreateFromParcel", "(Landroid/os/Parcel;)Landroid/graphics/Bitmap;",
++        {"nativeSkipFromParcel", "(Landroid/os/Parcel;)V", (void*)Bitmap_skipFromParcel},
++        {"nativeCreateFromParcel", "(Landroid/os/Parcel;J)Landroid/graphics/Bitmap;",
+          (void*)Bitmap_createFromParcel},
+         {"nativeWriteToParcel", "(JILandroid/os/Parcel;)Z", (void*)Bitmap_writeToParcel},
+         {"nativeExtractAlpha", "(JJ[I)Landroid/graphics/Bitmap;", (void*)Bitmap_extractAlpha},
+@@ -1461,8 +1498,6 @@ static const JNINativeMethod gBitmapMethods[] = {
+         {"nativeSetImmutable", "(J)V", (void*)Bitmap_setImmutable},
+         {"nativeExtractGainmap", "(J)Landroid/graphics/Gainmap;", (void*)Bitmap_extractGainmap},
+         {"nativeSetGainmap", "(JJ)V", (void*)Bitmap_setGainmap},
+-        {"nativeGetSourceId", "(J)J", (void*)Bitmap_getSourceId},
+-        {"nativeSetSourceId", "(JJ)V", (void*)Bitmap_setSourceId},
+ 
+         // ------------ @CriticalNative ----------------
+         {"nativeIsImmutable", "(J)Z", (void*)Bitmap_isImmutable},
+diff --git a/libs/hwui/jni/BitmapFactory.cpp b/libs/hwui/jni/BitmapFactory.cpp
+index 8b43f1db84af0c36ed20b346e5637d9612128686..05cb5e3b06fe989499b4ca505ce03ba6707ffc15 100644
+--- a/libs/hwui/jni/BitmapFactory.cpp
++++ b/libs/hwui/jni/BitmapFactory.cpp
+@@ -64,7 +64,7 @@ jmethodID gBitmapConfig_nativeToConfigMethodID;
+ 
+ using namespace android;
+ 
+-const char* getMimeType(SkEncodedImageFormat format) {
++const char* android::getMimeType(SkEncodedImageFormat format) {
+     switch (format) {
+         case SkEncodedImageFormat::kBMP:
+             return "image/bmp";
+diff --git a/libs/hwui/jni/ImageDecoder.cpp b/libs/hwui/jni/ImageDecoder.cpp
+index aa329fb2496a85cc756ca57c859ceafd8a44922f..c72734156b755e0ab1d6b735458113215ed7c318 100644
+--- a/libs/hwui/jni/ImageDecoder.cpp
++++ b/libs/hwui/jni/ImageDecoder.cpp
+@@ -161,9 +161,22 @@ static jobject native_create(JNIEnv* env, std::unique_ptr<SkStream> stream,
+     const bool isNinePatch = peeker->mPatch != nullptr;
+     ImageDecoder* decoder = new ImageDecoder(std::move(androidCodec), std::move(peeker),
+                                              SkCodec::kYes_ZeroInitialized);
++    // Ruby's ImageDecoder receives the MIME type, default color space and
++    // nine-patch padding at construction instead of querying them later.
++    jstring mimeType = getMimeTypeAsJavaString(env, decoder->mCodec->getEncodedFormat());
++    auto outColorType = decoder->mCodec->computeOutputColorType(kN32_SkColorType);
++    sk_sp<SkColorSpace> outColorSpace = decoder->mCodec->computeOutputColorSpace(outColorType);
++    jobject colorSpace = GraphicsJNI::getColorSpace(env, outColorSpace.get(), outColorType);
++    jobject padding = nullptr;
++    if (isNinePatch) {
++        jclass rectClass = env->FindClass("android/graphics/Rect");
++        padding = env->NewObject(rectClass, env->GetMethodID(rectClass, "<init>", "()V"));
++        env->DeleteLocalRef(rectClass);
++        reinterpret_cast<NinePatchPeeker*>(decoder->mPeeker.get())->getPadding(env, padding);
++    }
+     return env->NewObject(gImageDecoder_class, gImageDecoder_constructorMethodID,
+                           reinterpret_cast<jlong>(decoder), decoder->width(), decoder->height(),
+-                          animated, isNinePatch);
++                          animated, isNinePatch, mimeType, colorSpace, padding);
+ }
+ 
+ // Gets the 'handle' field from a FileDescriptor object. This field is only
+@@ -273,13 +286,19 @@ jint postProcessAndRelease(JNIEnv* env, jobject jimageDecoder, std::unique_ptr<C
+     return env->CallIntMethod(jimageDecoder, gImageDecoder_postProcessMethodID, jcanvas);
+ }
+ 
++// Ruby's ImageDecoder.decodeBitmapInternal packs the boolean options into
++// one int: 1 alpha mask, 2 extended range, 4 conserve memory, 8 post-process,
++// 32 mutable, 64 unpremultiplied.
+ static jobject ImageDecoder_nDecodeBitmap(JNIEnv* env, jobject /*clazz*/, jlong nativePtr,
+-                                          jobject jdecoder, jboolean jpostProcess,
+-                                          jint targetWidth, jint targetHeight, jobject jsubset,
+-                                          jboolean requireMutable, jint allocator,
+-                                          jboolean requireUnpremul, jboolean preferRamOverQuality,
+-                                          jboolean asAlphaMask, jlong colorSpaceHandle,
+-                                          jboolean extended, jlong allocationLimit) {
++                                          jobject jdecoder, jint targetWidth, jint targetHeight,
++                                          jobject jsubset, jint allocator, jint decodeFlags,
++                                          jlong colorSpaceHandle, jlong allocationLimit) {
++    const bool asAlphaMask = decodeFlags & 1;
++    const bool extended = decodeFlags & 2;
++    const bool preferRamOverQuality = decodeFlags & 4;
++    const bool jpostProcess = decodeFlags & 8;
++    const bool requireMutable = decodeFlags & 32;
++    const bool requireUnpremul = decodeFlags & 64;
+     ATRACE_CALL();
+     auto* decoder = reinterpret_cast<ImageDecoder*>(nativePtr);
+     if (!decoder->setTargetSize(targetWidth, targetHeight)) {
+@@ -567,7 +586,7 @@ static jobject ImageDecoder_nGetSampledSize(JNIEnv* env, jobject /*clazz*/, jlon
+     return env->NewObject(gSize_class, gSize_constructorMethodID, size.width(), size.height());
+ }
+ 
+-static void ImageDecoder_nGetPadding(JNIEnv* env, jobject /*clazz*/, jlong nativePtr,
++[[maybe_unused]] static void ImageDecoder_nGetPadding(JNIEnv* env, jobject /*clazz*/, jlong nativePtr,
+                                      jobject outPadding) {
+     auto* decoder = reinterpret_cast<ImageDecoder*>(nativePtr);
+     reinterpret_cast<NinePatchPeeker*>(decoder->mPeeker.get())->getPadding(env, outPadding);
+@@ -577,12 +596,12 @@ static void ImageDecoder_nClose(JNIEnv* /*env*/, jobject /*clazz*/, jlong native
+     delete reinterpret_cast<ImageDecoder*>(nativePtr);
+ }
+ 
+-static jstring ImageDecoder_nGetMimeType(JNIEnv* env, jobject /*clazz*/, jlong nativePtr) {
++[[maybe_unused]] static jstring ImageDecoder_nGetMimeType(JNIEnv* env, jobject /*clazz*/, jlong nativePtr) {
+     auto* decoder = reinterpret_cast<ImageDecoder*>(nativePtr);
+     return getMimeTypeAsJavaString(env, decoder->mCodec->getEncodedFormat());
+ }
+ 
+-static jobject ImageDecoder_nGetColorSpace(JNIEnv* env, jobject /*clazz*/, jlong nativePtr) {
++[[maybe_unused]] static jobject ImageDecoder_nGetColorSpace(JNIEnv* env, jobject /*clazz*/, jlong nativePtr) {
+     auto* codec = reinterpret_cast<ImageDecoder*>(nativePtr)->mCodec.get();
+     auto colorType = codec->computeOutputColorType(kN32_SkColorType);
+     sk_sp<SkColorSpace> colorSpace = codec->computeOutputColorSpace(colorType);
+@@ -595,18 +614,16 @@ static const JNINativeMethod gImageDecoderMethods[] = {
+     { "nCreate",        "([BIIZLandroid/graphics/ImageDecoder$Source;)Landroid/graphics/ImageDecoder;", (void*) ImageDecoder_nCreateByteArray },
+     { "nCreate",        "(Ljava/io/InputStream;[BZLandroid/graphics/ImageDecoder$Source;)Landroid/graphics/ImageDecoder;", (void*) ImageDecoder_nCreateInputStream },
+     { "nCreate",        "(Ljava/io/FileDescriptor;JZLandroid/graphics/ImageDecoder$Source;)Landroid/graphics/ImageDecoder;", (void*) ImageDecoder_nCreateFd },
+-    { "nDecodeBitmap",  "(JLandroid/graphics/ImageDecoder;ZIILandroid/graphics/Rect;ZIZZZJZJ)Landroid/graphics/Bitmap;",
++    { "nDecodeBitmap",  "(JLandroid/graphics/ImageDecoder;IILandroid/graphics/Rect;IIJJ)Landroid/graphics/Bitmap;",
+                                                                  (void*) ImageDecoder_nDecodeBitmap },
+     { "nGetSampledSize","(JI)Landroid/util/Size;",               (void*) ImageDecoder_nGetSampledSize },
+-    { "nGetPadding",    "(JLandroid/graphics/Rect;)V",           (void*) ImageDecoder_nGetPadding },
+     { "nClose",         "(J)V",                                  (void*) ImageDecoder_nClose},
+-    { "nGetMimeType",   "(J)Ljava/lang/String;",                 (void*) ImageDecoder_nGetMimeType },
+-    { "nGetColorSpace", "(J)Landroid/graphics/ColorSpace;",      (void*) ImageDecoder_nGetColorSpace },
+ };
+ 
+ int register_android_graphics_ImageDecoder(JNIEnv* env) {
+     gImageDecoder_class = MakeGlobalRefOrDie(env, FindClassOrDie(env, "android/graphics/ImageDecoder"));
+-    gImageDecoder_constructorMethodID = GetMethodIDOrDie(env, gImageDecoder_class, "<init>", "(JIIZZ)V");
++    gImageDecoder_constructorMethodID = GetMethodIDOrDie(env, gImageDecoder_class, "<init>",
++            "(JIIZZLjava/lang/String;Landroid/graphics/ColorSpace;Landroid/graphics/Rect;)V");
+     gImageDecoder_postProcessMethodID = GetMethodIDOrDie(env, gImageDecoder_class, "postProcessAndRelease", "(Landroid/graphics/Canvas;)I");
+     gImageDecoder_isP010SupportedForHEVCMethodID =
+             GetStaticMethodIDOrDie(env, gImageDecoder_class, "isP010SupportedForHEVC", "()Z");
+diff --git a/libs/hwui/jni/MimeType.h b/libs/hwui/jni/MimeType.h
+index fdd510cfeb791af726d36c988e20d2c64f961684..6089a9f155ad848daa2ff70027f10af20f2c44c2 100644
+--- a/libs/hwui/jni/MimeType.h
++++ b/libs/hwui/jni/MimeType.h
+@@ -19,4 +19,6 @@
+ #include <cutils/compiler.h>
+ #include "SkEncodedImageFormat.h"
+ 
++namespace android {
+ ANDROID_API const char* getMimeType(SkEncodedImageFormat);
++}  // namespace android
+diff --git a/libs/hwui/jni/Paint.cpp b/libs/hwui/jni/Paint.cpp
+index 3fbd95b1d74ed7f95cf0dc19b4cd35ce20a96165..f124400eab6d671044d9aa079d83d569576affdc 100644
+--- a/libs/hwui/jni/Paint.cpp
++++ b/libs/hwui/jni/Paint.cpp
+@@ -577,6 +577,15 @@ namespace PaintGlue {
+         return result;
+     }
+ 
++    static jfloat getRunCharacterAdvance___CIIIIZI_FI_F_noRunInfo(
++            JNIEnv* env, jclass clazz, jlong paintHandle, jcharArray text, jint start, jint end,
++            jint contextStart, jint contextEnd, jboolean isRtl, jint offset, jfloatArray advances,
++            jint advancesIndex, jobject drawBounds) {
++        return getRunCharacterAdvance___CIIIIZI_FI_F(env, clazz, paintHandle, text, start, end,
++                                                     contextStart, contextEnd, isRtl, offset,
++                                                     advances, advancesIndex, drawBounds, nullptr);
++    }
++
+     static jint doOffsetForAdvance(const Paint* paint, const Typeface* typeface, const jchar buf[],
+             jint start, jint count, jint bufSize, jboolean isRtl, jfloat advance) {
+         minikin::Bidi bidiFlags = isRtl ? minikin::Bidi::FORCE_RTL : minikin::Bidi::FORCE_LTR;
+@@ -1196,6 +1205,8 @@ static const JNINativeMethod methods[] = {
+          (void*)PaintGlue::getCharArrayBounds},
+         {"nHasGlyph", "(JILjava/lang/String;)Z", (void*)PaintGlue::hasGlyph},
+         {"nGetRunAdvance", "(J[CIIIIZI)F", (void*)PaintGlue::getRunAdvance___CIIIIZI_F},
++        {"nGetRunCharacterAdvance", "(J[CIIIIZI[FILandroid/graphics/RectF;)F",
++         (void*)PaintGlue::getRunCharacterAdvance___CIIIIZI_FI_F_noRunInfo},
+         {"nGetRunCharacterAdvance",
+          "(J[CIIIIZI[FILandroid/graphics/RectF;Landroid/graphics/Paint$RunInfo;)F",
+          (void*)PaintGlue::getRunCharacterAdvance___CIIIIZI_FI_F},
+diff --git a/libs/hwui/jni/android_graphics_HardwareRenderer.cpp b/libs/hwui/jni/android_graphics_HardwareRenderer.cpp
+index 35161f70eacad16139d742a487476cd3e078b556..0458080337ff4bce950dd7c288fa5e10f9d8f508 100644
+--- a/libs/hwui/jni/android_graphics_HardwareRenderer.cpp
++++ b/libs/hwui/jni/android_graphics_HardwareRenderer.cpp
+@@ -67,6 +67,7 @@
+ #include "JvmErrorReporter.h"
+ #include "android_graphics_HardwareRendererObserver.h"
+ #include "utils/ForceDark.h"
++#include "hwui/OutOfProcessRendering.h"
+ #include "utils/SharedLib.h"
+ namespace hwui_flags = com::android::graphics::hwui::flags;
+ 
+@@ -1166,7 +1167,23 @@ static jboolean android_view_ThreadedRenderer_isWebViewOverlaysEnabled(JNIEnv* e
+ 
+ const char* const kClassPathName = "android/graphics/HardwareRenderer";
+ 
++static void android_view_ThreadedRenderer_enableOopr(JNIEnv*, jclass) {
++#if defined(__ANDROID__)
++    uirenderer::OoprClient::getInstance()->enableOutOfProcessRendering();
++#endif
++}
++
++static jboolean android_view_ThreadedRenderer_isOoprEnabled(JNIEnv*, jclass) {
++#if defined(__ANDROID__)
++    return uirenderer::OoprClient::getInstance()->isEnabled();
++#else
++    return JNI_FALSE;
++#endif
++}
++
+ static const JNINativeMethod gMethods[] = {
++        {"nEnableOopr", "()V", (void*)android_view_ThreadedRenderer_enableOopr},
++        {"nIsOoprEnabled", "()Z", (void*)android_view_ThreadedRenderer_isOoprEnabled},
+         {"nRotateProcessStatsBuffer", "()V",
+          (void*)android_view_ThreadedRenderer_rotateProcessStatsBuffer},
+         {"nSetProcessStatsBuffer", "(I)V",
+diff --git a/libs/hwui/jni/android_graphics_RenderNode.cpp b/libs/hwui/jni/android_graphics_RenderNode.cpp
+index 1ac0e79939fe999dea38b2d6d2da777397c4bf7c..b5b26cf5c114fc3709b4e7467bb10e4c36cec55a 100644
+--- a/libs/hwui/jni/android_graphics_RenderNode.cpp
++++ b/libs/hwui/jni/android_graphics_RenderNode.cpp
+@@ -22,6 +22,7 @@
+ #include <RenderNode.h>
+ #include <TreeInfo.h>
+ #include <effects/StretchEffect.h>
++#include <utils/MathUtils.h>
+ #include <gui/TraceUtils.h>
+ #include <hwui/Paint.h>
+ #include <renderthread/CanvasContext.h>
+@@ -584,6 +585,14 @@ struct {
+     jmethodID callPositionLost;
+ } gPositionListener;
+ 
++// Ruby's PositionUpdateListener takes whether the node is drawn rotated by
++// 90 or 270 degrees (its width and height swap on screen).
++static bool isRotated90or270(const Matrix4& transform) {
++    return MathUtils::isZero(transform[Matrix4::kScaleX]) &&
++           MathUtils::isZero(transform[Matrix4::kScaleY]) &&
++           !MathUtils::isZero(transform[Matrix4::kSkewX]);
++}
++
+ static void android_view_RenderNode_requestPositionUpdates(JNIEnv* env, jobject,
+         jlong renderNodePtr, jobject listener) {
+     class PositionListenerTrampoline : public RenderNode::PositionListener {
+@@ -675,7 +684,8 @@ static void android_view_RenderNode_requestPositionUpdates(JNIEnv* env, jobject,
+                         static_cast<jint>(clipBounds.fLeft), static_cast<jint>(clipBounds.fTop),
+                         static_cast<jint>(clipBounds.fRight), static_cast<jint>(clipBounds.fBottom),
+                         static_cast<jint>(props.getWidth()), static_cast<jint>(props.getHeight()),
+-                        static_cast<jboolean>(shouldDisableClip));
++                        static_cast<jboolean>(shouldDisableClip),
++                        static_cast<jboolean>(isRotated90or270(transform)));
+             }
+             if (!keepListening) {
+                 env->DeleteGlobalRef(mListener);
+@@ -897,7 +907,7 @@ int register_android_view_RenderNode(JNIEnv* env) {
+     gPositionListener.callPositionChanged = GetStaticMethodIDOrDie(
+             env, clazz, "callPositionChanged", "(Ljava/lang/ref/WeakReference;JIIII)Z");
+     gPositionListener.callPositionChanged2 = GetStaticMethodIDOrDie(
+-            env, clazz, "callPositionChanged2", "(Ljava/lang/ref/WeakReference;JIIIIIIIIIIZ)Z");
++            env, clazz, "callPositionChanged2", "(Ljava/lang/ref/WeakReference;JIIIIIIIIIIZZ)Z");
+     gPositionListener.callApplyStretch = GetStaticMethodIDOrDie(
+             env, clazz, "callApplyStretch", "(Ljava/lang/ref/WeakReference;JFFFFFFFFFF)Z");
+     gPositionListener.callPositionLost = GetStaticMethodIDOrDie(
+diff --git a/libs/hwui/libhwui.map.txt b/libs/hwui/libhwui.map.txt
+index 463582cb29f78e7a593fe08605734df88ec64f5c..fa13f91a32b62ca2b01c157ae8e53ccece2db71a 100644
+--- a/libs/hwui/libhwui.map.txt
++++ b/libs/hwui/libhwui.map.txt
+@@ -60,7 +60,7 @@ LIBHWUI_PLATFORM {
+       android::ImageDecoder::*;
+       android::uirenderer::DataSpaceToColorSpace*;
+       android::uirenderer::ColorSpaceToADataSpace*;
+-      getMimeType*;
++      android::getMimeType*;
+       SkAndroidCodec::*;
+       SkCodec::MakeFromStream*;
+       SkColorInfo::*;
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/battery/ui/composable/UnifiedBattery.kt b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/battery/ui/composable/UnifiedBattery.kt
+index f1a61333a772c90974972aaec1d3b29087ba516b..0a746fb54a0f73a7d37e61a708ea443ca682ffc4 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/battery/ui/composable/UnifiedBattery.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/battery/ui/composable/UnifiedBattery.kt
+@@ -17,6 +17,7 @@
+ package com.android.systemui.statusbar.pipeline.battery.ui.composable
+ 
+ import android.graphics.Rect
++import android.os.SystemProperties
+ import androidx.compose.foundation.Canvas
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.runtime.Composable
+@@ -167,6 +168,9 @@ fun UnifiedBattery(
+     isDarkProvider: () -> IsAreaDark,
+     modifier: Modifier,
+ ) {
++    // The unified icon is separate from the status icon block list.
++    if (remember { SystemProperties.getBoolean("ro.config.batteryless", false) }) return
++
+     var bounds by remember { mutableStateOf(Rect()) }
+ 
+     val colorProvider = {

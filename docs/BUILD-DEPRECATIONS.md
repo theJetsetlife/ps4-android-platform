@@ -1,5 +1,23 @@
 # Compiler diagnostics: PS4 product builds
 
+## Product 35 · 20 December
+
+The incremental Android build passed. The completed log recorded the
+following upstream diagnostics. Counts refer to occurrences in this build.
+
+* R8 reported 1,991 duplicate program and library type definitions across
+  ExtServices-sminus (1,453), Photopicker (532), HealthConnectController
+  (5) and EyeDropper (1). Review the libraries on each app's classpath.
+* R8 also reported a missing GenericDocument reference in WebAppTemplate
+  and AppFunctionContext in Settings. Compilation passed. The affected
+  app paths still need runtime checks.
+* AAPT2 reported 19 duplicate definitions in the generated framework-res
+  manifest and three generated external Android IDs in QuickSearchBox's
+  searchable_item_preference.xml.
+* Mesa's meson.build line 599 used the compiler default for the TLS dialect.
+  Meson flagged the list form of shared_library name_prefix for future
+  deprecation. Neither diagnostic stopped the graphics build.
+
 ## Product 27 build · 19 December
 
 The incremental `m -j6 droid` target completed successfully in 56m59s

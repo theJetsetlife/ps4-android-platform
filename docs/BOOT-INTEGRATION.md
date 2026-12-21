@@ -70,7 +70,7 @@ Before generation, specify expected components, headers, sizes, partition limits
 
 Use the verified native Android targets. Let Soong/Kati/Ninja own outputs. Record exit status, logs and hashes, unpack each image with the pinned tools, inspect AVB metadata and compare the contents and repeat-build results with the contract. A successful `m bootimage` alone cannot establish loader acceptance.
 
-Static artifact inspection comes before runtime checks. QEMU is optional, secondary verification and cannot establish PS4 hardware support. The user has authorized a physical retest of this SSD, scoped to whether Android reaches the startup menu. The retest after the 18 December write is pending. Full desktop testing remains a separate stage. A kernel build, Android boot image, kernel init log, SurfaceFlinger startup and visible physical desktop are separate milestones.
+Static artifact inspection comes before runtime checks. QEMU is optional, secondary verification and cannot establish PS4 hardware support. The user has authorized a physical retest of this SSD, scoped to whether Android reaches the startup menu. Product 33 reached the launcher. Product 35 desktop testing remains a separate stage. A kernel build, Android boot image, kernel init log, SurfaceFlinger startup and visible physical desktop are separate milestones.
 
 ## USB debugging
 
@@ -113,6 +113,14 @@ The AOSP example gadget HAL names a DWC3 controller and must not be copied
 as the PS4 controller identity.
 
 ## Current gate status
+
+Product 33 completed setup on the Slim. Product 34 passed image verification
+and served as the comparison build. Product 35 passed packaging and
+desktop resource verification. See the [Product 35 handoff](HANDOFF.md)
+and [replay guide](../reproduce/product35/README.md) before the next test.
+A packaged image still needs readback and a separate console boot.
+
+### Earlier boot evidence
 
 Product 28 lost signal on its first attempt. The
 [diagnostic kernel](HANDOFF.md#product-28-diagnostic) scheduled AMDGPU after
@@ -285,13 +293,23 @@ python3 -B tools/package_ps4.py "$ANDROID_BUILD_TOP" "$NVME_OUT" "$PS4_KERNEL_SH
 The compact image is 19,858,980,864 bytes on 512-byte sectors. It contains a
 1.75 GiB ext4 seed at the last physical partition. A raw copy alone retains
 that partition size. Before installation, prepare a local sparse regular file
-for the exact disk capacity. This step sets a 32 GiB userdata partition and
+for the exact disk capacity. By default this sets a 32 GiB userdata partition and
 relocates the backup GPT. Android runs `resize2fs` before mounting `/data`.
 The preparation tool accepts regular files only and never writes a device.
 
 ```sh
 python3 -B tools/prepare_ps4_target.py "$STAGE/ps4-android17-cp2a-eng.raw" "$RAW_SHA256" "$DISK_BYTES" "$LOCAL_TARGET"
 ```
+
+Append `--prompt` to choose a custom size interactively, or pass
+`--data-gib 73` for a specific whole GiB value. The tool calculates
+the maximum after fixed partitions and the secondary GPT. It caps the
+size below 16 TiB for the seed's 32-bit ext4 block count. The smallest
+accepted size, 2 GiB, only guarantees room for the seed. Allow additional
+space for setup, app data and updates. Unallocated space remains free.
+Host tests grew copies of the Product 34 seed to 2, 73 and 216 GiB and
+verified block counts and ext4 consistency. Console initialization still
+needs testing. This utility prepares a file and never flashes the SSD.
 
 Obtain the digest from the verified packaging record. Keep the local target,
 private Ruby payloads and any diagnostic volume off public distribution.

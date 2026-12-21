@@ -1,6 +1,10 @@
 # PS4 Googlebook architecture
 
-Updated 19 December 2026. This repository contains the PS4 device layer. The Android 17 and ACK checkouts live separately.
+The [Product 35 source replay](../reproduce/product35/README.md) covers the
+Android 17 project revisions, PS4 framework and kernel changes and inputs
+needed for the desktop. The Android and ACK checkouts live separately.
+See the [desktop audit](RUBY-DESKTOP.md#product-34-desktop-audit-and-product-35-corrections)
+for how WindowManager, SystemUI and Quickstep determine taskbar availability.
 
 ## Product and source boundaries
 

@@ -39,6 +39,23 @@ class BootMediaTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             pack.table(compact)
 
+    @unittest.skipUnless(shutil.which("sfdisk") and shutil.which("sgdisk"), "GPT tools required")
+    def test_custom_userdata(self):
+        size = 250059350016
+        maximum = pack.max_data_gib(size)
+        self.assertEqual(maximum, 216)
+        self.assertEqual(pack.max_data_gib(20 * 1024 * pack.GIB), 16383)
+        for gib in (2, 73, maximum):
+            path = self.root / str(gib)
+            layout = pack.table(path, disk_bytes=size, userdata=gib * pack.GIB)
+            self.assertEqual(layout[0]["size"] * pack.SECTOR, gib * pack.GIB)
+            self.assertEqual(path.stat().st_size, size)
+        for bad in (0, pack.GIB, 3 * pack.GIB + 512, (maximum + 1) * pack.GIB):
+            path = self.root / "invalid"
+            with self.assertRaisesRegex(ValueError, "capacity"):
+                pack.table(path, disk_bytes=size, userdata=bad)
+            self.assertFalse(path.exists())
+
     def test_loader_arguments(self):
         import hashlib
         from unittest.mock import patch

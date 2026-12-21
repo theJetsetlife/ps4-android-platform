@@ -14,10 +14,13 @@
 static int validate_layout(const struct ps4_scanout_buffer *b) {
     if (!b || !b->width || !b->height)
         return -EINVAL;
-    /* Only the two formats the legacy DCE primary plane advertises. RGBA-ordered
-     * buffers never reach the kernel directly; they are converted first. */
+    /* The 32-bit linear orders the DCE primary plane can scan out. The BGR
+     * orders need the GRPH red and blue crossbars, which a kernel that
+     * advertises them on the plane sets up at no cost; ADDFB2 rejects them on
+     * a kernel that does not, and the caller converts instead. */
     if (b->modifier != DRM_FORMAT_MOD_LINEAR ||
-        (b->format != DRM_FORMAT_XRGB8888 && b->format != DRM_FORMAT_ARGB8888))
+        (b->format != DRM_FORMAT_XRGB8888 && b->format != DRM_FORMAT_ARGB8888 &&
+         b->format != DRM_FORMAT_XBGR8888 && b->format != DRM_FORMAT_ABGR8888))
         return -EOPNOTSUPP;
     uint64_t row = (uint64_t)b->width * 4;
     if (b->pitch < row || b->offset > b->allocation_bytes)
@@ -222,8 +225,6 @@ int ps4_import_framebuffer(int kms_fd, int dma_buf_fd,
     *result = (struct ps4_import_result){0};
     if (kms_fd < 0 || dma_buf_fd < 0 || !layout || layout->handle)
         return -EINVAL;
-    if (layout->format == DRM_FORMAT_ABGR8888 || layout->format == DRM_FORMAT_XBGR8888)
-        return make_converter(kms_fd, dma_buf_fd, layout, result);
     int status = validate_layout(layout);
     if (status)
         return status;
@@ -245,5 +246,15 @@ int ps4_import_framebuffer(int kms_fd, int dma_buf_fd,
     struct drm_gem_close close_request = {.handle = prime.handle};
     if (ioctl(kms_fd, DRM_IOCTL_GEM_CLOSE, &close_request) < 0)
         result->cleanup_error = -errno;
+
+    /* ADDFB2 is the authoritative test of what the plane accepts. A kernel
+     * whose primary plane advertises the BGR orders scans this buffer out
+     * directly and no copy is needed; one that rejects it gets a converted
+     * ARGB copy per frame instead. */
+    if (status && (layout->format == DRM_FORMAT_ABGR8888 ||
+                   layout->format == DRM_FORMAT_XBGR8888)) {
+        *result = (struct ps4_import_result){0};
+        return make_converter(kms_fd, dma_buf_fd, layout, result);
+    }
     return status;
 }

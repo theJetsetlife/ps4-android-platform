@@ -1,0 +1,22 @@
+diff --git a/jni/FuseDaemon.cpp b/jni/FuseDaemon.cpp
+index 1a506ec9337256efe609e24770e99aa77e07f549..8c55d492877c6435a225c66da411f6898ad4a85e 100644
+--- a/jni/FuseDaemon.cpp
++++ b/jni/FuseDaemon.cpp
+@@ -2580,7 +2580,7 @@ void FuseDaemon::InvalidateFuseDentryCache(const std::string& path) {
+         }
+ 
+         if (!name.empty()) {
+-            std::thread t([=]() { fuse_inval(fuse->se, parent, child, name, path); });
++            std::thread t([=, this]() { fuse_inval(fuse->se, parent, child, name, path); });
+             t.detach();
+         }
+     } else {
+@@ -2606,7 +2606,7 @@ void FuseDaemon::MarkPathAsDeletedAndInvalidateFuseDentry(const std::string& pat
+         }
+ 
+         if (!name.empty()) {
+-            std::thread t([=]() { fuse_inval(fuse->se, parent, child, name, path); });
++            std::thread t([=, this]() { fuse_inval(fuse->se, parent, child, name, path); });
+             t.detach();
+         }
+     } else {

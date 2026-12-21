@@ -1,0 +1,13 @@
+diff --git a/lib/fuse.c b/lib/fuse.c
+index 861716890a582b61e267ccc50d43929f4c2d407d..28b35db05a87fc43d378025f75aeaa04502b2e14 100644
+--- a/lib/fuse.c
++++ b/lib/fuse.c
+@@ -2633,7 +2633,7 @@ static void fuse_lib_lookup(fuse_req_t req, fuse_ino_t parent,
+ 			    const char *name)
+ {
+ 	struct fuse *f = req_fuse_prepare(req);
+-	struct fuse_entry_param e;
++	struct fuse_entry_param e = {0};
+ 	char *path;
+ 	int err;
+ 	struct node *dot = NULL;

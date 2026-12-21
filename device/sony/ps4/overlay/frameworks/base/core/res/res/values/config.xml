@@ -1,0 +1,8 @@
+<resources>
+    <!-- The only display is an external HDMI desktop. -->
+    <bool name="config_isDesktopModeSupported">true</bool>
+    <bool name="config_enterDesktopByDefaultOnFreeformDisplay">true</bool>
+    <!-- SystemUI requires a navigation surface before Quickstep can create the taskbar. -->
+    <bool name="config_showNavigationBar">true</bool>
+    <bool name="config_showHomeBehindDesktop">true</bool>
+</resources>

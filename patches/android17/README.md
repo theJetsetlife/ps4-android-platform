@@ -196,3 +196,13 @@ surface warnings. Use the completed log and
 by source owner and verify proposed replacements against the same Android 17
 revision. Do not bulk-edit upstream framework APIs without checking their
 behavior and compatibility.
+
+## Ruby remote animation targets
+
+Apply [ruby-remote-animation-target.patch](ruby-remote-animation-target.patch)
+in AOSP frameworks/base at 94b4c163b7dfe5ce3607f7bb8456f9573f7de57d.
+Product 33 recorded ten NexusLauncher crashes on the missing public float
+`RemoteAnimationTarget.cornerRadius`. Ruby 17068098 reads and writes that
+float immediately after rotationChange. Preserve that order and rebuild
+the framework as a unit. The PS4 defaults to square targets. Retest
+Recents and returning Home repeatedly on the rebuilt image.

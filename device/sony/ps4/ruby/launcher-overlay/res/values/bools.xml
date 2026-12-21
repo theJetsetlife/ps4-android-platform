@@ -1,0 +1,7 @@
+<resources>
+    <!-- Match NexusLauncherOverlayDesktop from Ruby 17068098. -->
+    <bool name="desktop_form_factor">true</bool>
+    <bool name="apps_list_pref_two_lines_toggle">true</bool>
+    <bool name="pref_add_icon_to_home_default">false</bool>
+    <bool name="reduce_workspace_blur_usage">true</bool>
+</resources>

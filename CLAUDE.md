@@ -10,13 +10,13 @@ service state determine whether the job is still active.
 
 ## First session on the build host
 
-1. Check [job ownership](BUILDING.md#nvme-resume), the latest
-   `work/product29.log` and `work/product29-verify.log`, and the user
-   services `ps4-product29` and `ps4-verify29`. Keep the NVMe output.
-2. Match the running vbmeta digest to the packaging record. Product 28
-   diagnostic reached Ruby welcome and exposed launcher, power and Wi-Fi
-   failures. Keep the no-SAMU diagnostic kernel. Follow the
-   [acceptance checks](docs/HANDOFF.md#product-29-acceptance).
+1. Check [job ownership](BUILDING.md#nvme-resume), the current
+   `work/product35-desktop.log`, `work/product35-verify.log` and
+   `ps4-product35-after34.service`. Preserve the NVMe output.
+2. Read the [Product 35 replay guide](reproduce/product35/README.md).
+   Match the running vbmeta digest to the packaging record. Keep the
+   no-SAMU kernel. Test desktop navigation, app drawer, Recents and
+   display stability on the Slim after the operator transfers the SSD.
 3. Check where the single SSD is connected before choosing diagnostics.
    On the laptop use offline evidence only. On the PS4 use authorized
    runtime diagnostics. Verify the target identity, payloads, loader and

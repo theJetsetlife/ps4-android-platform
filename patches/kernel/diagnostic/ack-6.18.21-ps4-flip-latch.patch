@@ -1,0 +1,148 @@
+Subject: [PATCH] drm/amdgpu: defer pending PS4 DCE8 page flips until latch
+
+Replace the scanout sampler on the same base. Recheck pending flips
+at vblank while retaining the DRM event and previous framebuffer.
+
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+@@ -491,6 +491,9 @@
+ 	struct dma_fence		**shared;
+ 	struct dma_fence_cb		cb;
+ 	bool				async;
++#ifdef CONFIG_X86_PS4
++	bool				ps4_flip_deferred;
++#endif
+ };
+ 
+ /*
+--- a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
+@@ -3178,6 +3178,65 @@
+ 	return 0;
+ }
+ 
++/* The flip IRQ and vblank retry serialize with submission on event_lock. */
++static void dce_v8_0_finish_flip(struct amdgpu_device *adev, unsigned int crtc_id,
++				 bool vblank)
++{
++	struct amdgpu_crtc *amdgpu_crtc = adev->mode_info.crtcs[crtc_id];
++	struct amdgpu_flip_work *works;
++	unsigned long flags;
++
++	if (!amdgpu_crtc)
++		return;
++
++	spin_lock_irqsave(&adev_to_drm(adev)->event_lock, flags);
++	works = amdgpu_crtc->pflip_works;
++	if (amdgpu_crtc->pflip_status != AMDGPU_FLIP_SUBMITTED || !works) {
++		if (!vblank)
++			DRM_DEBUG_DRIVER("amdgpu_crtc->pflip_status = %d != "
++					 "AMDGPU_FLIP_SUBMITTED(%d)\n",
++					 amdgpu_crtc->pflip_status, AMDGPU_FLIP_SUBMITTED);
++		goto unlock;
++	}
++
++#ifdef CONFIG_X86_PS4
++	/* Never substitute an unrelated vblank for a missing flip IRQ. */
++	if (vblank && !works->ps4_flip_deferred)
++		goto unlock;
++
++	if (!crtc_id && !works->async &&
++	    (adev->asic_type == CHIP_LIVERPOOL || adev->asic_type == CHIP_GLADIUS)) {
++		/* Keep both the old BO and our vblank reference until latch. */
++		if (RREG32(mmGRPH_UPDATE) & GRPH_UPDATE__GRPH_SURFACE_UPDATE_PENDING_MASK) {
++			if (!works->ps4_flip_deferred)
++				pr_info_ratelimited("PS4 DCE8 deferred pending flip\n");
++			works->ps4_flip_deferred = true;
++			goto unlock;
++		}
++		if (works->ps4_flip_deferred)
++			pr_info_ratelimited("PS4 DCE8 latched on %s\n",
++					    vblank ? "vblank" : "flip IRQ");
++	}
++#endif
++
++	/* page flip completed. clean up */
++	amdgpu_crtc->pflip_status = AMDGPU_FLIP_NONE;
++	amdgpu_crtc->pflip_works = NULL;
++
++	/* wakeup usersapce */
++	if (works->event)
++		drm_crtc_send_vblank_event(&amdgpu_crtc->base, works->event);
++
++	spin_unlock_irqrestore(&adev_to_drm(adev)->event_lock, flags);
++
++	drm_crtc_vblank_put(&amdgpu_crtc->base);
++	schedule_work(&works->unpin_work);
++	return;
++
++unlock:
++	spin_unlock_irqrestore(&adev_to_drm(adev)->event_lock, flags);
++}
++
+ static int dce_v8_0_crtc_irq(struct amdgpu_device *adev,
+ 			     struct amdgpu_irq_src *source,
+ 			     struct amdgpu_iv_entry *entry)
+@@ -3196,6 +3255,11 @@
+ 
+ 		if (amdgpu_irq_enabled(adev, source, irq_type)) {
+ 			drm_handle_vblank(adev_to_drm(adev), crtc);
++#ifdef CONFIG_X86_PS4
++			if (!crtc && (adev->asic_type == CHIP_LIVERPOOL ||
++				      adev->asic_type == CHIP_GLADIUS))
++				dce_v8_0_finish_flip(adev, crtc, true);
++#endif
+ 		}
+ 		DRM_DEBUG("IH: D%d vblank\n", crtc + 1);
+ 		break;
+@@ -3242,13 +3306,7 @@
+ 				struct amdgpu_irq_src *source,
+ 				struct amdgpu_iv_entry *entry)
+ {
+-	unsigned long flags;
+-	unsigned crtc_id;
+-	struct amdgpu_crtc *amdgpu_crtc;
+-	struct amdgpu_flip_work *works;
+-
+-	crtc_id = (entry->src_id - 8) >> 1;
+-	amdgpu_crtc = adev->mode_info.crtcs[crtc_id];
++	unsigned int crtc_id = (entry->src_id - 8) >> 1;
+ 
+ 	if (crtc_id >= adev->mode_info.num_crtc) {
+ 		DRM_ERROR("invalid pageflip crtc %d\n", crtc_id);
+@@ -3260,34 +3318,7 @@
+ 		WREG32(mmGRPH_INTERRUPT_STATUS + crtc_offsets[crtc_id],
+ 		       GRPH_INTERRUPT_STATUS__GRPH_PFLIP_INT_CLEAR_MASK);
+ 
+-	/* IRQ could occur when in initial stage */
+-	if (amdgpu_crtc == NULL)
+-		return 0;
+-
+-	spin_lock_irqsave(&adev_to_drm(adev)->event_lock, flags);
+-	works = amdgpu_crtc->pflip_works;
+-	if (amdgpu_crtc->pflip_status != AMDGPU_FLIP_SUBMITTED) {
+-		DRM_DEBUG_DRIVER("amdgpu_crtc->pflip_status = %d != "
+-						"AMDGPU_FLIP_SUBMITTED(%d)\n",
+-						amdgpu_crtc->pflip_status,
+-						AMDGPU_FLIP_SUBMITTED);
+-		spin_unlock_irqrestore(&adev_to_drm(adev)->event_lock, flags);
+-		return 0;
+-	}
+-
+-	/* page flip completed. clean up */
+-	amdgpu_crtc->pflip_status = AMDGPU_FLIP_NONE;
+-	amdgpu_crtc->pflip_works = NULL;
+-
+-	/* wakeup usersapce */
+-	if (works->event)
+-		drm_crtc_send_vblank_event(&amdgpu_crtc->base, works->event);
+-
+-	spin_unlock_irqrestore(&adev_to_drm(adev)->event_lock, flags);
+-
+-	drm_crtc_vblank_put(&amdgpu_crtc->base);
+-	schedule_work(&works->unpin_work);
+-
++	dce_v8_0_finish_flip(adev, crtc_id, false);
+ 	return 0;
+ }
+ 
