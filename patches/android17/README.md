@@ -8,6 +8,25 @@ It maps private framework booleans consumed by the signed launcher,
 keeps a passive navigation bar from taking keyboard focus and enters
 desktop mode on an eligible PC without requiring an integrated touchpad.
 
+## VM stop callback candidate
+
+[virtualization-vm-stop.patch](virtualization-vm-stop.patch) applies at
+`packages/modules/Virtualization` revision
+`22f1c9ee92b146e10c8f5e71338618f77ab1631e`. The VM death callback passed
+the translated stop reason as a context ID. A normal death could then skip
+resource cleanup, and the app received the raw service enum. Pass the CID
+first and deliver the translated reason to both handlers. The service's
+HOST_SHUTDOWN value 18 maps to STOP_REASON_UNKNOWN in this API.
+Preserve the public -1 sentinel passed directly by both Binder death
+recipients. The host regression exercised this case too.
+
+All nine Java inputs compiled in isolation with Product 36's classpath and
+Error Prone flags. The argument-selection diagnostic cleared. A host harness
+using the two source methods rejected a stale CID, cleaned up the current VM
+once and delivered the translated reason. This patch is separate from the
+Product 36 replay. Test VM shutdown, duplicate notifications and restart in
+the next integration before claiming runtime coverage.
+
 ## PS4 release ART selection
 
 Apply [ps4-release-art.patch](ps4-release-art.patch) from AOSP

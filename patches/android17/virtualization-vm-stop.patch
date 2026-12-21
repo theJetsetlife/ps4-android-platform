@@ -1,0 +1,23 @@
+--- a/libs/framework-virtualization/src/android/system/virtualmachine/VirtualMachine.java
++++ b/libs/framework-virtualization/src/android/system/virtualmachine/VirtualMachine.java
+@@ -2844,8 +2844,8 @@
+             int translatedReason = getTranslatedReason(reason);
+             executeCallback(
+                     (cb, vm) -> {
+-                        vm.handleStopped(translatedReason, cid);
+-                        cb.onStopped(vm, reason);
++                        vm.handleStopped(cid, translatedReason);
++                        cb.onStopped(vm, translatedReason);
+                     });
+         }
+
+@@ -2871,6 +2871,9 @@
+         @VirtualMachineCallback.StopReason
+         private int getTranslatedReason(int reason) {
+             switch (reason) {
++                // Binder death recipients above send this public sentinel directly.
++                case STOP_REASON_VIRTUALIZATION_SERVICE_DIED:
++                    return STOP_REASON_VIRTUALIZATION_SERVICE_DIED;
+                 case DeathReason.INFRASTRUCTURE_ERROR:
+                     return STOP_REASON_INFRASTRUCTURE_ERROR;
+                 case DeathReason.KILLED:
