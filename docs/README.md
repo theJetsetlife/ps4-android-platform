@@ -11,6 +11,7 @@
 | Resume a build | [Job ownership](../BUILDING.md#nvme-resume) · [Output mapping](../BUILDING.md#output-directory-for-every-build) · [Incremental images](../BUILDING.md#incremental-image-build) |
 | Investigate a warning | [Compiler diagnostics](BUILD-DEPRECATIONS.md) · [Android patch history](../patches/android17/README.md) |
 | Check the loader and disk | [Boot integration](BOOT-INTEGRATION.md) · [Private packaging](BOOT-INTEGRATION.md#packaging-a-private-test-image) |
+| OpenBook desktop and Linux 7.3 kernel candidate | [Integration revision](OPENBOOK-7.3-INTEGRATION.md) |
 
 ## Understand the platform
 

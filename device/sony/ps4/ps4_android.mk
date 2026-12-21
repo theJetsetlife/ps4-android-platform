@@ -40,6 +40,17 @@ PRODUCT_CHARACTERISTICS := desktop
 PRODUCT_PACKAGE_OVERLAYS += device/sony/ps4/overlay
 PRODUCT_COPY_FILES += device/sony/ps4/display_settings.xml:$(TARGET_COPY_OUT_VENDOR)/etc/display_settings.xml
 
+# OpenBook's Android 17 desktop behavior composes with Ruby's existing launcher.
+PRODUCT_PACKAGES += \
+    Ps4DesktopFrameworkOverlay \
+    Ps4DesktopSystemUIOverlay \
+    android.hardware.camera.provider-V1-external-service
+PRODUCT_RELEASE_CONFIG_MAPS += device/sony/ps4/desktop/release/release_config_map.textproto
+DEVICE_MANIFEST_FILE += device/sony/ps4/desktop/camera/manifest.xml
+PRODUCT_COPY_FILES += \
+    device/sony/ps4/desktop/camera/external_camera_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/external_camera_config.xml \
+    frameworks/native/data/etc/android.hardware.camera.external.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.external.xml
+
 PRODUCT_NAME := ps4_android
 PRODUCT_DEVICE := ps4
 PRODUCT_BRAND := Android
@@ -49,9 +60,10 @@ PRODUCT_MODEL := PlayStation 4
 PRODUCT_SHIPPING_API_LEVEL := 37
 DEVICE_MANIFEST_FILE += device/sony/ps4/manifest.xml
 
-# The Ruby animation is proportionally scaled for the PS4's 1920x1080 output.
+# Use the OpenBook boot animation while keeping Ruby's launcher and Google apps.
 PRODUCT_COPY_FILES += \
-    device/sony/ps4/ruby/bootanimation.zip:$(TARGET_COPY_OUT_PRODUCT)/media/bootanimation.zip
+    device/sony/ps4/desktop/media/bootanimation.zip:$(TARGET_COPY_OUT_PRODUCT)/media/bootanimation.zip \
+    device/sony/ps4/kernel/prebuilt-7.3/bzImage:kernel
 
 # Vendor and ODM share system.img. Include their policy in the image file
 # list and supply the framework services required by frozen VINTF matrices.
@@ -138,6 +150,10 @@ $(call inherit-product, hardware/interfaces/audio/aidl/default/audio_effects.mk)
 PRODUCT_COPY_FILES += \
     device/sony/ps4/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/bluetooth_with_le_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_with_le_audio_policy_configuration_7_0.xml
+
+# AVF provides Android's Terminal app and the Linux VM runtime. VM start still
+# depends on the booted kernel exposing working /dev/kvm on this PS4.
+$(call inherit-product, packages/modules/Virtualization/apex/product_packages.mk)
 
 PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.egl=mesa \

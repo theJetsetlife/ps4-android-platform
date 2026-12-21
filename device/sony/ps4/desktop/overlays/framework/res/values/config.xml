@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- OpenBook desktop configuration, adapted for the PS4 product. -->
+<resources>
+    <bool name="config_isDesktopModeSupported">true</bool>
+    <bool name="config_canInternalDisplayHostDesktops">true</bool>
+    <bool name="config_enterDesktopByDefaultOnFreeformDisplay">true</bool>
+    <bool name="config_showHomeBehindDesktop">true</bool>
+    <bool name="config_showNavigationBar">true</bool>
+    <integer name="config_navBarInteractionMode">2</integer>
+    <bool name="config_showGesturalNavigationHints">true</bool>
+    <bool name="config_allowPresentationOnInternalDisplay">true</bool>
+    <bool name="config_supportsCamToggle">true</bool>
+    <bool name="config_supportsMicToggle">true</bool>
+    <bool name="config_disableLockscreenByDefault">true</bool>
+    <bool name="config_useRoundIcon">true</bool>
+    <string name="config_icon_mask" translatable="false">"M50,0 A50,50 0 1,1 50,100 A50,50 0 1,1 50,0 Z"</string>
+    <item name="config_wallpaperDimAmount" format="float" type="dimen">0</item>
+</resources>

@@ -1,0 +1,20 @@
+// Copyright (C) 2026 The OpenBook Authors. SPDX-License-Identifier: Apache-2.0
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+runtime_resource_overlay {
+    name: "Ps4DesktopFrameworkOverlay",
+    manifest: "overlays/framework/AndroidManifest.xml",
+    resource_dirs: ["overlays/framework/res"],
+    product_specific: true,
+    sdk_version: "current",
+}
+
+runtime_resource_overlay {
+    name: "Ps4DesktopSystemUIOverlay",
+    manifest: "overlays/systemui/AndroidManifest.xml",
+    resource_dirs: ["overlays/systemui/res"],
+    product_specific: true,
+    sdk_version: "current",
+}

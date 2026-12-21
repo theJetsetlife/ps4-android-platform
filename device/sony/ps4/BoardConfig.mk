@@ -58,6 +58,8 @@ BOARD_KERNEL_CMDLINE += console=tty0 panic=0 ignore_loglevel loglevel=8 \
     androidboot.slot_suffix=_a androidboot.force_normal_boot=1 \
     androidboot.verifiedbootstate=orange androidboot.veritymode=enforcing \
     androidboot.selinux=enforcing \
+    androidboot.hypervisor.vm.supported=1 \
+    androidboot.hypervisor.protected_vm.supported=0 \
     androidboot.boot_part_uuid=461befee-a437-4cde-9d9d-b3d8a7d3f5a1
 
 # Build the read-only system payload using the Ruby filesystem format.
