@@ -16,7 +16,16 @@ Product 36 tests a one-time inherited CRTC reset before the first frame,
 a narrow navigation-bar focus correction, desktop entry without a touchpad
 on eligible PC products and ten Ruby launcher boolean ID mappings. Verify
 initial HDMI placement, taskbar popups, typing, app drawer, freeform windows
-and Recents with Quickstep enabled. The image and hardware results are pending.
+and Recents with Quickstep enabled. The build passed on December 20, with 136 host tests and ten graphics
+tests passing. The installed-image check verified all twenty private resource
+IDs, the HDMI policy and the launcher overlay. AVB verified the boot and
+init_boot hashes and system hashtree. See [the hashes](../reproduce/product36/reference-images.json).
+Match the next boot to vbmeta digest
+`63fadbd55ac7c9f44bb359a315e384a38e3b474e9410d4742a9a78e5575ad97d`.
+The clean installation passed readback of all seven target partitions.
+The data filesystem grew to 32 GiB. Both ext4 checks, the EFI filesystem,
+the four loader files and the unchanged GPT passed verification. The
+operator controls transfer to the Slim. Console testing is pending.
 
 Play showed an unavailable-device message. The app was unnamed and its
 catalog filters are unknown. ARM-only native apps cannot install on this

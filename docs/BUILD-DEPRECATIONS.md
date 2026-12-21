@@ -1,5 +1,20 @@
 # Compiler diagnostics: PS4 product builds
 
+## Product 36 · 20 December
+
+The image build succeeded. The combined log contained 7,390 lines with
+lowercase `warning:`, including 5,514 under frameworks/base and 1,042 under
+packages/apps. These are occurrences, including repeated module variants.
+The two warnings in DesktopDisplayModeController.kt concern the future
+Kotlin annotation target at lines 70 and 71. The new desktop branch compiled.
+
+The VM death callback warning identified a real argument reversal. The
+[isolated correction](../patches/android17/README.md#vm-stop-callback-candidate)
+cleared that diagnostic. It is outside Product 36. The candidate compile
+still produced 39 warnings. Missing references to GenericDocument and
+AppFunctionContext also recur in the product log. Keep runtime coverage
+for web app shortcuts and Settings on the hardware checklist.
+
 ## Product 35 · 20 December
 
 The incremental Android build passed. The completed log recorded the

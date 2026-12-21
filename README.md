@@ -14,8 +14,10 @@ a vertically wrapped HDMI image. The desktop still looked like a tablet,
 and Quickstep captured keyboard focus during setup and in Chrome. Disabling
 its interaction service temporarily restored typing.
 
-**Product 36 is in development.** It addresses display startup, keyboard
-focus and Ruby desktop selection. ARM64-only apps remain unsupported.
+**Product 36 built and passed image verification.** It addresses display
+startup, keyboard focus and Ruby desktop selection. All 136 host tests and
+10 graphics tests passed. See the [private image hashes](reproduce/product36/reference-images.json).
+Physical confirmation on the Slim is pending. ARM64-only apps remain unsupported.
 An [ARM64 Binder exchange](tools/arm64_binder/README.md) passed in a VM.
 The native bridge still needs app and hardware testing.
 

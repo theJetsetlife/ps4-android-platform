@@ -124,6 +124,18 @@ conditioner failed during startup and remains unresolved. See the
 for the keyboard, desktop and HDMI corrections under test.
 A packaged image still needs readback and a separate console boot.
 
+### Product 35 startup helpers
+
+The init log recorded three nonzero one-shot exits before a successful
+boot. The postinstall mount reported a missing system_b. Android's
+cppreopts script exits 1 without the system-other-odex-marker. The
+kcmdlinectrl update-props path returns 1 on a failed misc read. Its
+bootloader_message helper requires a /misc fstab entry, which this product
+lacks even though the GPT has a misc slot. misctrl uses the same helper,
+and its status alone cannot identify the exact failing check. Capture logd
+before drawing further conclusions. Keep the existing partition contents
+untouched. These exits are separate from the prng_seeder startup failure.
+
 ### Earlier boot evidence
 
 Product 28 lost signal on its first attempt. The
