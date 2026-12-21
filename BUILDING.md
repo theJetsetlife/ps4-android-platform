@@ -1,5 +1,12 @@
 # PS4 Android build and validation
 
+## Product 36
+
+Use the [desktop replay instructions](reproduce/product36/README.md).
+They add a checked framework patch between the Product 35 source replay
+and board staging. Preserve the existing NVMe job and run the packed
+resource check on the resulting image.
+
 ## Product 35
 
 For a new checkout, follow the [source replay guide](reproduce/product35/README.md).

@@ -5,7 +5,7 @@
 #include <linux/sync_file.h>
 #include <stdarg.h>
 
-static int sets, flips, flip_error, set_error;
+static int sets, flips, flip_error, set_error, disables, disable_error;
 static int sample_active, sample_error;
 static int64_t sample_timestamp;
 
@@ -27,6 +27,13 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
         errno = sample_error;
     } else if (op == DRM_IOCTL_MODE_SETCRTC) {
         struct drm_mode_crtc *r = va_arg(ap, struct drm_mode_crtc *);
+        if (!r->mode_valid) {
+            assert(!r->count_connectors && !r->fb_id && r->crtc_id == 7);
+            ++disables;
+            va_end(ap);
+            errno = disable_error;
+            return errno ? -1 : 0;
+        }
         assert(r->count_connectors == 1 && r->crtc_id == 7);
         assert(*(uint32_t *)(uintptr_t)r->set_connectors_ptr == 8);
         assert(r->mode_valid && r->mode.hdisplay == 1920 && r->fb_id);
@@ -86,7 +93,7 @@ int main(void) {
     struct ps4_hdmi h = {.display.crtc = 7, .connector = 8};
     uint32_t old = 42;
     assert(ps4_present_hdmi(&h, 3, m, 0, 10, -1, 1, &old) == 1);
-    assert(!old && sets == 1 && !flips && h.display.current == 10);
+    assert(!old && sets == 1 && !flips && h.display.current == 10 && !disables);
     assert(ps4_present_hdmi(&h, 3, m, 0, 11, 5, 2, &old) == -EINVAL);
     assert(!flips && sets == 1);
     flip_error = EBUSY;
@@ -130,4 +137,22 @@ int main(void) {
     flip_error = 0;
     assert(!ps4_present_hdmi(&h, 3, m, 0, 15, -1, 8, &old));
     assert(h.display.pending == 15 && h.display.current == 14);
+
+    struct ps4_hdmi boot = {.display.crtc = 7, .connector = 8, .inherited_crtc = 1};
+    int prior = sets;
+    old = 42;
+    assert(ps4_present_hdmi(&boot, 3, m, 0, 16, 5, 1, &old) == -EINVAL);
+    assert(!disables && boot.inherited_crtc && sets == prior);
+    disable_error = EBUSY;
+    assert(ps4_present_hdmi(&boot, 3, m, 0, 16, -1, 1, &old) == -EBUSY);
+    assert(disables == 1 && boot.inherited_crtc && !boot.display.current && old == 42);
+    disable_error = 0;
+    set_error = EIO;
+    assert(ps4_present_hdmi(&boot, 3, m, 0, 16, -1, 1, &old) == -EIO);
+    assert(disables == 2 && !boot.inherited_crtc && !boot.display.last_cookie && old == 42);
+    set_error = 0;
+    assert(ps4_present_hdmi(&boot, 3, m, 0, 16, -1, 1, &old) == 1);
+    assert(!old && boot.display.current == 16 && sets == prior + 2);
+    assert(!ps4_present_hdmi(&boot, 3, m, 0, 17, -1, 2, &old));
+    assert(disables == 2 && boot.display.pending == 17);
 }

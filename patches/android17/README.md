@@ -1,5 +1,13 @@
 # Android 17 integration patches
 
+## Product 36 Ruby desktop integration
+
+[ruby-36-desktop.patch](ruby-36-desktop.patch) applies to the staged
+Product 35 frameworks/base tree. Use the [checked replay](../../reproduce/product36/README.md).
+It maps private framework booleans consumed by the signed launcher,
+keeps a passive navigation bar from taking keyboard focus and enters
+desktop mode on an eligible PC without requiring an integrated touchpad.
+
 ## PS4 release ART selection
 
 Apply [ps4-release-art.patch](ps4-release-art.patch) from AOSP

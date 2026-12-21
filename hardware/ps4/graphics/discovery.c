@@ -9,7 +9,7 @@
 
 static int route(int fd, const struct drm_mode_get_connector *sink,
                  const uint32_t *encoders, const uint32_t *crtcs,
-                 uint32_t count, uint32_t *selected) {
+                 uint32_t count, uint32_t *selected, int *inherited) {
     uint32_t possible = 0;
     for (uint32_t i = 0; i < sink->count_encoders; ++i) {
         struct drm_mode_get_encoder e = {.encoder_id = encoders[i]};
@@ -19,6 +19,7 @@ static int route(int fd, const struct drm_mode_get_connector *sink,
         if (e.encoder_id == sink->encoder_id && e.crtc_id) {
             for (uint32_t j = 0; j < count; ++j) {
                 if (crtcs[j] == e.crtc_id && (e.possible_crtcs & (1u << j))) {
+                    *inherited = 1;
                     *selected = e.crtc_id;
                     return 0;
                 }
@@ -69,11 +70,14 @@ static int probe(int fd, uint32_t id, const uint32_t *crtcs, uint32_t count,
         goto done;
     }
     uint32_t index, crtc;
+    int inherited = 0;
     result = ps4_select_mode(modes, nm, width, height, &index);
     if (!result)
-        result = route(fd, &s, encoders, crtcs, count, &crtc);
+        result = route(fd, &s, encoders, crtcs, count, &crtc, &inherited);
     if (!result) {
-        *output = (struct ps4_hdmi){.connector = id, .display.crtc = crtc};
+        *output = (struct ps4_hdmi){
+            .connector = id, .display.crtc = crtc, .inherited_crtc = inherited,
+        };
         *mode = modes[index];
     }
 done:

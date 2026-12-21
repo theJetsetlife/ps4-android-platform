@@ -229,6 +229,21 @@ this restore and shutdown. No synchronized recording identifies which
 events, if any, accompanied brief flashes. Keep the launcher exceptions
 separate from the display diagnosis.
 
+### Product 36 first modeset
+
+On the Slim, Product 35 cleared the visible flicker but the initial HDMI
+picture wrapped vertically. The Android capture was centered. A display
+off/reset cycle restored HDMI alignment at the same mode, pitch and
+viewport. The bridge logged training messages both before and after
+recovery, so those messages alone do not isolate the cause.
+
+The new Composer path records an active connector route during discovery.
+Once the first framebuffer is ready, it disables that inherited CRTC once
+before setting the Android mode. It skips the reset when there is no
+inherited route or an Android frame is already owned. Host tests exercise
+the ioctl order. The first cold boot must establish whether the immediate
+disable and modeset reproduce the physical recovery without a delay.
+
 ### Product 34 flip completion candidate
 
 Use [the latch patch](../patches/kernel/diagnostic/ack-6.18.21-ps4-flip-latch.patch)

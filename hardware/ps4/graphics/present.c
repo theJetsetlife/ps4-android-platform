@@ -146,6 +146,17 @@ int ps4_present_hdmi(struct ps4_hdmi *output, int fd,
     if (status)
         return status;
 
+    /* A live boot-console route can leave HDMI vertically wrapped even
+     * with a zero viewport origin. Start the first Android modeset from
+     * a disabled CRTC, only once the new frame is ready. Never disable an
+     * Android-owned framebuffer for a flip fallback or reconfiguration. */
+    if (output->inherited_crtc && !d->current && !d->last_cookie) {
+        struct drm_mode_crtc off = {.crtc_id = d->crtc};
+        if (ioctl(fd, DRM_IOCTL_MODE_SETCRTC, &off) < 0)
+            return -errno;
+        output->inherited_crtc = 0;
+    }
+
     if (d->current && !mode_changed && !output->synchronous) {
         status = submit_flip(d, fd, fb, cookie);
         if (status != -EINVAL)

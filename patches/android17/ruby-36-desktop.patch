@@ -1,0 +1,135 @@
+diff --git a/core/res/Android.bp b/core/res/Android.bp
+index 438c50aef763aca9b923db38a31314f524bf55d1..570b26f14c32494a0ed60178dcacd76f486b797f 100644
+--- a/core/res/Android.bp
++++ b/core/res/Android.bp
+@@ -128,6 +128,10 @@ android_app {
+         "--private-symbols",
+         "com.android.internal",
+
++        // Keep the signed Ruby launcher's private boolean references stable.
++        "--stable-ids",
++        "frameworks/base/core/res/ruby-17068098.ids",
++
+         // Framework doesn't need versioning since it IS the platform.
+         "--no-auto-version",
+
+diff --git a/core/res/res/values/ps4_ruby.xml b/core/res/res/values/ps4_ruby.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d49f9b9818a0acd41e7527787bbdc3f40652960
+--- /dev/null
++++ b/core/res/res/values/ps4_ruby.xml
+@@ -0,0 +1,4 @@
++<resources>
++    <bool name="config_enableSurfaceShadow">true</bool>
++    <bool name="config_freshStartOnReboot">true</bool>
++</resources>
+diff --git a/core/res/ruby-17068098.ids b/core/res/ruby-17068098.ids
+new file mode 100644
+index 0000000000000000000000000000000000000000..e6ab29853ea614b1552c8154d509ee47b2adfe45
+--- /dev/null
++++ b/core/res/ruby-17068098.ids
+@@ -0,0 +1,20 @@
++android:bool/config_carDockEnablesAccelerometer = 0x0111006e
++android:bool/config_canInternalDisplayHostDesktops = 0x01110071
++android:bool/config_enableFailedAuthLockToggle = 0x0111017c
++android:bool/config_enableGeolocationTimeZoneDetection = 0x01110180
++android:bool/config_enableAppLaunchBlur = 0x0111018a
++android:bool/config_enableBlurExpansion = 0x0111018f
++android:bool/config_enableSurfaceShadow = 0x011101bd
++android:bool/config_force_phone_globals_creation = 0x011101c5
++android:bool/config_enterDesktopByDefaultOnFreeformDisplay = 0x011101d6
++android:bool/config_freshStartOnReboot = 0x011101e8
++android:bool/config_letterboxIsEnabledForTranslucentActivities = 0x011101f2
++android:bool/config_letterboxIsHorizontalReachabilityEnabled = 0x011101f3
++android:bool/config_isDesktopModeDevOptionSupported = 0x01110208
++android:bool/config_isDesktopModeSupported = 0x01110209
++android:bool/config_silenceSensorAvailable = 0x01110263
++android:bool/config_softwareLskfRateLimiterEnforcing = 0x01110272
++android:bool/config_searchAllEntrypointsEnabledDefault = 0x0111027b
++android:bool/config_showHomeBehindDesktop = 0x0111028a
++android:bool/config_enable_a11y_magnification_single_panning = 0x01110315
++android:bool/config_honor_data_retry_timer_for_emergency_network = 0x01110316
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/desktopfirst/DesktopDisplayModeController.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/desktopfirst/DesktopDisplayModeController.kt
+index c5580da846e7be3e242998594bfa339fc3787ba5..a5491492f6aeb4d0e57f7eda830b9391ecc54913 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/desktopfirst/DesktopDisplayModeController.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/desktopfirst/DesktopDisplayModeController.kt
+@@ -21,6 +21,7 @@ import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
+ import android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED
+ import android.app.WindowConfiguration.windowingModeToString
+ import android.content.Context
++import android.content.pm.PackageManager
+ import android.hardware.devicestate.DeviceState
+ import android.hardware.devicestate.DeviceStateManager
+ import android.hardware.input.InputManager
+@@ -252,6 +253,16 @@ class DesktopDisplayModeController(
+             isDefaultDisplayDesktopEligible,
+         )
+         if (isDefaultDisplayDesktopEligible) {
++            // A stationary PC has no lid or integrated touchpad. Keep the primary
++            // desktop active while external keyboards and mice are unplugged.
++            if (
++                context.packageManager.hasSystemFeature(PackageManager.FEATURE_PC) &&
++                    context.resources.getBoolean(
++                        com.android.internal.R.bool.config_enterDesktopByDefaultOnFreeformDisplay
++                    )
++            ) {
++                return true
++            }
+             val isExtendedDisplayEnabled = isExtendedDisplayEnabled()
+             val hasExternalDisplay = hasExternalDisplay()
+             logV(
+diff --git a/services/core/java/com/android/server/wm/DisplayPolicy.java b/services/core/java/com/android/server/wm/DisplayPolicy.java
+index 34106a6389654881f793dc6ef54652a7365ed03d..c1002108ca048520903048b8a43c889981e17242 100644
+--- a/services/core/java/com/android/server/wm/DisplayPolicy.java
++++ b/services/core/java/com/android/server/wm/DisplayPolicy.java
+@@ -1022,6 +1022,19 @@ public class DisplayPolicy {
+      */
+     public void adjustWindowParamsLw(WindowState win, WindowManager.LayoutParams attrs) {
+         switch (attrs.type) {
++            case TYPE_NAVIGATION_BAR:
++                // Ruby 17068098 sets SKIP_FOCUS_ON_TOUCH and SKIP_FOCUS_DURING_SEARCH
++                // together on its idle taskbar. cp2a lacks both input features. Translate
++                // the pair into existing WM flags on add and relayout. The launcher clears
++                // both bits when a popup or text field explicitly requests focus.
++                final int skipFocusOnTouch = 1 << 6;
++                final int skipFocusDuringSearch = 1 << 7;
++                final int skipFocus = skipFocusOnTouch | skipFocusDuringSearch;
++                if ((attrs.inputFeatures & skipFocus) == skipFocus) {
++                    attrs.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
++                    attrs.flags &= ~WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
++                }
++                break;
+             case TYPE_SYSTEM_OVERLAY:
+             case TYPE_SECURE_SYSTEM_OVERLAY:
+                 // These types of windows can't receive input events.
+diff --git a/services/tests/wmtests/src/com/android/server/wm/DisplayPolicyTests.java b/services/tests/wmtests/src/com/android/server/wm/DisplayPolicyTests.java
+index f5b16f46b46d8bb11a602c84f1304751d56f1357..4b161c5a2793ad154956b547839bd386c68e724c 100644
+--- a/services/tests/wmtests/src/com/android/server/wm/DisplayPolicyTests.java
++++ b/services/tests/wmtests/src/com/android/server/wm/DisplayPolicyTests.java
+@@ -299,6 +299,26 @@ public class DisplayPolicyTests extends WindowTestsBase {
+         assertFalse(wpc.isShowingUiWhileDozing());
+     }
+
++    @Test
++    public void testRubyTaskbarFocusOnRelayout() {
++        final DisplayPolicy policy = mDisplayContent.getDisplayPolicy();
++        final WindowState bar = newWindowBuilder("Taskbar",
++                WindowManager.LayoutParams.TYPE_NAVIGATION_BAR).build();
++        final WindowManager.LayoutParams attrs = bar.mAttrs;
++        for (int features : new int[] {0xc0, 0, 0x40, 0x80, 0xc0}) {
++            attrs.inputFeatures = features;
++            attrs.flags = FLAG_ALT_FOCUSABLE_IM;
++            policy.adjustWindowParamsLw(bar, attrs);
++            assertEquals(features == 0xc0 ? FLAG_NOT_FOCUSABLE : FLAG_ALT_FOCUSABLE_IM,
++                    attrs.flags & (FLAG_NOT_FOCUSABLE | FLAG_ALT_FOCUSABLE_IM));
++        }
++        final WindowState app = createApplicationWindow();
++        app.mAttrs.inputFeatures = 0xc0;
++        app.mAttrs.flags = 0;
++        policy.adjustWindowParamsLw(app, app.mAttrs);
++        assertEquals(0, app.mAttrs.flags & FLAG_NOT_FOCUSABLE);
++    }
++
+     @Test
+     public void testNonSystemToastAnimation() {
+         final WindowState win = newWindowBuilder("Toast",

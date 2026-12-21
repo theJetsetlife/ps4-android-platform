@@ -57,6 +57,7 @@ struct ps4_hdmi {
     struct ps4_display display;
     uint32_t connector;
     int synchronous;
+    int inherited_crtc; /* Existing encoder route discovered at takeover. */
 };
 
 /* Probe at startup or after teardown. Retry -EAGAIN on topology change.

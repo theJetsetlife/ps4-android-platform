@@ -109,6 +109,7 @@ int main(void) {
         } else {
             assert(output.connector == 12 && !output.display.pending && mode.clock == 148500);
             assert(output.display.crtc == (scenario == BOUND ? 42u : 90u));
+            assert(output.inherited_crtc == (scenario == BOUND));
         }
     }
     opening = 1;
