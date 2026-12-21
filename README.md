@@ -4,18 +4,22 @@ This project brings Android 17 to the original PlayStation 4, Slim and Pro
 as a native x86-64 desktop. The target is a usable Googlebook Ruby desktop
 with HDMI, a keyboard and mouse, a terminal and Linux VM support.
 
-[Reproduce Product 35](reproduce/product35/README.md) · [Build guide](BUILDING.md) · [Test history](docs/HANDOFF.md) · [Architecture](docs/ARCHITECTURE.md)
+[Reproduce Product 36](reproduce/product36/README.md) · [Build guide](BUILDING.md) · [Test history](docs/HANDOFF.md) · [Architecture](docs/ARCHITECTURE.md)
 
 ## Where the project stands
 
-**Last hardware test · Product 33 on the PS4 Slim.** Android completed boot
-in about 98 seconds. The operator completed Ruby setup and reached the
-launcher. Android reported AC power without a battery and validated Ethernet.
-The signed Ruby launcher looked generic, the app drawer was missing and
-Recents triggered ten crashes. Setup still flickered. Wi-Fi enabled and
-the supplicant started. Association and Bluetooth pairing need testing.
+**Last hardware test · Product 35 on the PS4 Slim.** Android completed boot
+in about 99 seconds. Setup flicker cleared. Cycling display power corrected
+a vertically wrapped HDMI image. The desktop still looked like a tablet,
+and Quickstep captured keyboard focus during setup and in Chrome. Disabling
+its interaction service temporarily restored typing.
 
-**Product 35 desktop candidate.** Product 34 restored the missing Ruby
+**Product 36 is in development.** It addresses display startup, keyboard
+focus and Ruby desktop selection. ARM64-only apps remain unsupported.
+An [ARM64 Binder exchange](tools/arm64_binder/README.md) passed in a VM.
+The native bridge still needs app and hardware testing.
+
+**Product 35 baseline.** Product 34 restored the missing Ruby
 animation field, set the HDMI display to freeform and changed AMDGPU to
 hold the old framebuffer while the display reports an update pending.
 Product 35 adds the navigation surface required by Quickstep, Ruby's
@@ -28,9 +32,10 @@ on the console before treating these as working features.
 
 The device presents itself as **PlayStation 4**. The lunch target remains
 `ps4_android-cp2a-eng`. The product keeps Camera, Calendar, Contacts, Clock
-and the keyboard. It omits cellular provisioning. Google account sign-in,
-Play Store, HDMI audio and sustained desktop performance remain open.
-ARM64-only native apps require a native bridge.
+and the keyboard. It omits cellular provisioning. Ethernet validated and Android reported
+AC power without a battery on the Slim. Play Store app compatibility,
+Wi-Fi association, Bluetooth pairing, HDMI audio and sustained desktop
+performance still need testing.
 
 ### The display no longer converts every frame
 

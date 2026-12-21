@@ -5,13 +5,15 @@ Android 17 project revisions, PS4 framework and kernel changes and inputs
 needed for the desktop. The Android and ACK checkouts live separately.
 See the [desktop audit](RUBY-DESKTOP.md#product-34-desktop-audit-and-product-35-corrections)
 for how WindowManager, SystemUI and Quickstep determine taskbar availability.
+[Product 36](../reproduce/product36/README.md) adds a framework patch and
+updates the Composer takeover of the inherited HDMI route.
 
 ## Product and source boundaries
 
 | Area | Current implementation | Boundary and status |
 | --- | --- | --- |
 | Android product | `device/sony/ps4/AndroidProducts.mk`, `BoardConfig.mk` and `ps4_android.mk` define `ps4_android-cp2a-eng`, x86-64 and desktop product inheritance. Boot, init-boot and EROFS system images are built for verification; vendor-boot and recovery generation remain disabled. | Product 29 booted on the Slim and selected Ruby Home. A mismatch in recent-task metadata crashed the launcher. The updated Shell library compiled and awaits console validation. See the [current checkpoint](HANDOFF.md#current-checkpoint). |
-| Kernel and boot | `BoardConfig.mk` sets `TARGET_NO_KERNEL := false` and `TARGET_NO_BOOTLOADER := true`. `tools/build_product.sh` accepts only a hash-checked ACK 6.18.21 `bzImage`. Kernel source and Kbuild outputs remain in a separate checkout. | The no-SAMU kernel patch compiled successfully. The active Android image build uses that kernel; it has not yet booted on hardware. |
+| Kernel and boot | `BoardConfig.mk` sets `TARGET_NO_KERNEL := false` and `TARGET_NO_BOOTLOADER := true`. `tools/build_product.sh` accepts only a hash-checked ACK 6.18.21 `bzImage`. Kernel source and Kbuild outputs remain in a separate checkout. | Product 35 booted the no-SAMU kernel on the Slim. Product 36 retains the same binary. |
 | Native fences and scanout | PS4 helpers import single-plane linear minigbm buffers, try direct DRM framebuffer registration, and use a conversion fallback when unsupported. | Product 27 recorded a 16.72 ms median post-boot page-flip interval (59.81 Hz) across about 58,000 flips. This measures scanout cadence rather than app FPS. It supports the 60 fps target but does not establish desktop performance. Stable presentation still needs a new physical run. |
 | Composer and Android display | The AIDL Composer3 V5 service handles client targets, hotplug and DRM teardown. | Product 27 passed the earlier mapper startup failure and reached Ruby setup. Netconsole showed no GPU reset or HDMI retrain during the black/redraw. The new product contains fixes for the taskbar resource crash and SetupWizard `WifiManager` NPE; a fresh boot must verify UI recovery. |
 | RadeonSI and RADV | Soong builds platform dependencies. Meson and NDK r30 build five drivers with platform libc++ headers, mapper 5 and Android strict mode. | All five libraries passed Android ELF checks and matched staged copies. See the [library record](../hardware/ps4/graphics/mesa/patches/README.md#product10-libraries). Runtime loading and sustained rendering remain open. |

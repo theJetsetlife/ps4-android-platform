@@ -2,6 +2,27 @@
 
 ## Current checkpoint
 
+### Product 35 Slim test and Product 36 candidate · December 20
+
+Product 35 booted in about 99 seconds. The operator confirmed the previous
+flicker was gone. HDMI wrapped vertically while the Android capture was
+correct. Cycling display power restored a centered picture, including
+after wake. The desktop still resembled a tablet. The taskbar held keyboard
+focus during setup and in Chrome. Disabling Quickstep TouchInteractionService
+temporarily restored typing in both. Its default state was restored before
+shutdown. No GPU reset or panic was recorded during the session.
+
+Product 36 tests a one-time inherited CRTC reset before the first frame,
+a narrow navigation-bar focus correction, desktop entry without a touchpad
+on eligible PC products and ten Ruby launcher boolean ID mappings. Verify
+initial HDMI placement, taskbar popups, typing, app drawer, freeform windows
+and Recents with Quickstep enabled. The image and hardware results are pending.
+
+Play showed an unavailable-device message. The app was unnamed and its
+catalog filters are unknown. ARM-only native apps cannot install on this
+x86_64-only build. See the [ARM64 Binder tests](../tools/arm64_binder/README.md)
+for VM results and remaining physical validation.
+
 ### Products 34 and 35 · December 20
 
 Product 34 compiled the ACK flip latch candidate and Android framework.
@@ -15,7 +36,7 @@ completed the incremental build and packaging. All 134 host tests and
 10 graphics tests passed. The packed image passed AVB, GPT, EROFS payload,
 release ART, HWUI, ADB key, Shell descriptor and HDMI policy checks.
 AAPT2 and idmap2 verified the desktop resources in the actual image.
-Neither candidate has been boot-tested. Packaging did not write the SSD.
+Product 35 was subsequently installed and tested as recorded above.
 
 * [Private package hashes](../reproduce/product35/reference-images.json)
   cover seven payloads and the 19,858,980,864-byte disk image.

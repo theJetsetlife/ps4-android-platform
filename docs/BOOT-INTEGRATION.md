@@ -70,7 +70,7 @@ Before generation, specify expected components, headers, sizes, partition limits
 
 Use the verified native Android targets. Let Soong/Kati/Ninja own outputs. Record exit status, logs and hashes, unpack each image with the pinned tools, inspect AVB metadata and compare the contents and repeat-build results with the contract. A successful `m bootimage` alone cannot establish loader acceptance.
 
-Static artifact inspection comes before runtime checks. QEMU is optional, secondary verification and cannot establish PS4 hardware support. The user has authorized a physical retest of this SSD, scoped to whether Android reaches the startup menu. Product 33 reached the launcher. Product 35 desktop testing remains a separate stage. A kernel build, Android boot image, kernel init log, SurfaceFlinger startup and visible physical desktop are separate milestones.
+Static artifact inspection comes before runtime checks. QEMU is optional, secondary verification and cannot establish PS4 hardware support. The operator authorized physical desktop testing on the designated development SSD. Check the current SSD location before choosing offline inspection or live capture. A kernel build, Android boot image, kernel init log, SurfaceFlinger startup and visible physical desktop are separate milestones.
 
 ## USB debugging
 
@@ -115,9 +115,13 @@ as the PS4 controller identity.
 ## Current gate status
 
 Product 33 completed setup on the Slim. Product 34 passed image verification
-and served as the comparison build. Product 35 passed packaging and
-desktop resource verification. See the [Product 35 handoff](HANDOFF.md)
-and [replay guide](../reproduce/product35/README.md) before the next test.
+and served as the comparison build. Product 35 passed packaging, readback
+and desktop resource verification. Its Slim boot reached Android in about
+99 seconds. Ethernet validated and Android reported AC power without a
+battery. The kernel reported no GPU reset. The separate prng_seeder
+conditioner failed during startup and remains unresolved. See the
+[physical handoff](HANDOFF.md) and [Product 36 replay](../reproduce/product36/README.md)
+for the keyboard, desktop and HDMI corrections under test.
 A packaged image still needs readback and a separate console boot.
 
 ### Earlier boot evidence

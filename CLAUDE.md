@@ -11,9 +11,9 @@ service state determine whether the job is still active.
 ## First session on the build host
 
 1. Check [job ownership](BUILDING.md#nvme-resume), the current
-   `work/product35-desktop.log`, `work/product35-verify.log` and
-   `ps4-product35-after34.service`. Preserve the NVMe output.
-2. Read the [Product 35 replay guide](reproduce/product35/README.md).
+   `work/product36-desktop.log`, `work/product36-verify.log` and
+   `ps4-product36.service`. Preserve the NVMe output.
+2. Read the [Product 36 replay guide](reproduce/product36/README.md).
    Match the running vbmeta digest to the packaging record. Keep the
    no-SAMU kernel. Test desktop navigation, app drawer, Recents and
    display stability on the Slim after the operator transfers the SSD.

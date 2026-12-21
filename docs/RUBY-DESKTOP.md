@@ -182,6 +182,12 @@ Ruby system properties select `libhoudini.so`, ARM64 mapped to x86_64 and Berber
 
 ART `b753cf97923c3695338d21466fa14c57b480a59a`, `libnativebridge/native_bridge.cc`, resolves the interface and checks compatibility. `AndroidRuntime.cpp` passes the bridge setting to zygote separately from the ABI list. BOOT28's Berberis override and older standalone runner test do not validate this release. Preserve native x86-64 until the matching runner, ARM64 guest libc and Vulkan libraries, host proxies, init/binfmt rules, linker namespaces, Jaguar instruction support, JNI and graphics interop are verified. Do not advertise an additional ABI from a property alone.
 
+The [ARM64 Binder probe](../tools/arm64_binder/README.md) passed a real
+two-process Binder v8 exchange under QEMU using this kernel, the matching
+Ruby 17068098 runner and a dynamically linked ARM64 client. Products 35
+and 36 still advertise x86_64 only. App-level JNI, the native Binder proxy,
+graphics and stability on Jaguar remain open.
+
 ## Signed Google services candidate
 
 The desktop baseline uses four Ruby APKs and a client JAR. A separate
@@ -246,7 +252,24 @@ does not supply a working service.
 
 Product 35 passed the [packed desktop check](../reproduce/product35/verify_desktop.py).
 All seven framework and SystemUI booleans and all four launcher mappings
-resolved as expected. On the Slim, verify the navigation-disabled flag
-is clear, the taskbar context exists, desktop-first mode is true and the
-drawer opens with a mouse and keyboard. Test launching an app, resizing it,
-Recents and returning Home without a launcher restart.
+resolved as expected. On the Slim, Quickstep started but captured focus in
+setup and Chrome. The display was desktop-eligible, with a keyboard and no
+touchpad. Temporarily forcing desktop-first changed the Shell policy to
+freeform. The signed launcher continued to report desktop-first as false.
+
+## Product 36 focus and desktop policy
+
+The signed launcher reads the private boolean at 0x01110209 for desktop
+support. On cp2a that slot previously selected horizontal letterbox
+reachability. All ten identified private boolean references pointed to
+different resources. The [framework patch](../patches/android17/ruby-36-desktop.patch)
+maps these names and reserves the displaced entries. The linked framework
+resource table changed only twenty private boolean slots. The signed APK
+is unchanged. Recheck the mapping whenever the donor or platform changes.
+
+The patch lets an eligible PC enter desktop mode by default on a freeform
+display without a touchpad. It maps the combined Ruby focus-skipping bits
+on the passive navigation bar to the cp2a nonfocusable flag. Quickstep
+clears the pair to request popup focus. Check both cases with a physical
+keyboard. Verify a clickable app drawer, resizing, Recents, returning Home
+and typing after wake with Quickstep left enabled.
