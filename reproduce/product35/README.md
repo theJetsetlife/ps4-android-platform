@@ -88,7 +88,7 @@ git -C "$PS4_R8_API37" fetch --depth=1 https://android.googlesource.com/platform
 git -C "$PS4_R8_API37" checkout --detach FETCH_HEAD
 python3 -m venv "$work/venv"
 source "$work/venv/bin/activate"
-python3 -m pip install meson==1.12.1 Mako==1.4.3 MarkupSafe==3.0.4 packaging==26.4 PyYAML==6.0.4
+python3 -m pip install meson==1.12.1 Mako==1.4.3 MarkupSafe==3.0.4 packaging==26.4 ply==3.11 PyYAML==6.0.4
 export MESON="$work/venv/bin/meson"
 kernel="$work/kernel/out/arch/x86/boot/bzImage"
 python3 "$kit/verify_kernel.py" "$work/kernel/out"

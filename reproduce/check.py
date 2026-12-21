@@ -39,6 +39,12 @@ def main():
     parser.add_argument("--aosp", type=Path, help="existing pinned Android source")
     parser.add_argument("--ack", type=Path, help="kernel/common repository with pinned base")
     args = parser.parse_args()
+    for entry in (ROOT / "inputs.sha256").read_text().splitlines():
+        digest, name = entry.split()
+        require(hashlib.sha256((ROOT.parent / name).read_bytes()).hexdigest() == digest, name)
+    ruby = ROOT.parent / "device/sony/ps4/ruby"
+    digest, name = (ruby / "bootanimation.sha256").read_text().split()
+    require(hashlib.sha256((ruby / name).read_bytes()).hexdigest() == digest, name)
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([BASE / "manifest.sh", Path(tmp) / "manifest"], check=True)
     wanted = {p.get("path", p.get("name")): p.attrib["revision"]

@@ -12,6 +12,9 @@ Recheck both method tables before changing the launcher or Android base.
 Ruby's moveToDesktop uses 15 while cp2a uses 14. Code 15 already has
 a different meaning on cp2a. This patch deliberately leaves it alone.
 
+Android rejected a standalone APK upgrade because SystemUI is persistent.
+Use a verified system image for the physical test.
+
 ## Console test
 
 Confirm the SSD is in the PS4 and use the operator's authorized ADB target.

@@ -65,7 +65,8 @@ The first command reads the pinned Git objects using temporary indexes.
 It checks all 1,084 Android revisions, reconstructs 21 modified project
 trees and both framework revisions, then checks the two ACK trees. It
 does not certify local uncommitted edits. Without arguments it checks
-the manifest identity and 21 patch hashes only.
+the manifest identity, 21 project patch hashes, the animation and
+[desktop and kernel input hashes](inputs.sha256).
 
 The raw file is `package/ps4-android17-cp2a-eng.raw` under the workspace.
 Its 1.75 GiB userdata seed requires [target preparation](../docs/BOOT-INTEGRATION.md#packaging-a-private-test-image)

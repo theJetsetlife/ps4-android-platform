@@ -21,9 +21,36 @@ readbacks. Boot completed at 98.999 seconds. Setup was marked complete for
 the active user. Desktop mode, the taskbar and the drawer were visible.
 See the [launcher investigation](RUBY-DESKTOP.md#app-drawer-on-product-36).
 
-The incremental SystemUI build succeeded in 16 minutes 5 seconds. The
-staged APK now differs from the packed Product 36 image. Rebuild the image
-before packaging a new candidate. Keep the verified no-SAMU kernel.
+The incremental SystemUI build succeeded in 16 minutes 5 seconds.
+Android rejected a normal ADB update with INSTALL_FAILED_INVALID_APK
+because SystemUI is persistent. The console kept its stock Product 36 APK.
+Keep the verified no-SAMU kernel.
+
+## Build ownership
+
+The incremental image job started December 21 under `ps4-image37.service`.
+Check the live service before running Soong. Run the following from the
+operator's external workspace, the directory containing `work/`.
+
+```bash
+systemctl --user show ps4-image37 -p ActiveState -p Result -p ExecMainStatus
+tail -n 20 work/product37-image.log work/product37-verify.log
+```
+
+The verification log appears after compilation. Check for a successful
+exit, the final verification message, a packed SystemUI match and a new
+`work/product37-package/sha256.json` before treating the candidate as
+ready for a hardware test. An earlier APK build alone is insufficient.
+
+## Replay audit
+
+On December 21 a clean platform clone passed 136 host tests. The offline
+checker verified 1,084 existing AOSP Git revisions, 21 patched project
+trees, both desktop patch stages and both kernel trees. Ruby staging
+and the 39 firmware checks passed. The packed desktop check passed
+against Product 36 and the raw SHA-256 matched the reference. The new
+launcher source matched the module build input byte for byte. A fresh
+Android build from downloaded sources remains unverified.
 
 ## Resume in Antigravity or another editor
 

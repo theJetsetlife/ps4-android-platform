@@ -1,0 +1,7 @@
+26f36d750ae8b34dca53a76f5f4e7f618bde394ce701f4a96dce0d66791cdaa5  patches/android17/ruby-36-desktop.patch
+5be954c5ba60f7775231c755b03d1e0204a208ed1c7e3b41142e7831e6ef9ac3  patches/android17/ruby-37-launch.patch
+e468229d761127e6ee77c46e5d3267c859a37df907692d605fc0830c1196d95a  reproduce/product35/ack.config
+b9d3432841b5cff006415def9ad8e45140a25de25b7d9ada85f85ed61fe957f4  reproduce/product35/ack-ps4.patch
+cdb9297ae011f4324699392d222b19b0f726c8a64e6064676aeff77190b627b6  reproduce/product35/firmware.sha256
+83cad5b588f9c5dfd1c65267ad47d47d98916181349ce59db05eace253318fa4  patches/kernel/diagnostic/ack-6.18.21-netconsole-before-amdgpu.patch
+11d6ac379f04ea2217a7e25715b4c6d4e1df5690e50228138b7075737b941f09  patches/kernel/diagnostic/ack-6.18.21-ps4-flip-latch.patch
