@@ -26,6 +26,39 @@ Android rejected a normal ADB update with INSTALL_FAILED_INVALID_APK
 because SystemUI is persistent. The console kept its stock Product 36 APK.
 Keep the verified no-SAMU kernel.
 
+## Linux 7.3.0 mainline boot-test checkpoint (December 22, 2026)
+
+An isolated Linux `7.3.0-ps4-boot-test+` kernel (base `d43da64c7`,
+no-SAMU preserved with `CONFIG_PS4_CCP` and `CONFIG_PS4_TRNG` disabled,
+existing Baikal display work preserved) is now **boot-tested** on the PS4
+Slim (Baikal):
+
+| Item | Value |
+| --- | --- |
+| Candidate 7.3.0 bzImage SHA-256 | `426f3c4feb7d71b186b82857ca00904e7c732fd2cb988c4ac4ce12cd1a0a05f3` |
+| Proven boot-blocking fix | [android-mainline-7.3.0-ps4-bridge-atomic-create-state.patch](../patches/kernel/android-mainline-7.3.0-ps4-bridge-atomic-create-state.patch) |
+| Boot result | `amdgpu` + `HDMI-A-1` 1920x1080 modeset, active `crtc:0` page flips, `sys.boot_completed=1` at `95.4 s` |
+
+Findings from the 7.3.0 bring-up audit:
+- The initial 64-line capture ending at `ACPI: Reserving FACP table memory`
+  was a `netconsole` `CON_PRINTBUFFER` burst cutoff (shifted 3 lines earlier
+  than 6.18.21 by 7.3's extra `BIOS-e820: [gap ...]` lines), not an early
+  ACPI/memblock hang.
+- With the burst skipped for diagnostics, `netconsole` captured a kernel
+  NULL instruction-fetch Oops (`RIP: 0x0`) at `5.418 s` in
+  `drm_bridge_attach()` -> `drm_atomic_private_obj_init()` because
+  `ps4_bridge_funcs` omitted `.atomic_create_state`. Setting
+  `.atomic_create_state = drm_atomic_helper_bridge_create_state` fixed it.
+- Because no Rust toolchain was available during `olddefconfig`, C Binder
+  (`CONFIG_ANDROID_BINDER_IPC=y`,
+  `CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"`) was enabled
+  so Android userspace could boot.
+- This 7.3.0 build remains an isolated experimental kernel (not yet
+  integrated into the Android product build; ACK 6.18.21 remains the staged
+  product kernel). Clean up the two temporary diagnostic edits
+  (`CON_PRINTBUFFER` skip in `netconsole.c` and `amdgpu_init()` `pr_info`
+  markers in `amdgpu_drv.c`) before any formal 7.3.0 product integration.
+
 ## Build ownership
 
 The incremental image job started December 21 under `ps4-image37.service`.

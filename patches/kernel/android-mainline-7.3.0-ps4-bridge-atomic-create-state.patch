@@ -1,0 +1,35 @@
+From: PS4 Android Platform <ps4-android-platform@local>
+Subject: [PATCH] drm/amdgpu: ps4_bridge: set atomic_create_state for Linux 7.3 DRM
+
+In Linux 7.3, drm_bridge_attach() calls drm_atomic_private_obj_init(), which
+unconditionally invokes bridge->funcs->atomic_create_state(bridge) via
+drm_bridge_atomic_create_priv_state().
+
+ps4_bridge_funcs populated atomic_duplicate_state and atomic_destroy_state
+but omitted atomic_create_state, causing a kernel NULL instruction-fetch Oops
+(RIP: 0x0) in PID 1 during amdgpu_init() -> ps4_bridge_register().
+
+Wire atomic_create_state to drm_atomic_helper_bridge_create_state, matching
+upstream DRM bridges in Linux 7.3.
+
+Base: d43da64c7 (android-mainline-boot28-jnei)
+Validation: boot-tested on PS4 Slim (Baikal) with no-SAMU config; reached
+HDMI 1920x1080 modeset, active page flips, and sys.boot_completed=1 at 95.4 s.
+---
+ drivers/gpu/drm/amd/amdgpu/ps4_bridge.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c b/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
+index de101d91f..8a3e7c210 100644
+--- a/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
++++ b/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
+@@ -1690,6 +1690,7 @@ static struct drm_bridge_funcs ps4_bridge_funcs = {
+ 	.atomic_post_disable = ps4_bridge_post_disable,
+ 	.attach = ps4_bridge_attach,
+ 	.mode_set = ps4_bridge_mode_set,
++	.atomic_create_state = drm_atomic_helper_bridge_create_state,
+ 	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
+ 	.atomic_destroy_state = drm_atomic_helper_bridge_destroy_state,
+ };
+-- 
+2.47.0
