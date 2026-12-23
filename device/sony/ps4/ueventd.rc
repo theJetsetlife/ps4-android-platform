@@ -1,0 +1,2 @@
+# Allow cameraserver / external USB camera HAL (group camera) to open V4L2 nodes.
+/dev/video*               0660   system     camera

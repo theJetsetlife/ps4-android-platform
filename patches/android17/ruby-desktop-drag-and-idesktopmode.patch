@@ -1,0 +1,61 @@
+diff --git a/core/java/android/view/DragEvent.java b/core/java/android/view/DragEvent.java
+index da515012c966..d782e8e9bfa8 100644
+--- a/core/java/android/view/DragEvent.java
++++ b/core/java/android/view/DragEvent.java
+@@ -410,6 +410,11 @@ public class DragEvent implements Parcelable {
+         return mDisplayId;
+     }
+ 
++    /** @hide */
++    public int getInputSource() {
++        return InputDevice.SOURCE_MOUSE;
++    }
++
+     /**
+      * Returns the {@link android.content.ClipData} object sent to the system as part of the call
+      * to
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+index 6594790897fa..e8aca9e2e64c 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
+@@ -49,6 +49,7 @@ import android.os.Binder
+ import android.os.Bundle
+ import android.os.Handler
+ import android.os.IBinder
++import android.os.Parcel
+ import android.os.RemoteException
+ import android.os.Trace
+ import android.os.UserHandle
+@@ -6863,6 +6864,32 @@ class DesktopTasksController(
+         private val desktopRemoteListener: DesktopRemoteListener,
+     ) : IDesktopMode.Stub(), ExternalInterfaceBinder {
+ 
++        // Ruby 17068098 IDesktopMode transaction codes diverge from cp2a starting at 13
++        // (Ruby inserts onSplitSelectionActive at 13, moveToDesk at 16, and
++        // setTaskbarIconPositionLocator at 20, shifting setTaskListener to 14,
++        // moveToDesktop to 15, and startLaunchIntentTransition to 19). Note that Binder
++        // sets TF_ACCEPT_FDS (0x10) in flags on synchronous calls, so distinguish sync
++        // vs oneway via IBinder.FLAG_ONEWAY rather than flags == 0.
++        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
++            val isOneway = (flags and android.os.IBinder.FLAG_ONEWAY) != 0
++            if (isOneway && (code == 13 || code == 16)) {
++                data.enforceInterface(IDesktopMode.DESCRIPTOR)
++                return true
++            }
++            if (!isOneway && reply != null && code == 20) {
++                data.enforceInterface(IDesktopMode.DESCRIPTOR)
++                reply.writeNoException()
++                return true
++            }
++            val transaction = when {
++                code == 14 && isOneway -> 13 // setTaskListener
++                code == 15 && !isOneway && reply != null -> 14 // moveToDesktop
++                code == 19 && !isOneway && reply != null -> 17 // startLaunchIntentTransition
++                else -> code
++            }
++            return super.onTransact(transaction, data, reply, flags)
++        }
++
+         private lateinit var remoteListener:
+             SingleInstanceRemoteListener<DesktopTasksController, IDesktopTaskListener>
+ 

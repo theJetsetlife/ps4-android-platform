@@ -18,6 +18,9 @@ PRODUCT_DEX_PREOPT_DEFAULT_COMPILER_FILTER := speed
 $(call inherit-product, $(SRC_TARGET_DIR)/product/desktop_common.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/large_screen_common.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
+# ARM64 native bridge (Digitalis): installs libberberis_arm64.so, host proxies,
+# Android 17 arm64 guest libraries, binfmt_misc runners, and self-check binary.
+$(call inherit-product, device/sony/ps4/native-bridge/native-bridge.mk)
 # Supply first-stage /init and the Android ramdisk tools for init_boot.img.
 $(call inherit-product, $(SRC_TARGET_DIR)/product/generic_ramdisk.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/handheld_system.mk)
@@ -38,7 +41,22 @@ PRODUCT_PACKAGES += \
 PRODUCT_USE_HSUM := true
 PRODUCT_CHARACTERISTICS := desktop
 PRODUCT_PACKAGE_OVERLAYS += device/sony/ps4/overlay
-PRODUCT_COPY_FILES += device/sony/ps4/display_settings.xml:$(TARGET_COPY_OUT_VENDOR)/etc/display_settings.xml
+
+# OpenBook's Android 17 desktop framework and SystemUI behavior, fused with Ruby's existing Google launcher.
+PRODUCT_PACKAGES += \
+    Ps4DesktopFrameworkOverlay \
+    Ps4DesktopSystemUIOverlay
+PRODUCT_RELEASE_CONFIG_MAPS += device/sony/ps4/desktop/release/release_config_map.textproto
+
+# OpenBook's USB UVC camera path using AOSP's external camera provider.
+PRODUCT_PACKAGES += android.hardware.camera.provider-V1-external-service
+DEVICE_MANIFEST_FILE += device/sony/ps4/desktop/camera/manifest.xml
+PRODUCT_COPY_FILES += \
+    device/sony/ps4/desktop/camera/external_camera_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/external_camera_config.xml \
+    frameworks/native/data/etc/android.hardware.camera.external.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.external.xml
+PRODUCT_COPY_FILES += \
+    device/sony/ps4/display_settings.xml:$(TARGET_COPY_OUT_VENDOR)/etc/display_settings.xml \
+    device/sony/ps4/ueventd.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc
 
 PRODUCT_NAME := ps4_android
 PRODUCT_DEVICE := ps4
@@ -49,9 +67,10 @@ PRODUCT_MODEL := PlayStation 4
 PRODUCT_SHIPPING_API_LEVEL := 37
 DEVICE_MANIFEST_FILE += device/sony/ps4/manifest.xml
 
-# The Ruby animation is proportionally scaled for the PS4's 1920x1080 output.
+# OpenBook boot animation (480x480, centered by Android bootanimation); Ruby's source asset remains available.
 PRODUCT_COPY_FILES += \
-    device/sony/ps4/ruby/bootanimation.zip:$(TARGET_COPY_OUT_PRODUCT)/media/bootanimation.zip
+    device/sony/ps4/desktop/media/bootanimation.zip:$(TARGET_COPY_OUT_PRODUCT)/media/bootanimation.zip \
+    device/sony/ps4/kernel/prebuilt-7.3/bzImage:kernel
 
 # Vendor and ODM share system.img. Include their policy in the image file
 # list and supply the framework services required by frozen VINTF matrices.
@@ -82,6 +101,11 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.wifi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.xml \
     frameworks/native/data/etc/android.hardware.bluetooth.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth.xml \
     frameworks/native/data/etc/android.hardware.bluetooth_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth_le.xml \
+    frameworks/native/data/etc/android.hardware.location.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.location.xml \
+    frameworks/native/data/etc/android.hardware.opengles.aep.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.opengles.aep.xml \
+    frameworks/native/data/etc/android.hardware.vulkan.version-1_3.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.version-1_3.xml \
+    frameworks/native/data/etc/android.hardware.vulkan.level-1.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.level-1.xml \
+    frameworks/native/data/etc/android.hardware.vulkan.compute-0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.compute-0.xml \
     device/sony/ps4/wifi/init.ps4-wifi.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.ps4-wifi.rc \
     device/sony/ps4/wifi/wpa_supplicant.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant.conf
 
@@ -132,6 +156,9 @@ PRODUCT_PACKAGES += \
     amdgpu.ids
 
 # The Android 17 vendor APEX supplies the audio core and effect HALs.
+# OpenBook's Linux Terminal uses Android Virtualization Framework; the app stays disabled until enabled by the user.
+$(call inherit-product, packages/modules/Virtualization/apex/product_packages.mk)
+
 PRODUCT_PACKAGES += com.android.hardware.audio
 $(call inherit-product, frameworks/av/services/audiopolicy/audio_policy_config_vendor_1.mk)
 $(call inherit-product, hardware/interfaces/audio/aidl/default/audio_effects.mk)
@@ -141,7 +168,10 @@ PRODUCT_COPY_FILES += \
 
 PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.egl=mesa \
-    ro.hardware.vulkan=radeon
+    ro.hardware.vulkan=radeon \
+    ro.opengles.version=196610 \
+    ro.hardware.audio.tinyalsa.period_size_multiplier=2 \
+    media.c2.hal.selection?=aidl
 
 # Android 17 supplies this by default only on user builds. Require host
 # authentication even when adbd selects its fallback network transport.

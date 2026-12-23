@@ -12,6 +12,7 @@ additional free space before packaging.
 | --- | --- | --- |
 | `36` | [Desktop baseline](product36/README.md) | [Private image hashes](product36/reference-images.json) and a Slim boot |
 | `37` | [Desktop launch candidate](product37/README.md) | Source replay and incremental SystemUI compilation only |
+| `38` | [OpenBook + Linux 7.3 + ARM64](product38/README.md) | Slim boot-validated Linux 7.3.0, Digitalis ARM64, audio MLS, Mesa GCN2, plus built Setup/Desktop/HDMI fixes |
 
 The [Product 35 kit](product35/README.md) supplies the common manifest,
 kernel and Android patch series. For historical Product 35 checkout

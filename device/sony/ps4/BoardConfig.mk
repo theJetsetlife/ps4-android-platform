@@ -11,6 +11,10 @@ TARGET_ARCH := x86_64
 TARGET_ARCH_VARIANT := x86_64
 TARGET_CPU_ABI := x86_64
 
+# ARM64 native bridge (Digitalis Apache-2.0 Berberis ARM64 guest): adds arm64-v8a
+# ABI and builds the Android 17 arm64 guest libraries and host proxies from source.
+include device/sony/ps4/native-bridge/BoardConfig.mk
+
 # AOSP's Android desktop reference uses 160 dpi. Keep the 1080p HDMI desktop
 # at the same physical density until display measurements justify changing it.
 TARGET_SCREEN_DENSITY := 160
@@ -51,13 +55,15 @@ BOARD_AVB_SYSTEM_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
 BOARD_AVB_DISABLE_HASHTREE_FOR_ENG := false
 
 # Keep the Android boot-container command line aligned with the external loader bundle.
-BOARD_KERNEL_CMDLINE += console=tty0 panic=0 ignore_loglevel loglevel=8 \
-    printk.devkmsg=on printk.time=1 log_buf_len=8M drm.debug=0x1e \
+BOARD_KERNEL_CMDLINE += console=tty0 panic=0 loglevel=7 \
+    printk.devkmsg=on printk.time=1 log_buf_len=8M \
     androidboot.hardware=android-desktop \
     androidboot.hardware.platform=android-desktop \
     androidboot.slot_suffix=_a androidboot.force_normal_boot=1 \
     androidboot.verifiedbootstate=orange androidboot.veritymode=enforcing \
     androidboot.selinux=enforcing \
+    androidboot.hypervisor.vm.supported=1 \
+    androidboot.hypervisor.protected_vm.supported=0 \
     androidboot.boot_part_uuid=461befee-a437-4cde-9d9d-b3d8a7d3f5a1
 
 # Build the read-only system payload using the Ruby filesystem format.
@@ -65,3 +71,4 @@ BOARD_KERNEL_CMDLINE += console=tty0 panic=0 ignore_loglevel loglevel=8 \
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := erofs
 
 BOARD_VENDOR_SEPOLICY_DIRS += device/sony/ps4/sepolicy
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += device/sony/ps4/sepolicy_private

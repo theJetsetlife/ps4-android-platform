@@ -1,0 +1,14 @@
+diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
+index 20556db3bed4..b68900041a33 100644
+--- a/core/res/AndroidManifest.xml
++++ b/core/res/AndroidManifest.xml
+@@ -3827,7 +3827,8 @@
+          types of interactions
+          @hide -->
+     <permission android:name="android.permission.INTERACT_ACROSS_USERS_FULL"
+-        android:protectionLevel="signature|installer|module|role" />
++        android:protectionLevel="signature|installer|module|role|knownSigner"
++        android:knownCerts="@array/config_ps4RubyLoginKnownSigners" />
+     <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS_FULL" />
+ 
+     <!-- Allows interaction across profiles in the same profile group. -->

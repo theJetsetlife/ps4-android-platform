@@ -23,6 +23,9 @@
      gamepad are also declared in their own files. -->
 <permissions>
     <feature name="android.hardware.audio.output" />
+    <feature name="android.hardware.microphone" />
+    <feature name="android.hardware.faketouch" />
+    <feature name="android.hardware.screen.portrait" />
     <feature name="android.hardware.screen.landscape" />
     <feature name="android.hardware.type.pc" />
     <feature name="android.hardware.security.model.compatible" />

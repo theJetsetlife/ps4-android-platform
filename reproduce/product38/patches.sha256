@@ -1,0 +1,12 @@
+fbb3278f662741cb38a9918d06c43fc867ddcb41a73dcb3fa3b94664ec4896e7  patches/android17/art-libnativebridge-cpu-abi.patch
+97d9c5a3836ec1ea25b7b06f7074dfc07ff568f8b94c7c2ff4453aacd0097641  patches/android17/frameworks-base-native-services-host-abi.patch
+d1b4e4bf0907e725661c0ca35836f1bd347fbdee1c0aef1c0a1f769854e99b08  patches/android17/native-bridge-libbinder-ndk-arm64.patch
+b8145b121be76cdad2778fb231a8abc1ebb7ba68cf16e68394d558537f9f2adb  patches/android17/mesa3d-ps4-liverpool-gcn2-fixes.patch
+bbff7e2439cda3444878d42299d19ccc7479ecb8c1a9c8fcd0a45d838a9ab84a  patches/android17/ruby-login-known-signer.patch
+840fded1c6897db33b642a1b7d970ba9522052c014bf6f489f95549d9d2906a1  patches/android17/ruby-desktop-drag-and-idesktopmode.patch
+ce93bc2bd202f63f1886a286a610bf08de6b012fb865c0a529f207db333f5e31  patches/android17/ps4-terminal-default-enabled.patch
+e0d37a6a93699ddd5199bbbc17ba9618d382bca43c42cd31186e1424920eea8c  patches/kernel/android-mainline-7.3.0-ps4-bridge-atomic-create-state.patch
+0fe15219f147c9e96ff295e832603e1b069c50c5ef3677b91c14dc18e6359e05  patches/kernel/android-mainline-7.3.0-ps4-7.3.4-backports.patch
+8e3453c9138341570ea24b2891cca2470fc59e1508286df539c2fd57e9937a20  patches/kernel/android-mainline-7.3.0-ps4-hdmi-iec958-unmute.patch
+06395b1647ec040603536975ba9f6ed4558da72f18e81baf28410b0a4e97c2a5  patches/kernel/android-mainline-7.3.0-ps4-samu-jailstation.patch
+93bf29adef17abade861b0639ff9874dcc26a1d867ff0aa409e6b4b413f8b98a  patches/kernel/android-mainline-7.3.0-ps4-bridge-hdmi-line0-resync.patch

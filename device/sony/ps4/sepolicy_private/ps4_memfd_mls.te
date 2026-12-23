@@ -1,0 +1,18 @@
+# Under sys.use_memfd=true (the PS4 kernel has no /dev/ashmem and AOSP does not
+# declare policycap memfd_class), memfds created by audio/media/camera daemons
+# are labeled <domain>_tmpfs at level s0. Categorized app domains (untrusted_app,
+# platform_app, priv_app) need mlstrustedobject on these shared-memory tmpfs types
+# to map and write AudioTrack, Codec2/MediaBuffer, and Camera memfds while keeping
+# SELinux Enforcing and per-app MLS isolation intact.
+typeattribute audioserver_tmpfs mlstrustedobject;
+typeattribute mediaserver_tmpfs mlstrustedobject;
+typeattribute mediaextractor_tmpfs mlstrustedobject;
+typeattribute cameraserver_tmpfs mlstrustedobject;
+
+# system_server SoundPool (UI clicks, lock/unlock, notifications) creates AudioTrack
+# CBLK memfds from audioserver, labeled audioserver_tmpfs under sys.use_memfd=true.
+allow system_server audioserver_tmpfs:file { getattr map read write };
+
+# AVF Linux Terminal virtio-snd backend (crosvm_vu_snd) maps AudioTrack memfds
+# from audioserver under sys.use_memfd=true.
+allow crosvm_vu_snd audioserver_tmpfs:file { getattr map read write };

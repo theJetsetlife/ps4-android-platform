@@ -9,10 +9,30 @@
 # kernel's internal tmpfs and `fs_use_trans tmpfs` assigns their type from the creating
 # domain. A memfd_file rule would do nothing here: the kernel only labels memfd inodes as
 # memfd_file when the policy declares `policycap memfd_class`, which AOSP does not.
-type ps4_audio_fmq_tmpfs, file_type;
+type ps4_audio_fmq_tmpfs, file_type, mlstrustedobject;
 
 type_transition hal_audio_default tmpfs:file ps4_audio_fmq_tmpfs;
 allow hal_audio_default ps4_audio_fmq_tmpfs:file { getattr map read write };
 
 # The queue fds travel back over binder to audioserver, which reads, writes and maps them.
 allow hal_audio_client ps4_audio_fmq_tmpfs:file { getattr map read write };
+
+# Under sys.use_memfd=true without policycap memfd_class, memfds fall back to tmpfs:file.
+# Mirror AOSP's Android 17 :memfd_file rules for Codec2, media daemons, audioserver,
+# cameraserver, and non-isolated apps so FMQ/BufferPool/AudioTrack/MediaBuffer fds work.
+type ps4_media_fmq_tmpfs, file_type, mlstrustedobject;
+
+type_transition mediaswcodec tmpfs:file ps4_media_fmq_tmpfs;
+allow mediaswcodec ps4_media_fmq_tmpfs:file { getattr map read write };
+allow mediaswcodec { appdomain_tmpfs mediaserver_tmpfs cameraserver_tmpfs system_server_tmpfs }:file { getattr map read write };
+allow { hal_codec2_client mediaserver appdomain -isolated_app_all } ps4_media_fmq_tmpfs:file { getattr map read write };
+
+allow mediaserver { audioserver_tmpfs mediaextractor_tmpfs }:file { getattr map read write };
+allow audioserver { system_server_tmpfs appdomain_tmpfs }:file { getattr map read write };
+allow { appdomain -isolated_app_all } { cameraserver_tmpfs mediaextractor_tmpfs mediaserver_tmpfs }:file { getattr map read write };
+
+# External USB UVC camera provider (android.hardware.camera.provider-V1-external-service):
+# watches /dev for /dev/video* hotplug via inotify, mmaps V4L2 buffers, and uses minigbm gralloc.
+allow hal_camera_default device:dir watch;
+allow hal_camera_default video_device:chr_file map;
+hal_client_domain(hal_camera_default, hal_graphics_allocator)

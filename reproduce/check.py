@@ -42,6 +42,9 @@ def main():
     for entry in (ROOT / "inputs.sha256").read_text().splitlines():
         digest, name = entry.split()
         require(hashlib.sha256((ROOT.parent / name).read_bytes()).hexdigest() == digest, name)
+    for entry in (ROOT / "product38/patches.sha256").read_text().splitlines():
+        digest, name = entry.split()
+        require(hashlib.sha256((ROOT.parent / name).read_bytes()).hexdigest() == digest, name)
     ruby = ROOT.parent / "device/sony/ps4/ruby"
     digest, name = (ruby / "bootanimation.sha256").read_text().split()
     require(hashlib.sha256((ruby / name).read_bytes()).hexdigest() == digest, name)

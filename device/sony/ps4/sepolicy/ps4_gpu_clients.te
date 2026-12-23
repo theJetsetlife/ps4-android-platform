@@ -1,0 +1,10 @@
+# Mesa/libdrm stats /dev/dri/card0 while enumerating DRM nodes before opening
+# renderD128. Match Cuttlefish's narrow gpu_access getattr grant; actual render
+# access remains restricted to gpu_device (/dev/dri/renderD128).
+allow { appdomain -isolated_app_all } graphics_device:chr_file getattr;
+allow system_server graphics_device:chr_file getattr;
+allow mediaprovider graphics_device:chr_file getattr;
+allow hal_camera_default graphics_device:chr_file getattr;
+
+# libdrm enumerates /sys/class/drm and the APU drm directory before opening renderD128.
+allow { appdomain -isolated_app_all } sysfs_gpu:dir r_dir_perms;

@@ -1,0 +1,106 @@
+From: PS4 Android Platform <ps4-android@local>
+Subject: [PATCH] ALSA: hda: PS4 HDMI IEC958 default unmute, ATIHDMI_NS quirk, bdl_pos_adj, and ELD bounds
+
+Fixes for PlayStation 4 (Liverpool/Belize/Baikal, PCI 1002:9921,
+codec 1002:aa01) HDMI audio on Android 17 (cross-checked with linux-ps4-7.3.4):
+
+1. Enable AC_DIG1_ENABLE on ATI/AMD HDMI converters during atihdmi_init()
+   and when creating SPDIF/HDMI controls in snd_hda_create_dig_out_ctls().
+2. Register PCI 1002:9921 in azx_ids[] with AZX_DRIVER_ATIHDMI_NS |
+   AZX_DCAPS_PRESET_ATI_HDMI_NS (non-snoop WC DMA, matching sibling AMD
+   Jaguar/GCN APUs 0x9840 Kabini and 0x9902 Trinity).
+3. Set default bdl_pos_adj=64 for 1002:9921 to avoid "IRQ timing
+   workaround is activated for card #0. Suggest a bigger bdl_pos_adj."
+4. Backport ELD_MAX_SAD bounds check in sound/hda/codecs/hdmi/eld.c.
+
+---
+ sound/hda/codecs/hdmi/atihdmi.c | 13 +++++++++++++
+ sound/hda/codecs/hdmi/eld.c     |  6 ++++--
+ sound/hda/common/codec.c        |  7 +++++++
+ sound/hda/controllers/intel.c   |  6 ++++++
+ 4 files changed, 30 insertions(+), 2 deletions(-)
+
+diff --git a/sound/hda/codecs/hdmi/atihdmi.c b/sound/hda/codecs/hdmi/atihdmi.c
+index 44366f75d..eb601676a 100644
+--- a/sound/hda/codecs/hdmi/atihdmi.c
++++ b/sound/hda/codecs/hdmi/atihdmi.c
+@@ -503,6 +503,19 @@ static int atihdmi_init(struct hda_codec *codec)
+ 					    ATI_VERB_SET_MULTICHANNEL_MODE,
+ 					    ATI_MULTICHANNEL_MODE_SINGLE);
+ 	}
++
++#ifdef CONFIG_X86_PS4
++	if (codec->core.vendor_id == 0x1002aa01) {
++		int cvt_idx;
++		for (cvt_idx = 0; cvt_idx < spec->num_cvts; cvt_idx++) {
++			struct hdmi_spec_per_cvt *per_cvt = get_cvt(spec, cvt_idx);
++			snd_hda_codec_write(codec, per_cvt->cvt_nid, 0,
++					    AC_VERB_SET_DIGI_CONVERT_1,
++					    AC_DIG1_ENABLE);
++		}
++	}
++#endif
++
+ 	codec->auto_runtime_pm = 1;
+ 
+ 	return 0;
+diff --git a/sound/hda/codecs/hdmi/eld.c b/sound/hda/codecs/hdmi/eld.c
+index 1464fd1c6..fc6fe1b08 100644
+--- a/sound/hda/codecs/hdmi/eld.c
++++ b/sound/hda/codecs/hdmi/eld.c
+@@ -155,9 +155,11 @@ void snd_hdmi_write_eld_info(struct hdmi_eld *eld,
+ 			e->aud_synch_delay = val;
+ 		else if (!strcmp(name, "speakers"))
+ 			e->spk_alloc = val;
+-		else if (!strcmp(name, "sad_count"))
++		else if (!strcmp(name, "sad_count")) {
++			if (val > ELD_MAX_SAD)
++				continue;
+ 			e->sad_count = val;
+-		else if (!strncmp(name, "sad", 3)) {
++		} else if (!strncmp(name, "sad", 3)) {
+ 			sname = name + 4;
+ 			n = name[3] - '0';
+ 			if (name[4] >= '0' && name[4] <= '9') {
+diff --git a/sound/hda/common/codec.c b/sound/hda/common/codec.c
+index 5d9b53bd6..90ac4b3d8 100644
+--- a/sound/hda/common/codec.c
++++ b/sound/hda/common/codec.c
+@@ -2454,6 +2454,13 @@ int snd_hda_create_dig_out_ctls(struct hda_codec *codec,
+ 	spdif->nid = cvt_nid;
+ 	snd_hdac_regmap_read(&codec->core, cvt_nid,
+ 			     AC_VERB_GET_DIGI_CONVERT_1, &val);
++#ifdef CONFIG_X86_PS4
++	if (type == HDA_PCM_TYPE_HDMI && !(val & AC_DIG1_ENABLE)) {
++		val |= AC_DIG1_ENABLE;
++		if (cvt_nid && cvt_nid != (u16)-1)
++			set_spdif_ctls(codec, cvt_nid, val & 0xff, -1);
++	}
++#endif
+ 	spdif->ctls = val;
+ 	spdif->status = convert_to_spdif_status(spdif->ctls);
+ 	return 0;
+diff --git a/sound/hda/controllers/intel.c b/sound/hda/controllers/intel.c
+index 24015c73a..cd567af47 100644
+--- a/sound/hda/controllers/intel.c
++++ b/sound/hda/controllers/intel.c
+@@ -1754,6 +1754,10 @@ static int default_bdl_pos_adj(struct azx *chip)
+ 		}
+ 	}
+ 
++	if (chip->pci->vendor == PCI_VENDOR_ID_ATI &&
++	    chip->pci->device == 0x9921)
++		return 64;
++
+ 	switch (chip->driver_type) {
+ 	/*
+ 	 * increase the bdl size for Glenfly Gpus for hardware
+@@ -2713,6 +2717,8 @@ static const struct pci_device_id azx_ids[] = {
+ 	  .driver_data = AZX_DRIVER_ATIHDMI | AZX_DCAPS_PRESET_ATI_HDMI },
+ 	{ PCI_VDEVICE(ATI, 0x9902),
+ 	  .driver_data = AZX_DRIVER_ATIHDMI_NS | AZX_DCAPS_PRESET_ATI_HDMI_NS },
++	{ PCI_VDEVICE(ATI, 0x9921),
++	  .driver_data = AZX_DRIVER_ATIHDMI_NS | AZX_DCAPS_PRESET_ATI_HDMI_NS },
+ 	{ PCI_VDEVICE(ATI, 0xaaa0),
+ 	  .driver_data = AZX_DRIVER_ATIHDMI_NS | AZX_DCAPS_PRESET_ATI_HDMI_NS },
+ 	{ PCI_VDEVICE(ATI, 0xaaa8),

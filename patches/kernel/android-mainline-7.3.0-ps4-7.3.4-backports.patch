@@ -1,0 +1,438 @@
+From: PS4 Android Platform <ps4-android@local>
+Subject: [PATCH] ps4: backport non-SAMU GPU fixes from linux-ps4-7.3.4
+
+Cherry-picked non-SAMU GPU bugfixes from linux-ps4-7.3.4 while preserving
+no-SAMU, Baikal display/flip-latch, Android primary formats, desktop
+suspend, and Baikal IOMMU/USB fixes:
+
+- drm/amdgpu/gfx_v7_0: set max_backends_per_se=4 for Liverpool (32 ROPs)
+  and Gladius (64 ROPs), preserve GDDR5 GB_ADDR_CONFIG ROW_SIZE on
+  Liverpool, and update Gladius constants/CP/RLC init.
+- drm/amdgpu/cik: fix inverted LC_DYN_LANES_PWR_STATE bitmask.
+- drm/amdgpu/cik_sdma: Gladius SDMA phase quantum, IB switch, clock ctrl.
+- drm/amdgpu/amdgpu_device: skip PC AtomBIOS asic_init on Liverpool/Gladius.
+- drm/amdgpu/amdgpu_cs: guard chunk.length_dw against integer overflow.
+- drm/amdgpu/amdgpu_job: fix gang_submit fence release before s_fence free.
+
+---
+ drivers/gpu/drm/amd/amdgpu/amdgpu_cs.c     | 26 ++++++++++++++
+ drivers/gpu/drm/amd/amdgpu/amdgpu_device.c |  5 +++
+ drivers/gpu/drm/amd/amdgpu/amdgpu_job.c    | 25 +++----------
+ drivers/gpu/drm/amd/amdgpu/cik.c           | 52 ++++-----------------------
+ drivers/gpu/drm/amd/amdgpu/cik_sdma.c      | 19 ++++++++--
+ drivers/gpu/drm/amd/amdgpu/gfx_v7_0.c      | 58 ++++++++++++++++++++++++------
+ 6 files changed, 106 insertions(+), 79 deletions(-)
+
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_cs.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_cs.c
+index ef8a61ce4..b8088901e 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_cs.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_cs.c
+@@ -99,6 +99,26 @@ static int amdgpu_cs_job_idx(struct amdgpu_cs_parser *p,
+ 	if (r)
+ 		return r;
+ 
++	/*
++	 * A failed PS4 resume can leave an old rq behind with every
++	 * compute scheduler disabled. Reject the IB before job creation:
++	 * reselection in drm_sched_job_arm() would otherwise clear rq.
++	 */
++	if ((p->adev->asic_type == CHIP_LIVERPOOL ||
++	     p->adev->asic_type == CHIP_GLADIUS) &&
++	    chunk_ib->ip_type == AMDGPU_HW_IP_COMPUTE) {
++		bool ready;
++
++		spin_lock(&entity->lock);
++		ready = entity->rq && READ_ONCE(entity->rq->sched->ready);
++		if (!ready && entity->sched_list)
++			ready = drm_sched_pick_best(entity->sched_list,
++						    entity->num_sched_list) != NULL;
++		spin_unlock(&entity->lock);
++		if (!ready)
++			return -EIO;
++	}
++
+ 	/* Check if we can add this IB to some existing job */
+ 	for (i = 0; i < p->gang_size; ++i)
+ 		if (p->entities[i] == entity)
+@@ -217,6 +237,12 @@ static int amdgpu_cs_pass1(struct amdgpu_cs_parser *p,
+ 
+ 		size = p->chunks[i].length_dw;
+ 
++		if (size > INT_MAX / sizeof(uint32_t)) {
++			ret = -EINVAL;
++			i--;
++			goto free_partial_kdata;
++		}
++
+ 		p->chunks[i].kdata = vmemdup_array_user(u64_to_user_ptr(user_chunk.chunk_data),
+ 							size,
+ 							sizeof(uint32_t));
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
+index 2c448d83f..95a6af547 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
+@@ -964,6 +964,11 @@ static int amdgpu_device_asic_init(struct amdgpu_device *adev)
+ 	int ret;
+ 
+ 	amdgpu_asic_pre_asic_init(adev);
++
++	if (adev->asic_type == CHIP_LIVERPOOL ||
++	    adev->asic_type == CHIP_GLADIUS)
++		return 0;
++
+ 	flags = amdgpu_device_get_vbios_flags(adev);
+ 	optional = !!(flags & (AMDGPU_VBIOS_OPTIONAL | AMDGPU_VBIOS_SKIP));
+ 
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_job.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_job.c
+index e08d6f444..cd1704da1 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_job.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_job.c
+@@ -319,23 +319,7 @@ void amdgpu_job_free_resources(struct amdgpu_job *job)
+ 
+ static void amdgpu_job_free_cb(struct drm_sched_job *s_job)
+ {
+-	struct amdgpu_job *job = to_amdgpu_job(s_job);
+-
+-	vce_liverpool_free_job(job);
+-	drm_sched_job_cleanup(s_job);
+-
+-	amdgpu_sync_free(&job->explicit_sync);
+-
+-	if (dma_fence_was_initialized(&job->hw_fence->base))
+-		dma_fence_put(&job->hw_fence->base);
+-	else
+-		kfree(job->hw_fence);
+-	if (dma_fence_was_initialized(&job->hw_vm_fence->base))
+-		dma_fence_put(&job->hw_vm_fence->base);
+-	else
+-		kfree(job->hw_vm_fence);
+-
+-	kfree(job);
++	amdgpu_job_free(to_amdgpu_job(s_job));
+ }
+ 
+ void amdgpu_job_set_gang_leader(struct amdgpu_job *job,
+@@ -357,13 +341,14 @@ void amdgpu_job_set_gang_leader(struct amdgpu_job *job,
+ void amdgpu_job_free(struct amdgpu_job *job)
+ {
+ 	vce_liverpool_free_job(job);
+-	if (job->base.entity)
++	if (job->gang_submit != &job->base.s_fence->scheduled)
++		dma_fence_put(job->gang_submit);
++
++	if (job->base.s_fence)
+ 		drm_sched_job_cleanup(&job->base);
+ 
+ 	amdgpu_job_free_resources(job);
+ 	amdgpu_sync_free(&job->explicit_sync);
+-	if (job->gang_submit != &job->base.s_fence->scheduled)
+-		dma_fence_put(job->gang_submit);
+ 
+ 	if (dma_fence_was_initialized(&job->hw_fence->base))
+ 		dma_fence_put(&job->hw_fence->base);
+diff --git a/drivers/gpu/drm/amd/amdgpu/cik.c b/drivers/gpu/drm/amd/amdgpu/cik.c
+index 183b6fc24..b09d9a379 100644
+--- a/drivers/gpu/drm/amd/amdgpu/cik.c
++++ b/drivers/gpu/drm/amd/amdgpu/cik.c
+@@ -44,8 +44,6 @@
+ #include "dce_v8_0.h"
+ #include "gfx_v7_0.h"
+ #include "cik_sdma.h"
+-#include "liverpool_smu.h"
+-#include "liverpool_clk.h"
+ #include "uvd_v4_2.h"
+ #include "uvd_v5_0.h"
+ #include "vce_v2_0.h"
+@@ -1853,9 +1851,9 @@ static int cik_set_uvd_clocks(struct amdgpu_device *adev, u32 vclk, u32 dclk)
+ 	int r = 0;
+ 
+ 	/*
+-	 * Liverpool/Gladius have no kv_smu/pp_smu block. Orbis clocks this
+-	 * engine through the SAMU GCK proxy, not the CIK SMC_IND VCLK/DCLK
+-	 * path below. A raw SMC_IND mailbox access powers a Baikal Pro off.
++	 * Liverpool/Gladius do not expose the CIK SMC_IND clock path. Leave
++	 * multimedia clocks at firmware defaults; raw mailbox access is unsafe
++	 * on Baikal Pro.
+ 	 */
+ 	if (adev->asic_type == CHIP_LIVERPOOL || adev->asic_type == CHIP_GLADIUS)
+ 		return 0;
+@@ -2147,7 +2145,7 @@ static void cik_program_aspm(struct amdgpu_device *adev)
+ 
+ 			orig = data = RREG32_PCIE(ixPCIE_LC_LINK_WIDTH_CNTL);
+ 			data &= ~PCIE_LC_LINK_WIDTH_CNTL__LC_DYN_LANES_PWR_STATE_MASK;
+-			data |= ~(3 << PCIE_LC_LINK_WIDTH_CNTL__LC_DYN_LANES_PWR_STATE__SHIFT);
++			data |= (3 << PCIE_LC_LINK_WIDTH_CNTL__LC_DYN_LANES_PWR_STATE__SHIFT);
+ 			if (orig != data)
+ 				WREG32_PCIE(ixPCIE_LC_LINK_WIDTH_CNTL, data);
+ 
+@@ -2546,11 +2544,6 @@ static int cik_common_early_init(struct amdgpu_ip_block *ip_block)
+ 				/*AMD_PG_SUPPORT_GFX_PG |
+ 				  AMD_PG_SUPPORT_GFX_SMG | */
+ 				/*AMD_PG_SUPPORT_UVD | */
+-				/*AMD_PG_SUPPORT_VCE |
+-				  AMD_PG_SUPPORT_CP |
+-				  AMD_PG_SUPPORT_GDS |
+-				  AMD_PG_SUPPORT_RLC_SMU_HS |
+-				  AMD_PG_SUPPORT_SAMU |*/
+ 				0;
+ 			adev->external_rev_id = adev->rev_id + 0x61;
+ 			break;
+@@ -2567,11 +2560,6 @@ static int cik_common_early_init(struct amdgpu_ip_block *ip_block)
+ 				/*AMD_PG_SUPPORT_GFX_PG |
+ 					AMD_PG_SUPPORT_GFX_SMG | */
+ 				/*AMD_PG_SUPPORT_UVD | */
+-				/*AMD_PG_SUPPORT_VCE |
+-					AMD_PG_SUPPORT_CP |
+-					AMD_PG_SUPPORT_GDS |
+-					AMD_PG_SUPPORT_RLC_SMU_HS |
+-					AMD_PG_SUPPORT_SAMU |*/
+ 				0;
+ 			adev->external_rev_id = adev->rev_id + 0x71;
+ 			break;
+@@ -2584,7 +2572,7 @@ static int cik_common_early_init(struct amdgpu_ip_block *ip_block)
+ }
+ 
+ /* Golden, ASPM, and reported clocks. No SPLL program. */
+-static int cik_common_hw_init_no_smu(struct amdgpu_ip_block *ip_block)
++static int cik_common_hw_init(struct amdgpu_ip_block *ip_block)
+ {
+ 	struct amdgpu_device *adev = ip_block->adev;
+ 
+@@ -2609,39 +2597,11 @@ static int cik_common_hw_init_no_smu(struct amdgpu_ip_block *ip_block)
+ 	return 0;
+ }
+ 
+-static int cik_common_hw_init(struct amdgpu_ip_block *ip_block)
+-{
+-	struct amdgpu_device *adev = ip_block->adev;
+-
+-	cik_common_hw_init_no_smu(ip_block);
+-
+-	if (adev->asic_type == CHIP_LIVERPOOL ||
+-	    adev->asic_type == CHIP_GLADIUS) {
+-		int r;
+-
+-		/* Keep the known boot policy, but do not silently lose failures. */
+-		r = liverpool_clk_force_max(adev);
+-		if (r)
+-			dev_warn(adev->dev, "PS4 GPU clock initialization failed: %d\n", r);
+-		r = liverpool_smu_sysfs_init(adev);
+-		if (r)
+-			dev_warn(adev->dev, "PS4 GPU power controls unavailable: %d\n", r);
+-	}
+-
+-	return 0;
+-}
+-
+ static int cik_common_hw_fini(struct amdgpu_ip_block *ip_block)
+ {
+ 	return 0;
+ }
+ 
+-static int cik_common_resume(struct amdgpu_ip_block *ip_block)
+-{
+-	/* First boot only: gladius_spll_911 / liverpool_clk_force_max. */
+-	return cik_common_hw_init_no_smu(ip_block);
+-}
+-
+ static bool cik_common_is_idle(struct amdgpu_ip_block *ip_block)
+ {
+ 	return true;
+@@ -2670,7 +2630,7 @@ static const struct amd_ip_funcs cik_common_ip_funcs = {
+ 	.early_init = cik_common_early_init,
+ 	.hw_init = cik_common_hw_init,
+ 	.hw_fini = cik_common_hw_fini,
+-	.resume = cik_common_resume,
++	.resume = cik_common_hw_init,
+ 	.is_idle = cik_common_is_idle,
+ 	.soft_reset = cik_common_soft_reset,
+ 	.set_clockgating_state = cik_common_set_clockgating_state,
+diff --git a/drivers/gpu/drm/amd/amdgpu/cik_sdma.c b/drivers/gpu/drm/amd/amdgpu/cik_sdma.c
+index 94c4b06f7..2a5354329 100644
+--- a/drivers/gpu/drm/amd/amdgpu/cik_sdma.c
++++ b/drivers/gpu/drm/amd/amdgpu/cik_sdma.c
+@@ -353,7 +353,9 @@ static void cik_ctx_switch_enable(struct amdgpu_device *adev, bool enable)
+ 	u32 f32_cntl, phase_quantum = 0;
+ 	int i;
+ 
+-	if (amdgpu_sdma_phase_quantum) {
++	if (adev->asic_type == CHIP_GLADIUS) {
++		phase_quantum = 0x00010002;
++	} else if (amdgpu_sdma_phase_quantum) {
+ 		unsigned value = amdgpu_sdma_phase_quantum;
+ 		unsigned unit = 0;
+ 
+@@ -382,7 +384,8 @@ static void cik_ctx_switch_enable(struct amdgpu_device *adev, bool enable)
+ 		if (enable) {
+ 			f32_cntl = REG_SET_FIELD(f32_cntl, SDMA0_CNTL,
+ 					AUTO_CTXSW_ENABLE, 1);
+-			if (amdgpu_sdma_phase_quantum) {
++			if (amdgpu_sdma_phase_quantum ||
++			    adev->asic_type == CHIP_GLADIUS) {
+ 				WREG32(mmSDMA0_PHASE0_QUANTUM + sdma_offsets[i],
+ 				       phase_quantum);
+ 				WREG32(mmSDMA0_PHASE1_QUANTUM + sdma_offsets[i],
+@@ -494,6 +497,8 @@ static int cik_sdma_gfx_resume(struct amdgpu_device *adev)
+ 		       rb_cntl | SDMA0_GFX_RB_CNTL__RB_ENABLE_MASK);
+ 
+ 		ib_cntl = SDMA0_GFX_IB_CNTL__IB_ENABLE_MASK;
++		if (adev->asic_type == CHIP_GLADIUS)
++			ib_cntl |= SDMA0_GFX_IB_CNTL__SWITCH_INSIDE_IB_MASK;
+ #ifdef __BIG_ENDIAN
+ 		ib_cntl |= SDMA0_GFX_IB_CNTL__IB_SWAP_ENABLE_MASK;
+ #endif
+@@ -584,6 +589,10 @@ static int cik_sdma_start(struct amdgpu_device *adev)
+ 
+ 	/* halt the engine before programing */
+ 	cik_sdma_enable(adev, false);
++	if (adev->asic_type == CHIP_GLADIUS) {
++		WREG32(mmSDMA0_CLK_CTRL + SDMA0_REGISTER_OFFSET, 0);
++		WREG32(mmSDMA0_CLK_CTRL + SDMA1_REGISTER_OFFSET, 0);
++	}
+ 	/* enable sdma ring preemption */
+ 	cik_ctx_switch_enable(adev, true);
+ 
+@@ -894,6 +903,12 @@ static void cik_enable_sdma_mgcg(struct amdgpu_device *adev,
+ {
+ 	u32 orig, data;
+ 
++	if (adev->asic_type == CHIP_GLADIUS) {
++		WREG32(mmSDMA0_CLK_CTRL + SDMA0_REGISTER_OFFSET, 0);
++		WREG32(mmSDMA0_CLK_CTRL + SDMA1_REGISTER_OFFSET, 0);
++		return;
++	}
++
+ 	if (enable && (adev->cg_flags & AMD_CG_SUPPORT_SDMA_MGCG)) {
+ 		WREG32(mmSDMA0_CLK_CTRL + SDMA0_REGISTER_OFFSET, 0x00000100);
+ 		WREG32(mmSDMA0_CLK_CTRL + SDMA1_REGISTER_OFFSET, 0x00000100);
+diff --git a/drivers/gpu/drm/amd/amdgpu/gfx_v7_0.c b/drivers/gpu/drm/amd/amdgpu/gfx_v7_0.c
+index 1a397d226..ac07488d8 100644
+--- a/drivers/gpu/drm/amd/amdgpu/gfx_v7_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/gfx_v7_0.c
+@@ -235,7 +235,7 @@ static const u32 gladius_golden_registers[] =
+ 	mmPA_SC_TRAP_SCREEN_V, 0xffffffff, 0x00000000,
+ 	mmSPI_DEBUG_BUSY, 0xffffffff, 0x00000000,
+ 	mmSPI_DEBUG_READ, 0xffffffff, 0x009472c4,
+-	mmSPI_PG_ENABLE_STATIC_CU_MASK, 0xffffffff, 0x0000fffe,
++	mmSPI_PG_ENABLE_STATIC_CU_MASK, 0xffffffff, 0x0000ffff,
+ 	mmSPI_SLAVE_DEBUG_BUSY, 0xffffffff, 0x00000000,
+ };
+ 
+@@ -3031,6 +3031,7 @@ static void gfx_v7_0_config_init(struct amdgpu_device *adev)
+ static void gladius_constants_init(struct amdgpu_device *adev)
+ {
+ 	u32 sw = adev->gfx.config.gb_addr_config;
++	u32 tmp;
+ 
+ 	mutex_lock(&adev->grbm_idx_mutex);
+ 	gfx_v7_0_select_se_sh(adev, 0xffffffff, 0xffffffff, 0xffffffff, 0);
+@@ -3038,8 +3039,32 @@ static void gladius_constants_init(struct amdgpu_device *adev)
+ 	WREG32(mmHDP_ADDR_CONFIG, sw & ~GB_ADDR_CONFIG__ROW_SIZE_MASK);
+ 	WREG32(mmDMIF_ADDR_CALC, sw);
+ 	WREG32(mmPA_SC_FORCE_EOV_MAX_CNTS, 0x00ffffff);
++	tmp = RREG32(mmSPI_CONFIG_CNTL);
++	tmp &= ~(SPI_CONFIG_CNTL__ENABLE_SQG_TOP_EVENTS_MASK |
++		 SPI_CONFIG_CNTL__ENABLE_SQG_BOP_EVENTS_MASK);
++	WREG32(mmSPI_CONFIG_CNTL, tmp);
++	WREG32(mmSPI_CONFIG_CNTL_1,
++	       (3 << SPI_CONFIG_CNTL_1__VTX_DONE_DELAY__SHIFT) |
++	       SPI_CONFIG_CNTL_1__CRC_SIMD_ID_WADDR_DISABLE_MASK |
++	       (0x100 << SPI_CONFIG_CNTL_1__PC_LIMIT_SIZE__SHIFT));
++	WREG32(mmDB_DEBUG3, 0);
++	WREG32(mmPA_SC_FIFO_SIZE, 0);
++	WREG32(mmSH_STATIC_MEM_CONFIG, 0x0000f000);
++	WREG32(mmSPI_ARB_PRIORITY, 0);
++	WREG32(mmRLC_PG_CNTL, 0);
++	WREG32(mmRLC_PG_DELAY, 0x00101010);
++	WREG32(mmRLC_PG_ALWAYS_ON_CU_MASK, 3);
++	WREG32(mmRLC_MAX_PG_CU, 0x24);
++	WREG32(mmSPI_PG_ENABLE_STATIC_CU_MASK, 0xffff);
++	WREG32(mmTCA_CTRL, 8);
++	WREG32(mmRLC_SPM_VMID, 0);
+ 	mutex_unlock(&adev->grbm_idx_mutex);
+ 
++	mutex_lock(&adev->srbm_mutex);
++	cik_srbm_select(adev, 0, 0, 0, 0);
++	WREG32(mmSH_MEM_CONFIG, 0);
++	mutex_unlock(&adev->srbm_mutex);
++
+ 	adev->gds.gds_compute_max_wave_id = RREG32(mmGDS_COMPUTE_MAX_WAVE_ID);
+ 
+ 	dev_info(adev->dev,
+@@ -3691,7 +3716,7 @@ static int gfx_v7_0_cp_gfx_start(struct amdgpu_device *adev)
+ 	/* init the CP */
+ 	WREG32(mmCP_MAX_CONTEXT, adev->gfx.config.max_hw_contexts - 1);
+ 	WREG32(mmCP_ENDIAN_SWAP, 0);
+-	WREG32(mmCP_DEVICE_ID, 1);
++	WREG32(mmCP_DEVICE_ID, adev->asic_type == CHIP_GLADIUS ? 0 : 1);
+ 
+ 	gfx_v7_0_cp_gfx_enable(adev, true);
+ 
+@@ -4243,9 +4268,11 @@ static int gfx_v7_0_cp_compute_resume(struct amdgpu_device *adev)
+ 	struct amdgpu_ring *ring;
+ 
+ 	/* fix up chicken bits */
+-	tmp = RREG32(mmCP_CPF_DEBUG);
+-	tmp |= (1 << 23);
+-	WREG32(mmCP_CPF_DEBUG, tmp);
++	if (adev->asic_type != CHIP_GLADIUS) {
++		tmp = RREG32(mmCP_CPF_DEBUG);
++		tmp |= (1 << 23);
++		WREG32(mmCP_CPF_DEBUG, tmp);
++	}
+ 
+ 	/* init all pipes (even the ones we don't own) */
+ 	for (i = 0; i < adev->gfx.mec.num_mec; i++)
+@@ -4683,13 +4710,21 @@ static int gfx_v7_0_rlc_resume(struct amdgpu_device *adev)
+ 	gfx_v7_0_init_pg(adev);
+ 
+ 	WREG32(mmRLC_LB_CNTR_INIT, 0);
+-	WREG32(mmRLC_LB_CNTR_MAX, 0x00008000);
++	if (adev->asic_type == CHIP_GLADIUS)
++		WREG32(mmRLC_LB_CNTR_MAX, 0);
++	else
++		WREG32(mmRLC_LB_CNTR_MAX, 0x00008000);
+ 
+ 	mutex_lock(&adev->grbm_idx_mutex);
+ 	gfx_v7_0_select_se_sh(adev, 0xffffffff, 0xffffffff, 0xffffffff, 0);
+ 	WREG32(mmRLC_LB_INIT_CU_MASK, 0xffffffff);
+-	WREG32(mmRLC_LB_PARAMS, 0x00600408);
+-	WREG32(mmRLC_LB_CNTL, 0x80000004);
++	if (adev->asic_type == CHIP_GLADIUS) {
++		WREG32(mmRLC_LB_PARAMS, 0x00601008);
++		WREG32(mmRLC_LB_CNTL, 0x00000010);
++	} else {
++		WREG32(mmRLC_LB_PARAMS, 0x00600408);
++		WREG32(mmRLC_LB_CNTL, 0x80000004);
++	}
+ 	mutex_unlock(&adev->grbm_idx_mutex);
+ 
+ 	WREG32(mmRLC_MC_CNTL, 0);
+@@ -5491,7 +5526,7 @@ static void gfx_v7_0_gpu_early_init(struct amdgpu_device *adev)
+ 		adev->gfx.config.max_tile_pipes = 8; // Verified
+ 		adev->gfx.config.max_cu_per_sh = 10;
+ 		adev->gfx.config.max_sh_per_se = 1; // Verified
+-		adev->gfx.config.max_backends_per_se = 2; // Probably OK?
++		adev->gfx.config.max_backends_per_se = 4;
+ 		adev->gfx.config.max_texture_channel_caches = 4; // ??
+ 		adev->gfx.config.max_gprs = 256;
+ 		adev->gfx.config.max_gs_threads = 32; // ??
+@@ -5509,7 +5544,7 @@ static void gfx_v7_0_gpu_early_init(struct amdgpu_device *adev)
+ 		adev->gfx.config.max_tile_pipes = 8; // Verified
+ 		adev->gfx.config.max_cu_per_sh = 10;
+ 		adev->gfx.config.max_sh_per_se = 1; // Verified
+-		adev->gfx.config.max_backends_per_se = 2; // Probably OK?
++		adev->gfx.config.max_backends_per_se = 4;
+ 		adev->gfx.config.max_texture_channel_caches = 8; // ??
+ 		adev->gfx.config.max_gprs = 256;
+ 		adev->gfx.config.max_gs_threads = 32; // ??
+@@ -5618,7 +5653,8 @@ static void gfx_v7_0_gpu_early_init(struct amdgpu_device *adev)
+ 	 * GDDR5. Applying it on Gladius would clobber NUM_LOWER_PIPES /
+ 	 * ROW_SIZE from the live read above.
+ 	 */
+-	if (adev->asic_type != CHIP_GLADIUS) {
++	if (adev->asic_type != CHIP_GLADIUS &&
++	    adev->asic_type != CHIP_LIVERPOOL) {
+ 		gb_addr_config &= ~GB_ADDR_CONFIG__ROW_SIZE_MASK;
+ 		switch (adev->gfx.config.mem_row_size_in_kb) {
+ 		case 1:

@@ -1,0 +1,768 @@
+diff --git a/drivers/ps4/Makefile b/drivers/ps4/Makefile
+index 1145f23f2..a82143c4a 100644
+--- a/drivers/ps4/Makefile
++++ b/drivers/ps4/Makefile
+@@ -12,8 +12,8 @@ obj-$(CONFIG_RTC_CLASS) += sb-rtc.o
+ obj-y += ps4-led.o
+ obj-y += ps4-fan.o
+ obj-y += ps4-buzzer.o
+-obj-$(CONFIG_PS4_TRNG) += ps4-trng.o
+-obj-$(CONFIG_PS4_CCP) += ps4-ccp.o
+ 
+ # Android desktop AC-only power compatibility
+ obj-$(CONFIG_POWER_SUPPLY) += ps4-desktop-power.o
++obj-$(CONFIG_PS4_TRNG) += ps4-trng.o
++obj-$(CONFIG_PS4_CCP) += samu_ccp.o samu_xts.o samu_dm.o samu_eap.o
+diff --git a/drivers/ps4/samu_ccp.c b/drivers/ps4/samu_ccp.c
+new file mode 100644
+index 000000000..d96ca5989
+--- /dev/null
++++ b/drivers/ps4/samu_ccp.c
+@@ -0,0 +1,109 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include <linux/module.h>
++#include <asm/ps4.h>
++
++#include "samu_ccp.h"
++
++#define SAMU_CCP_CMD_XTS	0x02000000
++#define SAMU_CCP_FLAG_ENCRYPT	BIT(12)
++#define SAMU_CCP_MAX_SECTORS	(SAMU_CCP_MAX_IO_SIZE / SAMU_CCP_SECTOR_SIZE)
++
++struct samu_ccp_op {
++	__le32 command;
++	__le32 reserved0;
++	__le32 count;
++	__le32 reserved1;
++	__le64 source;
++	__le64 destination;
++	__le64 sector;
++	u8 key[SAMU_CCP_KEY_SIZE];
++	u8 reserved2[64];
++};
++
++static_assert(sizeof(struct samu_ccp_op) == 0x88);
++static_assert(offsetof(struct samu_ccp_op, command) == 0x00);
++static_assert(offsetof(struct samu_ccp_op, count) == 0x08);
++static_assert(offsetof(struct samu_ccp_op, source) == 0x10);
++static_assert(offsetof(struct samu_ccp_op, destination) == 0x18);
++static_assert(offsetof(struct samu_ccp_op, sector) == 0x20);
++static_assert(offsetof(struct samu_ccp_op, key) == 0x28);
++
++static struct samu_ccp_stats {
++	atomic64_t submitted;
++	atomic64_t completed;
++	atomic64_t failed;
++	atomic64_t sectors;
++	atomic64_t mapped;
++	atomic64_t copied;
++} stats;
++
++static int samu_ccp_stat_get(char *buf, const struct kernel_param *param)
++{
++	return sysfs_emit(buf, "%lld\n", atomic64_read(param->arg));
++}
++
++static const struct kernel_param_ops stat_ops = {
++	.get = samu_ccp_stat_get,
++};
++
++module_param_cb(ops, &stat_ops, &stats.completed, 0444);
++module_param_cb(submitted, &stat_ops, &stats.submitted, 0444);
++module_param_cb(completed, &stat_ops, &stats.completed, 0444);
++module_param_cb(failed, &stat_ops, &stats.failed, 0444);
++module_param_cb(sectors, &stat_ops, &stats.sectors, 0444);
++module_param_cb(mapped, &stat_ops, &stats.mapped, 0444);
++module_param_cb(copied, &stat_ops, &stats.copied, 0444);
++
++void samu_ccp_reverse_key(u8 *dst, const u8 *src)
++{
++	const unsigned int half = SAMU_CCP_KEY_SIZE / 2;
++	unsigned int i;
++
++	for (i = 0; i < half; i++) {
++		dst[i] = src[half - 1 - i];
++		dst[half + i] = src[SAMU_CCP_KEY_SIZE - 1 - i];
++	}
++}
++
++static void samu_ccp_encode(struct samu_ccp_op *op, const u8 *key, u64 va,
++			    u64 sector, u32 count, bool encrypt)
++{
++	u32 command = SAMU_CCP_CMD_XTS;
++
++	if (encrypt)
++		command |= SAMU_CCP_FLAG_ENCRYPT;
++	op->command = cpu_to_le32(command);
++	op->count = cpu_to_le32(count);
++	op->source = cpu_to_le64(va);
++	op->destination = op->source;
++	op->sector = cpu_to_le64(sector);
++	memcpy(op->key, key, sizeof(op->key));
++}
++
++int samu_ccp_submit(const u8 *key, u64 va, u64 sector, u32 count,
++		    bool encrypt, enum samu_ccp_path path)
++{
++	struct samu_ccp_op op = {};
++	int ret;
++
++	if (!count || count > SAMU_CCP_MAX_SECTORS ||
++	    sector > U64_MAX - (count - 1))
++		return -EINVAL;
++
++	samu_ccp_encode(&op, key, va, sector, count, encrypt);
++	atomic64_inc(&stats.submitted);
++	ret = ps4_samu_ccp(&op);
++	memzero_explicit(&op, sizeof(op));
++	if (ret) {
++		atomic64_inc(&stats.failed);
++		return ret;
++	}
++	atomic64_inc(&stats.completed);
++	atomic64_add(count, &stats.sectors);
++	atomic64_inc(path == SAMU_CCP_MAPPED ? &stats.mapped : &stats.copied);
++	return 0;
++}
++
++MODULE_AUTHOR("JailStation Project <jailstation@seuros.com>");
++MODULE_DESCRIPTION("PS4 SAMU CCP XTS-AES");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/ps4/samu_ccp.h b/drivers/ps4/samu_ccp.h
+new file mode 100644
+index 000000000..06a77febe
+--- /dev/null
++++ b/drivers/ps4/samu_ccp.h
+@@ -0,0 +1,22 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef PS4_SAMU_CCP_H
++#define PS4_SAMU_CCP_H
++
++#include <linux/sizes.h>
++#include <linux/types.h>
++
++#define SAMU_CCP_SECTOR_SIZE	512
++#define SAMU_CCP_KEY_SIZE	32
++#define SAMU_CCP_IV_SIZE	16
++#define SAMU_CCP_MAX_IO_SIZE	SZ_1M
++
++enum samu_ccp_path {
++	SAMU_CCP_COPIED,
++	SAMU_CCP_MAPPED,
++};
++
++void samu_ccp_reverse_key(u8 *dst, const u8 *src);
++int samu_ccp_submit(const u8 *key, u64 va, u64 sector, u32 count,
++		    bool encrypt, enum samu_ccp_path path);
++
++#endif
+diff --git a/drivers/ps4/samu_dm.c b/drivers/ps4/samu_dm.c
+new file mode 100644
+index 000000000..cbbf299d4
+--- /dev/null
++++ b/drivers/ps4/samu_dm.c
+@@ -0,0 +1,289 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include <linux/bio.h>
++#include <linux/device-mapper.h>
++#include <linux/hex.h>
++#include <linux/module.h>
++#include <linux/slab.h>
++#include <linux/workqueue.h>
++#include <asm/ps4.h>
++
++#include "samu_ccp.h"
++
++#define DM_MSG_PREFIX		"samucrypt"
++
++struct samu_dm_ctx {
++	struct dm_dev *dev;
++	sector_t start;
++	u64 iv_offset;
++	u8 key[SAMU_CCP_KEY_SIZE];
++	struct workqueue_struct *wq;
++	struct bio_set bs;
++};
++
++struct samu_dm_io {
++	struct work_struct work;
++	struct samu_dm_ctx *ctx;
++	struct bio *bio;
++	sector_t offset;
++	blk_status_t status;
++};
++
++#define SAMU_DM_MAX_PAGES	(SAMU_CCP_MAX_IO_SIZE / PAGE_SIZE + 1)
++
++static struct page *samu_dm_pages[SAMU_DM_MAX_PAGES];
++
++static unsigned int samu_dm_collect_pages(struct bio *bio, unsigned int *first)
++{
++	struct bvec_iter iter;
++	struct bio_vec bv;
++	unsigned int n = 0, end = 0;
++
++	bio_for_each_segment(bv, bio, iter) {
++		if (n == SAMU_DM_MAX_PAGES)
++			return 0;
++		if (n ? bv.bv_offset || end != PAGE_SIZE :
++			bv.bv_offset % SAMU_CCP_SECTOR_SIZE)
++			return 0;
++		if (!n)
++			*first = bv.bv_offset;
++		samu_dm_pages[n++] = bv.bv_page;
++		end = bv.bv_offset + bv.bv_len;
++	}
++	return n;
++}
++
++static int samu_dm_decrypt_copy(struct samu_dm_ctx *ctx, struct bio *bio,
++				 u64 sector)
++{
++	unsigned int bytes = bio->bi_iter.bi_size;
++	struct bvec_iter iter;
++	struct bio_vec bv;
++	size_t window, off;
++	u64 va;
++	u8 *buf;
++	int ret;
++
++	buf = ps4_samu_data(&va, &window);
++	if (!buf)
++		return -ENODEV;
++	if (bytes > window)
++		return -E2BIG;
++	off = 0;
++	bio_for_each_segment(bv, bio, iter) {
++		memcpy_from_bvec(buf + off, &bv);
++		off += bv.bv_len;
++	}
++	ret = samu_ccp_submit(ctx->key, va, sector, bio_sectors(bio), false,
++			      SAMU_CCP_COPIED);
++	if (ret)
++		return ret;
++	off = 0;
++	bio_for_each_segment(bv, bio, iter) {
++		memcpy_to_bvec(&bv, buf + off);
++		off += bv.bv_len;
++	}
++	return 0;
++}
++
++static int samu_dm_decrypt(struct samu_dm_ctx *ctx, struct bio *bio, u64 sector)
++{
++	unsigned int count, first = 0;
++	u64 va;
++	int ret;
++
++	if (!bio->bi_iter.bi_size || bio->bi_iter.bi_size > SAMU_CCP_MAX_IO_SIZE ||
++	    bio->bi_iter.bi_size % SAMU_CCP_SECTOR_SIZE)
++		return -EIO;
++
++	ps4_samu_lock();
++	count = samu_dm_collect_pages(bio, &first);
++	if (count && !ps4_samu_map(samu_dm_pages, count, &va)) {
++		ret = samu_ccp_submit(ctx->key, va + first, sector, bio_sectors(bio),
++				      false, SAMU_CCP_MAPPED);
++		ps4_samu_unmap();
++	} else {
++		ret = samu_dm_decrypt_copy(ctx, bio, sector);
++	}
++	ps4_samu_unlock();
++	return ret;
++}
++
++static void samu_dm_read_work(struct work_struct *work)
++{
++	struct samu_dm_io *io = container_of(work, struct samu_dm_io, work);
++	struct samu_dm_ctx *ctx = io->ctx;
++	struct bio *bio = io->bio;
++	int ret;
++
++	if (!io->status) {
++		ret = samu_dm_decrypt(ctx, bio, ctx->iv_offset + io->offset);
++		io->status = errno_to_blk_status(ret);
++	}
++	bio->bi_status = io->status;
++	bio_endio(bio);
++}
++
++static void samu_dm_read_endio(struct bio *clone)
++{
++	struct samu_dm_io *io = clone->bi_private;
++
++	io->status = clone->bi_status;
++	bio_put(clone);
++	queue_work(io->ctx->wq, &io->work);
++}
++
++static int samu_dm_ctr(struct dm_target *ti, unsigned int argc, char **argv)
++{
++	u8 key[SAMU_CCP_KEY_SIZE];
++	unsigned long long start, iv_offset;
++	struct samu_dm_ctx *ctx;
++	char dummy;
++	int ret;
++
++	if (argc != 4) {
++		ti->error = "need <key hex> <device> <start> <iv offset>";
++		return -EINVAL;
++	}
++	if (sscanf(argv[2], "%llu%c", &start, &dummy) != 1 ||
++	    sscanf(argv[3], "%llu%c", &iv_offset, &dummy) != 1) {
++		ti->error = "bad start or iv offset";
++		return -EINVAL;
++	}
++	if (dm_table_get_mode(ti->table) & BLK_OPEN_WRITE) {
++		ti->error = "samucrypt is read only for now";
++		return -EROFS;
++	}
++
++	ctx = kzalloc(sizeof(*ctx), GFP_KERNEL);
++	if (!ctx)
++		return -ENOMEM;
++	ctx->start = start;
++	ctx->iv_offset = iv_offset;
++	if (strlen(argv[0]) != 2 * sizeof(key) ||
++	    hex2bin(key, argv[0], sizeof(key))) {
++		memzero_explicit(key, sizeof(key));
++		ti->error = "key must be 64 hex digits";
++		ret = -EINVAL;
++		goto err_free;
++	}
++	samu_ccp_reverse_key(ctx->key, key);
++	memzero_explicit(key, sizeof(key));
++
++	ret = dm_get_device(ti, argv[1], dm_table_get_mode(ti->table), &ctx->dev);
++	if (ret) {
++		ti->error = "device lookup failed";
++		goto err_free;
++	}
++	ctx->wq = alloc_workqueue("samucrypt", WQ_UNBOUND | WQ_MEM_RECLAIM, 0);
++	if (!ctx->wq) {
++		ret = -ENOMEM;
++		goto err_dev;
++	}
++	ret = bioset_init(&ctx->bs, BIO_POOL_SIZE, 0, 0);
++	if (ret)
++		goto err_wq;
++	ret = dm_set_target_max_io_len(ti, SAMU_CCP_MAX_IO_SIZE >> SECTOR_SHIFT);
++	if (ret)
++		goto err_bs;
++
++	ti->per_io_data_size = sizeof(struct samu_dm_io);
++	ti->num_flush_bios = 1;
++	ti->private = ctx;
++	return 0;
++
++err_bs:
++	bioset_exit(&ctx->bs);
++err_wq:
++	destroy_workqueue(ctx->wq);
++err_dev:
++	dm_put_device(ti, ctx->dev);
++err_free:
++	kfree_sensitive(ctx);
++	return ret;
++}
++
++static void samu_dm_dtr(struct dm_target *ti)
++{
++	struct samu_dm_ctx *ctx = ti->private;
++
++	destroy_workqueue(ctx->wq);
++	bioset_exit(&ctx->bs);
++	dm_put_device(ti, ctx->dev);
++	kfree_sensitive(ctx);
++}
++
++static int samu_dm_map(struct dm_target *ti, struct bio *bio)
++{
++	struct samu_dm_ctx *ctx = ti->private;
++	struct samu_dm_io *io;
++	struct bio *clone;
++
++	if (bio_op(bio) == REQ_OP_FLUSH) {
++		bio_set_dev(bio, ctx->dev->bdev);
++		return DM_MAPIO_REMAPPED;
++	}
++	if (bio_op(bio) != REQ_OP_READ)
++		return DM_MAPIO_KILL;
++
++	io = dm_per_bio_data(bio, sizeof(*io));
++	io->ctx = ctx;
++	io->bio = bio;
++	io->offset = dm_target_offset(ti, bio->bi_iter.bi_sector);
++	io->status = BLK_STS_OK;
++	INIT_WORK(&io->work, samu_dm_read_work);
++
++	clone = bio_alloc_clone(ctx->dev->bdev, bio, GFP_NOIO, &ctx->bs);
++	if (!clone)
++		return DM_MAPIO_KILL;
++	clone->bi_iter.bi_sector = ctx->start + io->offset;
++	clone->bi_private = io;
++	clone->bi_end_io = samu_dm_read_endio;
++	submit_bio_noacct(clone);
++	return DM_MAPIO_SUBMITTED;
++}
++
++static void samu_dm_status(struct dm_target *ti, status_type_t type,
++			    unsigned int status_flags, char *result,
++			    unsigned int maxlen)
++{
++	struct samu_dm_ctx *ctx = ti->private;
++	unsigned int sz = 0;
++
++	switch (type) {
++	case STATUSTYPE_INFO:
++		result[0] = '\0';
++		break;
++	case STATUSTYPE_TABLE:
++		DMEMIT("- %s %llu %llu", ctx->dev->name,
++		       (unsigned long long)ctx->start, ctx->iv_offset);
++		break;
++	case STATUSTYPE_IMA:
++		result[0] = '\0';
++		break;
++	}
++}
++
++static int samu_dm_iterate_devices(struct dm_target *ti,
++				    iterate_devices_callout_fn fn, void *data)
++{
++	struct samu_dm_ctx *ctx = ti->private;
++
++	return fn(ti, ctx->dev, ctx->start, ti->len, data);
++}
++
++static struct target_type samu_dm_target = {
++	.name = "samucrypt",
++	.version = { 1, 0, 0 },
++	.module = THIS_MODULE,
++	.ctr = samu_dm_ctr,
++	.dtr = samu_dm_dtr,
++	.map = samu_dm_map,
++	.status = samu_dm_status,
++	.iterate_devices = samu_dm_iterate_devices,
++};
++
++static int __init samu_dm_init(void)
++{
++	return dm_register_target(&samu_dm_target);
++}
++late_initcall(samu_dm_init);
+diff --git a/drivers/ps4/samu_eap.c b/drivers/ps4/samu_eap.c
+new file mode 100644
+index 000000000..8f9fd8d2a
+--- /dev/null
++++ b/drivers/ps4/samu_eap.c
+@@ -0,0 +1,83 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include <linux/cleanup.h>
++#include <linux/init.h>
++#include <linux/initrd.h>
++#include <linux/kernel_read_file.h>
++#include <linux/kobject.h>
++#include <linux/mutex.h>
++#include <linux/slab.h>
++#include <linux/sysfs.h>
++#include <linux/workqueue.h>
++
++#define SAMU_EAP_KEY_PATH	"/key/eap_hdd_key.bin"
++#define SAMU_EAP_KEY_SIZE	32
++#define SAMU_EAP_TIMEOUT	(300 * HZ)
++
++static DEFINE_MUTEX(eap_lock);
++static struct kobject *eap_kobj;
++static void *eap_key;
++
++static ssize_t eap_hdd_key_read(struct file *file, struct kobject *kobj,
++				const struct bin_attribute *attr, char *buf,
++				loff_t off, size_t count)
++{
++	if (off || count < SAMU_EAP_KEY_SIZE)
++		return -EINVAL;
++
++	guard(mutex)(&eap_lock);
++	if (!eap_key)
++		return -ENODATA;
++	memcpy(buf, eap_key, SAMU_EAP_KEY_SIZE);
++	kfree_sensitive(eap_key);
++	eap_key = NULL;
++	return SAMU_EAP_KEY_SIZE;
++}
++
++static const BIN_ATTR_ADMIN_RO(eap_hdd_key, SAMU_EAP_KEY_SIZE);
++
++static void samu_eap_expire(struct work_struct *work)
++{
++	sysfs_remove_bin_file(eap_kobj, &bin_attr_eap_hdd_key);
++	kobject_put(eap_kobj);
++	guard(mutex)(&eap_lock);
++	kfree_sensitive(eap_key);
++	eap_key = NULL;
++}
++static DECLARE_DELAYED_WORK(eap_expiry, samu_eap_expire);
++
++static int __init samu_eap_init(void)
++{
++	ssize_t ret;
++
++	wait_for_initramfs();
++	eap_key = kmalloc(SAMU_EAP_KEY_SIZE, GFP_KERNEL);
++	if (!eap_key)
++		return -ENOMEM;
++	ret = kernel_read_file_from_path(SAMU_EAP_KEY_PATH, 0, &eap_key,
++					 SAMU_EAP_KEY_SIZE, NULL, READING_UNKNOWN);
++	if (ret != SAMU_EAP_KEY_SIZE) {
++		if (ret == -ENOENT)
++			ret = 0;
++		else if (ret >= 0)
++			ret = -EINVAL;
++		goto free_key;
++	}
++	eap_kobj = kobject_create_and_add("ps4", firmware_kobj);
++	if (!eap_kobj) {
++		ret = -ENOMEM;
++		goto free_key;
++	}
++	ret = sysfs_create_bin_file(eap_kobj, &bin_attr_eap_hdd_key);
++	if (ret) {
++		kobject_put(eap_kobj);
++		goto free_key;
++	}
++	schedule_delayed_work(&eap_expiry, SAMU_EAP_TIMEOUT);
++	return 0;
++
++free_key:
++	kfree_sensitive(eap_key);
++	eap_key = NULL;
++	return ret;
++}
++late_initcall(samu_eap_init);
+diff --git a/drivers/ps4/samu_xts.c b/drivers/ps4/samu_xts.c
+new file mode 100644
+index 000000000..0173755e5
+--- /dev/null
++++ b/drivers/ps4/samu_xts.c
+@@ -0,0 +1,220 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include <crypto/aes.h>
++#include <crypto/internal/skcipher.h>
++#include <crypto/xts.h>
++#include <linux/module.h>
++#include <linux/scatterlist.h>
++#include <linux/slab.h>
++#include <linux/unaligned.h>
++#include <linux/workqueue.h>
++#include <asm/ps4.h>
++
++#include "samu_ccp.h"
++
++struct samu_xts_ctx {
++	u8 key[SAMU_CCP_KEY_SIZE];
++};
++
++struct samu_xts_req {
++	struct list_head list;
++	struct skcipher_request *skreq;
++	bool encrypt;
++};
++
++static struct samu_xts_queue {
++	struct list_head pending;
++	spinlock_t lock;
++	struct workqueue_struct *wq;
++	struct work_struct work;
++	struct samu_xts_req **batch;
++	unsigned int capacity;
++} queue;
++
++static int samu_xts_setkey(struct crypto_skcipher *tfm, const u8 *key,
++			  unsigned int len)
++{
++	struct samu_xts_ctx *ctx = crypto_skcipher_ctx(tfm);
++	int ret;
++
++	if (len != SAMU_CCP_KEY_SIZE)
++		return -EINVAL;
++	ret = xts_verify_key(tfm, key, len);
++	if (ret)
++		return ret;
++	samu_ccp_reverse_key(ctx->key, key);
++	return 0;
++}
++
++static u64 samu_xts_req_sector(struct samu_xts_req *req)
++{
++	return get_unaligned_le64(req->skreq->iv);
++}
++
++static struct samu_xts_ctx *samu_xts_req_ctx(struct samu_xts_req *req)
++{
++	return crypto_skcipher_ctx(crypto_skcipher_reqtfm(req->skreq));
++}
++
++static void samu_xts_process_batch(struct samu_xts_req **batch, unsigned int count)
++{
++	struct samu_xts_ctx *ctx = samu_xts_req_ctx(batch[0]);
++	const unsigned int len = SAMU_CCP_SECTOR_SIZE;
++	struct scatterlist *sg;
++	unsigned int i;
++	size_t window;
++	u64 va;
++	u8 *buf;
++	int ret;
++
++	ps4_samu_lock();
++	buf = ps4_samu_data(&va, &window);
++	if (!buf) {
++		ret = -ENODEV;
++		goto out;
++	}
++	if (count > window / len) {
++		ret = -E2BIG;
++		goto out;
++	}
++	for (i = 0; i < count; i++) {
++		sg = batch[i]->skreq->src;
++		if (sg_copy_to_buffer(sg, sg_nents(sg), buf + i * len, len) != len) {
++			ret = -EIO;
++			goto out;
++		}
++	}
++	ret = samu_ccp_submit(ctx->key, va, samu_xts_req_sector(batch[0]),
++			      count, batch[0]->encrypt, SAMU_CCP_COPIED);
++	if (ret)
++		goto out;
++	for (i = 0; i < count; i++) {
++		sg = batch[i]->skreq->dst;
++		if (sg_copy_from_buffer(sg, sg_nents(sg), buf + i * len, len) != len) {
++			ret = -EIO;
++			break;
++		}
++	}
++out:
++	ps4_samu_unlock();
++	local_bh_disable();
++	for (i = 0; i < count; i++)
++		skcipher_request_complete(batch[i]->skreq, ret);
++	local_bh_enable();
++}
++
++static bool samu_xts_can_merge(struct samu_xts_req *first, unsigned int count,
++			       struct samu_xts_req *next)
++{
++	return count < queue.capacity &&
++	       samu_xts_req_sector(first) <= U64_MAX - count &&
++	       next->encrypt == first->encrypt &&
++	       samu_xts_req_ctx(next) == samu_xts_req_ctx(first) &&
++	       samu_xts_req_sector(next) == samu_xts_req_sector(first) + count;
++}
++
++static void samu_xts_worker(struct work_struct *work)
++{
++	struct samu_xts_req *req, *tmp;
++	unsigned int count;
++	LIST_HEAD(local);
++
++	for (;;) {
++		spin_lock_bh(&queue.lock);
++		list_splice_tail_init(&queue.pending, &local);
++		spin_unlock_bh(&queue.lock);
++		if (list_empty(&local))
++			return;
++
++		count = 0;
++		list_for_each_entry_safe(req, tmp, &local, list) {
++			if (count && !samu_xts_can_merge(queue.batch[0], count, req)) {
++				samu_xts_process_batch(queue.batch, count);
++				count = 0;
++			}
++			list_del(&req->list);
++			queue.batch[count++] = req;
++		}
++		if (count)
++			samu_xts_process_batch(queue.batch, count);
++	}
++}
++
++static int samu_xts_enqueue(struct skcipher_request *skreq, bool encrypt)
++{
++	struct samu_xts_req *req = skcipher_request_ctx(skreq);
++
++	if (skreq->cryptlen != SAMU_CCP_SECTOR_SIZE ||
++	    get_unaligned_le64(skreq->iv + 8))
++		return -EINVAL;
++
++	req->skreq = skreq;
++	req->encrypt = encrypt;
++	spin_lock_bh(&queue.lock);
++	list_add_tail(&req->list, &queue.pending);
++	spin_unlock_bh(&queue.lock);
++	queue_work(queue.wq, &queue.work);
++	return -EINPROGRESS;
++}
++
++static int samu_xts_encrypt(struct skcipher_request *skreq)
++{
++	return samu_xts_enqueue(skreq, true);
++}
++
++static int samu_xts_decrypt(struct skcipher_request *skreq)
++{
++	return samu_xts_enqueue(skreq, false);
++}
++
++static int samu_xts_init_tfm(struct crypto_skcipher *tfm)
++{
++	crypto_skcipher_set_reqsize(tfm, sizeof(struct samu_xts_req));
++	return 0;
++}
++
++static void samu_xts_exit_tfm(struct crypto_skcipher *tfm)
++{
++	memzero_explicit(crypto_skcipher_ctx(tfm), sizeof(struct samu_xts_ctx));
++}
++
++static struct skcipher_alg samu_xts_alg = {
++	.base.cra_name = "samu-xts-aes",
++	.base.cra_driver_name = "xts-aes-samu",
++	.base.cra_flags = CRYPTO_ALG_ASYNC | CRYPTO_ALG_KERN_DRIVER_ONLY,
++	.base.cra_blocksize = AES_BLOCK_SIZE,
++	.base.cra_ctxsize = sizeof(struct samu_xts_ctx),
++	.base.cra_module = THIS_MODULE,
++	.min_keysize = SAMU_CCP_KEY_SIZE,
++	.max_keysize = SAMU_CCP_KEY_SIZE,
++	.ivsize = SAMU_CCP_IV_SIZE,
++	.init = samu_xts_init_tfm,
++	.exit = samu_xts_exit_tfm,
++	.setkey = samu_xts_setkey,
++	.encrypt = samu_xts_encrypt,
++	.decrypt = samu_xts_decrypt,
++};
++
++static int __init samu_xts_init(void)
++{
++	int ret;
++
++	INIT_LIST_HEAD(&queue.pending);
++	spin_lock_init(&queue.lock);
++	INIT_WORK(&queue.work, samu_xts_worker);
++	queue.capacity = SAMU_CCP_MAX_IO_SIZE / SAMU_CCP_SECTOR_SIZE;
++	queue.batch = kcalloc(queue.capacity, sizeof(*queue.batch), GFP_KERNEL);
++	if (!queue.batch)
++		return -ENOMEM;
++	queue.wq = alloc_ordered_workqueue("samu-xts", WQ_MEM_RECLAIM);
++	if (!queue.wq) {
++		kfree(queue.batch);
++		return -ENOMEM;
++	}
++	ret = crypto_register_skcipher(&samu_xts_alg);
++	if (ret) {
++		destroy_workqueue(queue.wq);
++		kfree(queue.batch);
++	}
++	return ret;
++}
++late_initcall(samu_xts_init);

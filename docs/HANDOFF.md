@@ -2,110 +2,75 @@
 
 ## Current checkpoint
 
-**December 21, 2026 · PS4 Slim · Android 17 · `ps4_android-cp2a-eng`**
+**December 22, 2026 · PS4 Slim (Baikal) · Android 17 · `ps4_android-cp2a-eng` · Product 38**
 
-The last installed image is [Product 36](../reproduce/product36/README.md)
-at platform commit `cf1878abf3a3f74d0882b149183814ab73665582`.
-The loader initially showed a white light without a kernel capture. A retry
-reached Android. The cause of the first failure remains unknown.
+Product 38 unifies `codex/openbook-kernel-7.3` (`5ba7054`) with all physically
+validated PS4 Slim fixes on `main` and builds cleanly with SELinux `Enforcing`,
+AVB `Flags: 0` (dm-verity active), and all `sepolicy_neverallows` /
+`apex_sepolicy_tests` passing.
 
-| Identify the test | Value |
+| Artifact | SHA-256 / Digest |
 | --- | --- |
-| Booted vbmeta digest | `63fadbd55ac7c9f44bb359a315e384a38e3b474e9410d4742a9a78e5575ad97d` |
-| ACK 6.18.21 bzImage SHA-256 | `eadceea70c3b86e1c2e2b99dd6f7eac92a66913dfaabcc52c0b0604772ce7885` |
-| Product 36 SystemUI SHA-256 | `e682e428a43a06d3c75fd0e8c6a9787ec08a87c93b3bf6f947944c842bed9174` |
-| Candidate SystemUI SHA-256 | `bcdb9fa35c30d274f26b8f2603066364730cb9d82294ec1c097d04cb6392cd66` |
+| `vbmeta.img` AVB digest (`bootargs.txt`) | `345229c69f7386a73a2a88bf160b360a76e26c8cfce18c202549cfe773bae98e` |
+| `vbmeta.img` file SHA-256 | `1847c1e157037aa43461a05a2ba44db66b805846e8d58a4f4d9df6e8c6890892` |
+| `system` AVB Root Digest | `4da1252aa83325d04b143c3a11d5849ee857c392e95d5118a95bb53a4fb8a1b6` |
+| Linux `7.3.0-ps4-boot-test+` (`#14`) `bzImage` SHA-256 | `5e80ee941da60450875a1b8d83c7dfa6fd939269100c954bf1ac9a52f90fb4a1` |
+| `SystemUI.apk` SHA-256 | `96897bfca7119b00f20a0877af54b9a331c3aa7351a7f5c46f14dd95b737a862` |
+| `VmTerminalApp.apk` SHA-256 | `8c0b427c19500163a405a0b22dd6f0daa097e1df5aac7aeac444f456e79abcc8` |
 
-Product 36 passed 136 host tests, ten graphics tests and seven partition
-readbacks. Boot completed at 98.999 seconds. Setup was marked complete for
-the active user. Desktop mode, the taskbar and the drawer were visible.
-See the [launcher investigation](RUBY-DESKTOP.md#app-drawer-on-product-36).
+### Physically validated on PS4 Slim (prior Product 38 boot, SELinux Enforcing)
 
-The incremental SystemUI build succeeded in 16 minutes 5 seconds.
-Android rejected a normal ADB update with INSTALL_FAILED_INVALID_APK
-because SystemUI is persistent. The console kept its stock Product 36 APK.
-Keep the verified no-SAMU kernel.
+- **Linux 7.3.0 kernel**: SAMU + JailStation CCP (`CONFIG_PS4_CCP`, `CONFIG_PS4_TRNG`),
+  `linux-ps4-7.3.4` GPU backports, HDMI HDA IEC958 unmute (`1002:9921`), and KVM/vsock.
+- **Digitalis ARM64 native bridge**: Play Store `arm64-v8a` Minecraft Bedrock installed
+  and ran with smooth hardware-accelerated 3D rendering on PS4 Slim.
+- **Mesa3D Sea Islands / Liverpool GCN2 fixes**: 128 KiB/TCC L2 cache, 14-bit SDMA 2.0
+  limits, and 2-SE VGT workarounds.
+- **Audio & Media SELinux MLS (`sys.use_memfd=true`)**: Zero denials for app audio
+  (`audioserver_tmpfs`), `mediaswcodec` (`system_server_tmpfs`), `platform_app`
+  (`ps4_media_fmq_tmpfs`), and GPU `getattr`.
+- **Ruby Login `knownSigner`**: Zero `LoginLauncherActivity` crash-loops.
+- **AVF Linux Terminal**: Downloaded Ferrochrome `x86_64` image and booted `crosvm` on PS4 Slim.
 
-## Linux 7.3.0 mainline boot-test checkpoint (December 22, 2026)
+### Newly built in this checkpoint (ready for State B console validation)
 
-An isolated Linux `7.3.0-ps4-boot-test+` kernel (base `d43da64c7`,
-no-SAMU preserved with `CONFIG_PS4_CCP` and `CONFIG_PS4_TRNG` disabled,
-existing Baikal display work preserved) is now **boot-tested** on the PS4
-Slim (Baikal):
+1. **HDMI 1-pixel top white line fix (`bzImage #14`)**: Eliminates redundant 3rd
+   `amdgpu_atombios_dp_link_train()` in `dce_v8_0_encoder_dpms()` and adds
+   `ps4_bridge_resync_mn864729_video()` (`TSRST_FIFOSRST | TSRST_VIFSRST` + `UPDCTRL`
+   on VSYNC) so row `1079` cannot latch onto `y=0`.
+2. **Clean-boot Setup Wizard fix**: `config_isMainUserPermanentAdmin=true` in
+   `Ps4DesktopFrameworkOverlay` so `User 10` gets `FLAG_MAIN` (fixes `UserHandle cannot be null`).
+3. **Ruby Desktop interaction fixes**: `DragEvent.getInputSource()` (fixes app-drawer ->
+   desktop drag-and-drop crash) + full `IDesktopMode` transaction table (`13..20`,
+   checking `IBinder.FLAG_ONEWAY` instead of `flags == 0`) for dock/drawer launches and Recents.
+4. **System & VM audio SELinux**: Added `allow system_server audioserver_tmpfs:file`
+   (`SoundPool`) and `allow crosvm_vu_snd audioserver_tmpfs:file` (Linux Terminal VM audio).
+5. **Default-enabled Linux Terminal**: `VmTerminalApp` sets `android:enabled="true"` so
+   Terminal appears in the app drawer immediately after clean wipes.
 
-| Item | Value |
-| --- | --- |
-| Candidate 7.3.0 bzImage SHA-256 | `426f3c4feb7d71b186b82857ca00904e7c732fd2cb988c4ac4ce12cd1a0a05f3` |
-| Proven boot-blocking fix | [android-mainline-7.3.0-ps4-bridge-atomic-create-state.patch](../patches/kernel/android-mainline-7.3.0-ps4-bridge-atomic-create-state.patch) |
-| Boot result | `amdgpu` + `HDMI-A-1` 1920x1080 modeset, active `crtc:0` page flips, `sys.boot_completed=1` at `95.4 s` |
+## Next console verification (State B)
 
-Findings from the 7.3.0 bring-up audit:
-- The initial 64-line capture ending at `ACPI: Reserving FACP table memory`
-  was a `netconsole` `CON_PRINTBUFFER` burst cutoff (shifted 3 lines earlier
-  than 6.18.21 by 7.3's extra `BIOS-e820: [gap ...]` lines), not an early
-  ACPI/memblock hang.
-- With the burst skipped for diagnostics, `netconsole` captured a kernel
-  NULL instruction-fetch Oops (`RIP: 0x0`) at `5.418 s` in
-  `drm_bridge_attach()` -> `drm_atomic_private_obj_init()` because
-  `ps4_bridge_funcs` omitted `.atomic_create_state`. Setting
-  `.atomic_create_state = drm_atomic_helper_bridge_create_state` fixed it.
-- Because no Rust toolchain was available during `olddefconfig`, C Binder
-  (`CONFIG_ANDROID_BINDER_IPC=y`,
-  `CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"`) was enabled
-  so Android userspace could boot.
-- This 7.3.0 build remains an isolated experimental kernel (not yet
-  integrated into the Android product build; ACK 6.18.21 remains the staged
-  product kernel). Clean up the two temporary diagnostic edits
-  (`CON_PRINTBUFFER` skip in `netconsole.c` and `amdgpu_init()` `pr_info`
-  markers in `amdgpu_drv.c`) before any formal 7.3.0 product integration.
+1. Confirm clean-boot Setup Wizard completes without crashing (`User 10` has `FLAG_MAIN`).
+2. Confirm HDMI output has no 1-pixel white line at `y=0` across cold boot and 5+ sleep/wake modesets.
+3. Confirm Dock clicks, App Drawer clicks, App Drawer -> Desktop drag-and-drop, Recents,
+   and Quick Settings all work cleanly with zero crashes.
+4. Confirm HDMI audio works for both system `SoundPool` and apps, and zero `audioserver_tmpfs`
+   denials appear in `logcat`/`dmesg`.
+5. Confirm Linux Terminal (`com.android.virtualization.terminal`) is visible in the app drawer
+   by default and boots `crosvm` with zero `crosvm_vu_snd` denials.
 
-## Build ownership
+## Reproducibility & verification
 
-The incremental image job started December 21 under `ps4-image37.service`.
-Check the live service before running Soong. Run the following from the
-operator's external workspace, the directory containing `work/`.
+Run from the repository root:
 
 ```bash
-systemctl --user show ps4-image37 -p ActiveState -p Result -p ExecMainStatus
-tail -n 20 work/product37-image.log work/product37-verify.log
+python3 -B reproduce/check.py
+python3 -B tools/check_docs.py
+python3 -B -m unittest discover -s tools/tests
 ```
 
-The verification log appears after compilation. Check for a successful
-exit, the final verification message, a packed SystemUI match and a new
-`work/product37-package/sha256.json` before treating the candidate as
-ready for a hardware test. An earlier APK build alone is insufficient.
-
-## Replay audit
-
-On December 21 a clean platform clone passed 136 host tests. The offline
-checker verified 1,084 existing AOSP Git revisions, 21 patched project
-trees, both desktop patch stages and both kernel trees. Ruby staging
-and the 39 firmware checks passed. The packed desktop check passed
-against Product 36 and the raw SHA-256 matched the reference. The new
-launcher source matched the module build input byte for byte. A fresh
-Android build from downloaded sources remains unverified.
-
-## Resume in Antigravity or another editor
-
-1. Open the private `theJetsetlife/ps4-android-platform` repository on
-   `main`. Read [AGENTS.md](../AGENTS.md) and [requests.md](../requests.md).
-   Check `git status -sb` and the [active build](../BUILDING.md#nvme-resume).
-   No chat transcript or editor plugin is required.
-2. For a new client, use the [replay guide](../reproduce/README.md).
-   On the development host preserve the existing output mapping and check
-   the staged SystemUI hash. The module job used `ps4-ui37.service` and
-   `work/product37-ui.log` in the operator's external workspace.
-3. Confirm where the single external SSD is connected. On the laptop use
-   offline evidence only. With the SSD in the console use authorized ADB
-   and netconsole diagnostics. The operator moves the SSD.
-4. Run the [drawer test](../reproduce/product37/README.md#console-test).
-   Record the actual APK hash, active user, focused window and result.
-   Also test cold HDMI placement, sleep and wake, keyboard input in setup
-   and Chrome, Recents, Ethernet, Wi-Fi, Bluetooth and audio. Investigate
-   the PRNG seeder timeout separately. Leave the ARM64 translator disabled
-   until the [ABI checks](../tools/arm64_binder/README.md) pass on hardware.
-5. Keep keys, addresses, captures and local paths in private operator notes.
-   Follow the [storage policy](../requests.md#8-validation-and-hardware-authorization-stages)
-   before any install. No upload or release is part of the replay.
+See [reproduce/README.md](../reproduce/README.md) and
+[reproduce/product38/README.md](../reproduce/product38/README.md) for the full
+source replay instructions and pinned patch checksums.
 
 [Full history](HISTORY.md) · [Documentation index](README.md)

@@ -2,8 +2,8 @@
 # Build in an exclusively new workspace. No deployment or access to block devices.
 set -eo pipefail
 umask 077
-if [[ $# != 4 || ! $1 =~ ^(36|37)$ ]]; then
-    echo "usage: $0 36|37 NEW_WORKSPACE RUBY_TREE FIRMWARE_ROOT" >&2
+if [[ $# != 4 || ! $1 =~ ^(36|37|38)$ ]]; then
+    echo "usage: $0 36|37|38 NEW_WORKSPACE RUBY_TREE FIRMWARE_ROOT" >&2
     exit 2
 fi
 version=$1
@@ -39,6 +39,8 @@ python3 -B "$kit/apply.py" "$top" --apply
 "$PS4_PLATFORM/reproduce/product36/apply.sh" "$top"
 if [[ "$version" == 37 ]]; then
     "$PS4_PLATFORM/reproduce/product37/apply.sh" "$top"
+elif [[ "$version" == 38 ]]; then
+    "$PS4_PLATFORM/reproduce/product38/apply.sh" "$top"
 fi
 python3 -B "$kit/stage.py" "$top" "$ruby" "${key[@]}"
 git init "$work/ack"

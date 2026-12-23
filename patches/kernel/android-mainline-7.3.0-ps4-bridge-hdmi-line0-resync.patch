@@ -1,0 +1,307 @@
+diff --git a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
+index 8e08f6fc3..423344703 100644
+--- a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
+@@ -3109,6 +3109,65 @@ static int dce_v8_0_set_crtc_irq_state(struct amdgpu_device *adev,
+ 	return 0;
+ }
+ 
++/* The flip IRQ and vblank retry serialize with submission on event_lock. */
++static void dce_v8_0_finish_flip(struct amdgpu_device *adev, unsigned int crtc_id,
++				 bool vblank)
++{
++	struct amdgpu_crtc *amdgpu_crtc = adev->mode_info.crtcs[crtc_id];
++	struct amdgpu_flip_work *works;
++	unsigned long flags;
++
++	if (!amdgpu_crtc)
++		return;
++
++	spin_lock_irqsave(&adev_to_drm(adev)->event_lock, flags);
++	works = amdgpu_crtc->pflip_works;
++	if (amdgpu_crtc->pflip_status != AMDGPU_FLIP_SUBMITTED || !works) {
++		if (!vblank)
++			DRM_DEBUG_DRIVER("amdgpu_crtc->pflip_status = %d != "
++					 "AMDGPU_FLIP_SUBMITTED(%d)\n",
++					 amdgpu_crtc->pflip_status, AMDGPU_FLIP_SUBMITTED);
++		goto unlock;
++	}
++
++#ifdef CONFIG_X86_PS4
++	/* Never substitute an unrelated vblank for a missing flip IRQ. */
++	if (vblank && !works->ps4_flip_deferred)
++		goto unlock;
++
++	if (!crtc_id && !works->async &&
++	    (adev->asic_type == CHIP_LIVERPOOL || adev->asic_type == CHIP_GLADIUS)) {
++		/* Keep both the old BO and our vblank reference until latch. */
++		if (RREG32(mmGRPH_UPDATE) & GRPH_UPDATE__GRPH_SURFACE_UPDATE_PENDING_MASK) {
++			if (!works->ps4_flip_deferred)
++				pr_info_ratelimited("PS4 DCE8 deferred pending flip\n");
++			works->ps4_flip_deferred = true;
++			goto unlock;
++		}
++		if (works->ps4_flip_deferred)
++			pr_info_ratelimited("PS4 DCE8 latched on %s\n",
++					    vblank ? "vblank" : "flip IRQ");
++	}
++#endif
++
++	/* page flip completed. clean up */
++	amdgpu_crtc->pflip_status = AMDGPU_FLIP_NONE;
++	amdgpu_crtc->pflip_works = NULL;
++
++	/* wakeup usersapce */
++	if (works->event)
++		drm_crtc_send_vblank_event(&amdgpu_crtc->base, works->event);
++
++	spin_unlock_irqrestore(&adev_to_drm(adev)->event_lock, flags);
++
++	drm_crtc_vblank_put(&amdgpu_crtc->base);
++	schedule_work(&works->unpin_work);
++	return;
++
++unlock:
++	spin_unlock_irqrestore(&adev_to_drm(adev)->event_lock, flags);
++}
++
+ static int dce_v8_0_crtc_irq(struct amdgpu_device *adev,
+ 			     struct amdgpu_irq_src *source,
+ 			     struct amdgpu_iv_entry *entry)
+@@ -3127,6 +3186,11 @@ static int dce_v8_0_crtc_irq(struct amdgpu_device *adev,
+ 
+ 		if (amdgpu_irq_enabled(adev, source, irq_type)) {
+ 			drm_handle_vblank(adev_to_drm(adev), crtc);
++#ifdef CONFIG_X86_PS4
++			if (!crtc && (adev->asic_type == CHIP_LIVERPOOL ||
++				      adev->asic_type == CHIP_GLADIUS))
++				dce_v8_0_finish_flip(adev, crtc, true);
++#endif
+ 		}
+ 		DRM_DEBUG("IH: D%d vblank\n", crtc + 1);
+ 		break;
+@@ -3173,13 +3237,7 @@ static int dce_v8_0_pageflip_irq(struct amdgpu_device *adev,
+ 				struct amdgpu_irq_src *source,
+ 				struct amdgpu_iv_entry *entry)
+ {
+-	unsigned long flags;
+-	unsigned crtc_id;
+-	struct amdgpu_crtc *amdgpu_crtc;
+-	struct amdgpu_flip_work *works;
+-
+-	crtc_id = (entry->src_id - 8) >> 1;
+-	amdgpu_crtc = adev->mode_info.crtcs[crtc_id];
++	unsigned int crtc_id = (entry->src_id - 8) >> 1;
+ 
+ 	if (crtc_id >= adev->mode_info.num_crtc) {
+ 		DRM_ERROR("invalid pageflip crtc %d\n", crtc_id);
+@@ -3191,34 +3249,7 @@ static int dce_v8_0_pageflip_irq(struct amdgpu_device *adev,
+ 		WREG32(mmGRPH_INTERRUPT_STATUS + crtc_offsets[crtc_id],
+ 		       GRPH_INTERRUPT_STATUS__GRPH_PFLIP_INT_CLEAR_MASK);
+ 
+-	/* IRQ could occur when in initial stage */
+-	if (amdgpu_crtc == NULL)
+-		return 0;
+-
+-	spin_lock_irqsave(&adev_to_drm(adev)->event_lock, flags);
+-	works = amdgpu_crtc->pflip_works;
+-	if (amdgpu_crtc->pflip_status != AMDGPU_FLIP_SUBMITTED) {
+-		DRM_DEBUG_DRIVER("amdgpu_crtc->pflip_status = %d != "
+-						"AMDGPU_FLIP_SUBMITTED(%d)\n",
+-						amdgpu_crtc->pflip_status,
+-						AMDGPU_FLIP_SUBMITTED);
+-		spin_unlock_irqrestore(&adev_to_drm(adev)->event_lock, flags);
+-		return 0;
+-	}
+-
+-	/* page flip completed. clean up */
+-	amdgpu_crtc->pflip_status = AMDGPU_FLIP_NONE;
+-	amdgpu_crtc->pflip_works = NULL;
+-
+-	/* wakeup usersapce */
+-	if (works->event)
+-		drm_crtc_send_vblank_event(&amdgpu_crtc->base, works->event);
+-
+-	spin_unlock_irqrestore(&adev_to_drm(adev)->event_lock, flags);
+-
+-	drm_crtc_vblank_put(&amdgpu_crtc->base);
+-	schedule_work(&works->unpin_work);
+-
++	dce_v8_0_finish_flip(adev, crtc_id, false);
+ 	return 0;
+ }
+ 
+@@ -3275,6 +3306,7 @@ static const struct amd_ip_funcs dce_v8_0_ip_funcs = {
+ };
+ 
+ #ifdef CONFIG_X86_PS4
++bool ps4_bridge_legacy_is_enabled(struct drm_encoder *encoder);
+ void ps4_bridge_legacy_mode_set(struct drm_encoder *encoder,
+ 				const struct drm_display_mode *mode,
+ 				const struct drm_display_mode *adjusted_mode);
+@@ -3287,10 +3319,20 @@ void ps4_bridge_legacy_post_disable(struct drm_encoder *encoder);
+ static void dce_v8_0_encoder_dpms(struct drm_encoder *encoder, int mode)
+ {
+ #ifdef CONFIG_X86_PS4
+-	if (mode == DRM_MODE_DPMS_ON)
++	if (mode == DRM_MODE_DPMS_ON) {
++		/*
++		 * drm_crtc_helper_set_config() calls commit() -> DPMS_ON and then
++		 * drm_helper_connector_dpms(ON) again right after. Skip the
++		 * redundant encoder DPMS_ON once the PS4 bridge is already live,
++		 * otherwise amdgpu_atombios_dp_link_train() interrupts DP video
++		 * mid-frame and can latch the MN864729 1 scanline out of phase.
++		 */
++		if (ps4_bridge_legacy_is_enabled(encoder))
++			return;
+ 		ps4_bridge_legacy_pre_enable(encoder);
+-	else
++	} else {
+ 		ps4_bridge_legacy_disable(encoder);
++	}
+ #endif
+ 
+ 	amdgpu_atombios_encoder_dpms(encoder, mode);
+diff --git a/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c b/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
+index 27b985b6a..133f8cd03 100644
+--- a/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
++++ b/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
+@@ -54,6 +54,7 @@
+ #include "atom.h"
+ #include "atombios_dp.h"
+ #include "atombios_encoders.h"
++#include "ps4_bridge_link_policy.h"
+ #include "ObjectID.h"
+ 
+ #define CMD_READ	1, 1
+@@ -216,6 +217,7 @@ int ps4_bridge_register(struct drm_connector *connector,
+ 			     struct drm_encoder *encoder);
+ 
+ /* Legacy DCE8 encoder lifecycle (non-atomic modesetting). */
++bool ps4_bridge_legacy_is_enabled(struct drm_encoder *encoder);
+ void ps4_bridge_legacy_mode_set(struct drm_encoder *encoder,
+                                 const struct drm_display_mode *mode,
+                                 const struct drm_display_mode *adjusted_mode);
+@@ -454,7 +456,8 @@ static void ps4_bridge_clear_global(void *data)
+ 		g_bridge = NULL;
+ }
+ 
+-static int ps4_bridge_retrain_dp(struct ps4_bridge *mn_bridge)
++static int ps4_bridge_retrain_dp(struct ps4_bridge *mn_bridge,
++				 bool *baikal_train_fallback)
+ {
+ 	struct drm_connector *connector = mn_bridge->connector;
+ 	struct drm_encoder *encoder = mn_bridge->encoder;
+@@ -465,6 +468,7 @@ static int ps4_bridge_retrain_dp(struct ps4_bridge *mn_bridge)
+ 	bool clock_recovery, channel_eq, status_present;
+ 	int ret;
+ 
++	*baikal_train_fallback = false;
+ 	if (!connector || !encoder)
+ 		return -ENODEV;
+ 
+@@ -494,6 +498,11 @@ static int ps4_bridge_retrain_dp(struct ps4_bridge *mn_bridge)
+ 		DRM_DEBUG_KMS("ps4_bridge: retraining DP link after bridge enable\n");
+ 		ret = amdgpu_atombios_dp_link_train(encoder, connector);
+ 		if (ret) {
++			*baikal_train_fallback =
++				ps4_bridge_allow_baikal_train_failure(ps4_is_baikal(), ret);
++			if (*baikal_train_fallback)
++				amdgpu_atombios_encoder_setup_dig_encoder(encoder,
++					ATOM_ENCODER_CMD_DP_VIDEO_ON, 0);
+ 			drm_warn(connector->dev, "ps4_bridge: DP retraining failed (%d); HDMI output unverified\n", ret);
+ 			return ret;
+ 		} else if (ps4_is_baikal() ||
+@@ -828,6 +837,27 @@ static int ps4_bridge_enable_mn864729_video(struct ps4_bridge *mn_bridge,
+ 	return ret < 0 ? ret : 0;
+ }
+ 
++static void ps4_bridge_resync_mn864729_video(struct ps4_bridge *mn_bridge)
++{
++	int idx = ps4_bridge_4k_index(mn_bridge->mode);
++
++	mutex_lock(&mn_bridge->mutex);
++	cq_init(&mn_bridge->cq, 4);
++	/*
++	 * Post-enable DP retraining briefly stops and restarts DP video.
++	 * Reset the MN864729 video input FIFO and re-latch UPDCTRL on VSYNC
++	 * so line 0 does not lock 1 scanline out of phase (y=1079 -> y=0).
++	 */
++	cq_writereg(&mn_bridge->cq, TSRST, TSRST_FIFOSRST | TSRST_VIFSRST);
++	cq_delay(&mn_bridge->cq, 20);
++	cq_writereg(&mn_bridge->cq, 0x10f6, 0xff);
++	cq_writereg(&mn_bridge->cq, UPDCTRL, idx >= 0 ? 0xff : 0xd5);
++	cq_wait_set(&mn_bridge->cq, 0x10f6, 0x80);
++	if (cq_exec(&mn_bridge->cq) < 0)
++		DRM_ERROR("ps4_bridge: failed to resync MN864729 video FIFO\n");
++	mutex_unlock(&mn_bridge->mutex);
++}
++
+ static void ps4_bridge_enable_mn864729_audio(struct ps4_bridge *mn_bridge)
+ {
+ 	mutex_lock(&mn_bridge->mutex);
+@@ -882,6 +912,7 @@ static void ps4_bridge_enable(struct drm_bridge *bridge,
+ 	u8 dp[3];
+ 	bool is_mn864729 = pdev->device != PCI_DEVICE_ID_CUH_11XX;
+ 	bool success = false;
++	bool baikal_train_fallback;
+ 	int ret;
+ 	unsigned int attempt;
+ 
+@@ -1040,8 +1071,13 @@ static void ps4_bridge_enable(struct drm_bridge *bridge,
+ 				      PS4_BRIDGE_BELIZE_ENABLE_ATTEMPTS);
+ 
+ 			ret = ps4_bridge_enable_mn864729_video(mn_bridge, pdev);
+-			if (!ret)
+-				ret = ps4_bridge_retrain_dp(mn_bridge);
++			if (!ret) {
++				ret = ps4_bridge_retrain_dp(mn_bridge, &baikal_train_fallback);
++				if (baikal_train_fallback) {
++					drm_warn(dev, "ps4_bridge: Baikal retraining returned -1; retaining programmed bridge, scanout unverified\n");
++					ret = 0;
++				}
++			}
+ 			if (!ret) {
+ 				success = true;
+ 				break;
+@@ -1051,8 +1087,10 @@ static void ps4_bridge_enable(struct drm_bridge *bridge,
+ 				msleep(PS4_BRIDGE_BELIZE_RETRY_DELAY_MS);
+ 		}
+ 
+-		if (success)
++		if (success) {
++			ps4_bridge_resync_mn864729_video(mn_bridge);
+ 			ps4_bridge_enable_mn864729_audio(mn_bridge);
++		}
+ 	}
+ 
+ out:
+@@ -1132,6 +1170,20 @@ static struct ps4_bridge *ps4_bridge_for_encoder(struct drm_encoder *encoder)
+ 	return bridge && bridge->encoder == encoder ? bridge : NULL;
+ }
+ 
++bool ps4_bridge_legacy_is_enabled(struct drm_encoder *encoder)
++{
++	struct ps4_bridge *bridge = ps4_bridge_for_encoder(encoder);
++	bool enabled;
++
++	if (!bridge)
++		return false;
++
++	mutex_lock(&bridge->mutex);
++	enabled = bridge->enabled;
++	mutex_unlock(&bridge->mutex);
++	return enabled;
++}
++
+ void ps4_bridge_legacy_mode_set(struct drm_encoder *encoder,
+ 				const struct drm_display_mode *mode,
+ 				const struct drm_display_mode *adjusted_mode)
+@@ -1676,6 +1728,7 @@ static struct drm_bridge_funcs ps4_bridge_funcs = {
+ 	.atomic_post_disable = ps4_bridge_post_disable,
+ 	.attach = ps4_bridge_attach,
+ 	.mode_set = ps4_bridge_mode_set,
++	.atomic_create_state = drm_atomic_helper_bridge_create_state,
+ 	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
+ 	.atomic_destroy_state = drm_atomic_helper_bridge_destroy_state,
+ };

@@ -1,0 +1,13 @@
+diff --git a/android/TerminalApp/AndroidManifest.xml b/android/TerminalApp/AndroidManifest.xml
+index 022dd2d04..ffa04a662 100644
+--- a/android/TerminalApp/AndroidManifest.xml
++++ b/android/TerminalApp/AndroidManifest.xml
+@@ -43,7 +43,7 @@
+         android:theme="@style/VmTerminalAppTheme"
+         android:usesCleartextTraffic="true"
+         android:supportsRtl="true"
+-        android:enabled="false"
++        android:enabled="true"
+         android:name=".Application">
+         <activity android:name=".LauncherActivity"
+                   android:exported="true">

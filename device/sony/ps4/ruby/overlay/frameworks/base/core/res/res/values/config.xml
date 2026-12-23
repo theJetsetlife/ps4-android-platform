@@ -5,4 +5,8 @@
     <string name="config_defaultSearchUiService" translatable="false">org.ps4android.search/.LocalSearchService</string>
     <!-- Avoid the three-button taskbar callback before Ruby binds its controllers. -->
     <integer name="config_navBarInteractionMode">2</integer>
+    <!-- Grant INTERACT_ACROSS_USERS_FULL only to the locked Ruby Login APK signer. -->
+    <string-array name="config_ps4RubyLoginKnownSigners" translatable="false">
+        <item>87B95A0A12E30D41E9105A1CF97D8602F3EE2D4BC45842CF2C76BB59888A67E1</item>
+    </string-array>
 </resources>

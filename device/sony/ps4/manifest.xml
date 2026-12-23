@@ -1,3 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 17 device FCM. Installed HALs provide their own fragments. -->
-<manifest version="1.0" type="device" target-level="202604"/>
+<manifest version="1.0" type="device" target-level="202604">
+    <!-- Enable the USB audio AIDL module provided by com.android.hardware.audio
+         for USB webcam microphones, headsets, and DACs. -->
+    <hal format="aidl">
+        <name>android.hardware.audio.core</name>
+        <version>4</version>
+        <fqname>IModule/usb</fqname>
+    </hal>
+</manifest>

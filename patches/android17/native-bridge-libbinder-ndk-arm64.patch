@@ -1,0 +1,39 @@
+diff --git a/android_api/libbinder_ndk/proxy/custom_trampolines_arm64_to_x86_64.json b/android_api/libbinder_ndk/proxy/custom_trampolines_arm64_to_x86_64.json
+index d83652e..9bb3712 100644
+--- a/android_api/libbinder_ndk/proxy/custom_trampolines_arm64_to_x86_64.json
++++ b/android_api/libbinder_ndk/proxy/custom_trampolines_arm64_to_x86_64.json
+@@ -36,6 +36,12 @@
+       "reason_for_compatible": [
+         "It's opaque structure in public API. Though the name contains 'Callback', this type is always initialized on the host side"
+       ]
++    },
++    "struct AServiceManager_NotificationRegistration*": {
++      "force_compatible": true,
++      "reason_for_compatible": [
++        "It's opaque structure in public API, allocated and owned on the host side"
++      ]
+     }
+   }
+ }
+diff --git a/android_api/libbinder_ndk/proxy/trampolines_arm64_to_x86_64-inl.h b/android_api/libbinder_ndk/proxy/trampolines_arm64_to_x86_64-inl.h
+index 7d68c45..3450e56 100644
+--- a/android_api/libbinder_ndk/proxy/trampolines_arm64_to_x86_64-inl.h
++++ b/android_api/libbinder_ndk/proxy/trampolines_arm64_to_x86_64-inl.h
+@@ -177,7 +177,7 @@ const KnownTrampoline kKnownTrampolines[] = {
+ {"APersistableBundle_readFromParcel", GetTrampolineFunc<auto(void*, void*) -> int32_t>(), reinterpret_cast<void*>(NULL)},
+ {"APersistableBundle_size", GetTrampolineFunc<auto(void*) -> int32_t>(), reinterpret_cast<void*>(NULL)},
+ {"APersistableBundle_writeToParcel", GetTrampolineFunc<auto(void*, void*) -> int32_t>(), reinterpret_cast<void*>(NULL)},
+-{"AServiceManager_NotificationRegistration_delete", DoBadTrampoline, reinterpret_cast<void*>(DoBadThunk)},
++{"AServiceManager_NotificationRegistration_delete", GetTrampolineFunc<auto(void*) -> void>(), reinterpret_cast<void*>(NULL)},
+ {"AServiceManager_addService", GetTrampolineFunc<auto(void*, void*) -> int32_t>(), reinterpret_cast<void*>(NULL)},
+ {"AServiceManager_addServiceWithFlags", GetTrampolineFunc<auto(void*, void*, uint32_t) -> int32_t>(), reinterpret_cast<void*>(NULL)},
+ {"AServiceManager_checkService", GetTrampolineFunc<auto(void*) -> void*>(), reinterpret_cast<void*>(NULL)},
+@@ -190,7 +190,7 @@ const KnownTrampoline kKnownTrampolines[] = {
+ {"AServiceManager_isUpdatableViaApex", GetTrampolineFunc<auto(void*) -> uint8_t>(), reinterpret_cast<void*>(NULL)},
+ {"AServiceManager_openDeclaredPassthroughHal", GetTrampolineFunc<auto(void*, void*, int32_t) -> void*>(), reinterpret_cast<void*>(NULL)},
+ {"AServiceManager_reRegister", GetTrampolineFunc<auto(void) -> void>(), reinterpret_cast<void*>(NULL)},
+-{"AServiceManager_registerForServiceNotifications", DoBadTrampoline, reinterpret_cast<void*>(DoBadThunk)},
++{"AServiceManager_registerForServiceNotifications", GetTrampolineFunc<auto(void*, auto(*)(void*, void*, void*) -> void, void*) -> void*>(), reinterpret_cast<void*>(NULL)},
+ {"AServiceManager_registerLazyService", GetTrampolineFunc<auto(void*, void*) -> int32_t>(), reinterpret_cast<void*>(NULL)},
+ {"AServiceManager_registerLazyServiceWithFlags", GetTrampolineFunc<auto(void*, void*, uint32_t) -> int32_t>(), reinterpret_cast<void*>(NULL)},
+ {"AServiceManager_setActiveServicesCallback", GetTrampolineFunc<auto(auto(*)(uint8_t, void*) -> uint8_t, void*) -> void>(), reinterpret_cast<void*>(NULL)},

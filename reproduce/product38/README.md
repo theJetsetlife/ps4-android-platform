@@ -1,0 +1,56 @@
+# Product 38 (OpenBook Desktop + Linux 7.3 + Digitalis ARM64)
+
+Product 38 unifies the OpenBook Android 17 desktop integration (`codex/openbook-kernel-7.3`),
+the Linux `7.3.0` PS4 kernel (with SAMU/JailStation CCP, 7.3.4 GPU backports, HDMI IEC958
+audio unmute, and MN864729 HDMI line-0 VSYNC resync), the Digitalis ARM64 native bridge,
+Mesa3D Sea Islands / Liverpool GCN2 fixes, full Ruby Desktop interaction fixes, audio/media
+SELinux MLS policies, and default-enabled AVF Linux Terminal.
+
+## Applying Product 38 patches
+
+Use the [replay wrapper](../README.md) with argument `38`, or apply [apply.sh](apply.sh)
+to a Product 36 staged AOSP checkout (superseding [Product 37](../product37/README.md))
+before running `reproduce/product35/stage.py`:
+
+```bash
+./reproduce/product38/apply.sh "$ANDROID_BUILD_TOP"
+```
+
+All patch checksums are locked in [patches.sha256](patches.sha256) and checked by
+`python3 -B reproduce/check.py`.
+
+## Android 17 patch stack
+
+| Project | Patch | Purpose |
+| --- | --- | --- |
+| `art` | `art-libnativebridge-cpu-abi.patch` | Expose `arm64-v8a` ABI through `libnativebridge` for Digitalis translation |
+| `frameworks/base` | `frameworks-base-native-services-host-abi.patch` | Route translated native services cleanly on x86-64 host ABI |
+| `frameworks/base` | `ruby-login-known-signer.patch` | Authorize Ruby Login (`INTERACT_ACROSS_USERS_FULL` `knownSigner`) |
+| `frameworks/base` | `ruby-desktop-drag-and-idesktopmode.patch` | Add `DragEvent.getInputSource()` and full Ruby `IDesktopMode` codes 13-20 with `FLAG_ONEWAY` handling |
+| `frameworks/libs/native_bridge_support` | `native-bridge-libbinder-ndk-arm64.patch` | Fix ARM64-to-x86-64 `libbinder_ndk` custom trampolines |
+| `external/mesa3d` | `mesa3d-ps4-liverpool-gcn2-fixes.patch` | Liverpool 128 KiB/TCC L2 cache, 14-bit SDMA 2.0 limits, and 2-SE VGT workarounds |
+| `packages/modules/Virtualization` | `ps4-terminal-default-enabled.patch` | Default-enable `VmTerminalApp` (`com.android.virtualization.terminal`) |
+
+## Device tree additions (`device/sony/ps4`)
+
+- `desktop/`: OpenBook framework/SystemUI overlays (including `config_isMainUserPermanentAdmin=true`
+  so clean-boot Setup Wizard receives a valid `FLAG_MAIN` admin user), CP2A aconfig release maps,
+  USB UVC external camera provider config, and boot animation.
+- `native-bridge/` & `sepolicy/ps4_native_bridge.te`: Digitalis ARM64 native bridge integration.
+- `sepolicy_private/ps4_memfd_mls.te` & `sepolicy/hal_audio_fmq.te`: `mlstrustedobject` and
+  `audioserver_tmpfs` rules under `sys.use_memfd=true` for app audio, `system_server` `SoundPool`,
+  and AVF `crosvm_vu_snd`.
+- `permissions/ps4_core_hardware.xml`: Vulkan 1.3 / Level 1 / Compute 0, OpenGL ES AEP,
+  microphone, and network location features for Play Store compatibility.
+- `kernel/ps4-mainline-virt.config`, `kernel/ps4-mainline-7.3.config`, and
+  `kernel/prebuilt-7.3/bzImage`: Linux 7.3.0 kernel configuration and prebuilt (`#14`).
+
+## Linux 7.3.0 kernel patch series
+
+Applied in order on top of PS4 Linux 7.3.0 base commit `d43da64c7ce678a14384409d1625556551df93d1`:
+
+1. `patches/kernel/android-mainline-7.3.0-ps4-bridge-atomic-create-state.patch`
+2. `patches/kernel/android-mainline-7.3.0-ps4-7.3.4-backports.patch`
+3. `patches/kernel/android-mainline-7.3.0-ps4-hdmi-iec958-unmute.patch`
+4. `patches/kernel/android-mainline-7.3.0-ps4-samu-jailstation.patch`
+5. `patches/kernel/android-mainline-7.3.0-ps4-bridge-hdmi-line0-resync.patch`

@@ -1,0 +1,4 @@
+# Enable Digitalis/Berberis berberis.rc early-init binfmt_misc mount and ARM64
+# executable runner registration under SELinux enforcing mode.
+allow init proc:dir mounton;
+allow init binfmt_miscfs:file w_file_perms;

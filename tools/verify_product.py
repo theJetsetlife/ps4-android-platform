@@ -495,11 +495,14 @@ def verify_mount_actions(mount_rc, resize_rc):
     commands = [line.strip() for line in mount_rc.splitlines()
                 if line.strip() and not line.lstrip().startswith("#")]
     if commands != [
+        "on init",
+        "write /sys/block/zram0/comp_algorithm lz4",
         "on fs",
         "mount_all /system/etc/fstab.android-desktop --early",
         "on late-fs",
         "exec_start ps4-resize-userdata",
         "mount_all /system/etc/fstab.android-desktop --late",
+        "swapon_all /system/etc/fstab.android-desktop",
         "on early-init",
         "setprop sys.use_memfd true",
     ]:
