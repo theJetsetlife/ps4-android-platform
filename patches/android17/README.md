@@ -11,16 +11,27 @@ Product 36 (superseding `ruby-37-launch.patch`) via `./reproduce/product38/apply
   route translated native services on the x86-64 host ABI.
 - [native-bridge-libbinder-ndk-arm64.patch](native-bridge-libbinder-ndk-arm64.patch) (`frameworks/libs/native_bridge_support`):
   fix ARM64-to-x86-64 `libbinder_ndk` custom trampolines.
+- [native-bridge-libbinder-ndk-arm32.patch](native-bridge-libbinder-ndk-arm32.patch) (`frameworks/libs/native_bridge_support`):
+  add missing ARM32-to-x86 `AIBinder_Class_set paranoid` / `libbinder_ndk` custom trampolines.
 - [mesa3d-ps4-liverpool-gcn2-fixes.patch](mesa3d-ps4-liverpool-gcn2-fixes.patch) (`external/mesa3d`):
   Liverpool 128 KiB/TCC L2 cache, 14-bit SDMA 2.0 limits, and 2-SE VGT workarounds.
 - [ruby-login-known-signer.patch](ruby-login-known-signer.patch) (`frameworks/base`):
   authorize Ruby Login `INTERACT_ACROSS_USERS_FULL` via `knownSigner`.
 - [ruby-desktop-drag-and-idesktopmode.patch](ruby-desktop-drag-and-idesktopmode.patch) (`frameworks/base`):
-  add `DragEvent.getInputSource()` for app-drawer drag-and-drop and full Ruby
-  `IDesktopMode` transaction remapping (`13..20`, checking `IBinder.FLAG_ONEWAY`).
+  add `DragEvent.getInputSource()` / `DragEvent.getMetaState()` for app-drawer drag-and-drop
+  and full Ruby `IDesktopMode` transaction remapping (`13..20`, checking `IBinder.FLAG_ONEWAY`).
+- [ruby-desktop-clipdata-and-user-switcher.patch](ruby-desktop-clipdata-and-user-switcher.patch) (`frameworks/base`):
+  add `ClipData`/`ClipDescription.containsContentUri()` and `UserProperties.getShowInUserSwitcher()`
+  (`UserTypeFactory`) required by Ruby Desktop Launcher and SystemUI user switcher.
 - [ps4-terminal-default-enabled.patch](ps4-terminal-default-enabled.patch) (`packages/modules/Virtualization`):
   set `android:enabled="true"` in `VmTerminalApp` so Linux Terminal appears in the
   app drawer out of the box.
+- [audio-aidl-hdmi-external-port.patch](audio-aidl-hdmi-external-port.patch) (`hardware/interfaces`):
+  allow `OUT_DEVICE` + `CONNECTION_HDMI` external dynamic port connection in `ModulePrimary`
+  and route empty-address HDMI ports to ALSA `{card=0, device=3}` in `StreamPrimary`.
+- [bluetooth-mt7668-sniff-subrating.patch](bluetooth-mt7668-sniff-subrating.patch) (`packages/modules/Bluetooth`):
+  synthesize `CommandComplete` when MediaTek MT7668 (`btmtksdio`) responds to
+  `HCI_Sniff_Subrating (0x0811)` with `CommandStatus`, preventing GD HCI fatal aborts.
 
 ## Product 37 launcher candidate
 

@@ -2,62 +2,51 @@
 
 ## Current checkpoint
 
-**December 22, 2026 · PS4 Slim (Baikal) · Android 17 · `ps4_android-cp2a-eng` · Product 38**
+**December 23, 2026 · PS4 Slim (Baikal) · Android 17 · `ps4_android-cp2a-eng` · Product 38**
 
-Product 38 unifies `codex/openbook-kernel-7.3` (`5ba7054`) with all physically
-validated PS4 Slim fixes on `main` and builds cleanly with SELinux `Enforcing`,
-AVB `Flags: 0` (dm-verity active), and all `sepolicy_neverallows` /
-`apex_sepolicy_tests` passing.
+Product 38 is physically boot- and audio/BT/desktop-validated on PS4 Slim (`Baikal`)
+with SELinux `Enforcing`, AVB `Flags: 0` (dm-verity active), all `sepolicy_neverallows` /
+`apex_sepolicy_tests` passing, and a clean public pre-signed shareable disk image
+(`ps4-android17-cp2a-eng.raw`) paired with the universal cross-platform SSD flasher
+([tools/flash_ps4_ssd.py](../tools/flash_ps4_ssd.py)).
 
 | Artifact | SHA-256 / Digest |
 | --- | --- |
-| `vbmeta.img` AVB digest (`bootargs.txt`) | `345229c69f7386a73a2a88bf160b360a76e26c8cfce18c202549cfe773bae98e` |
-| `vbmeta.img` file SHA-256 | `1847c1e157037aa43461a05a2ba44db66b805846e8d58a4f4d9df6e8c6890892` |
-| `system` AVB Root Digest | `4da1252aa83325d04b143c3a11d5849ee857c392e95d5118a95bb53a4fb8a1b6` |
-| Linux `7.3.0-ps4-boot-test+` (`#14`) `bzImage` SHA-256 | `5e80ee941da60450875a1b8d83c7dfa6fd939269100c954bf1ac9a52f90fb4a1` |
-| `SystemUI.apk` SHA-256 | `96897bfca7119b00f20a0877af54b9a331c3aa7351a7f5c46f14dd95b737a862` |
-| `VmTerminalApp.apk` SHA-256 | `8c0b427c19500163a405a0b22dd6f0daa097e1df5aac7aeac444f456e79abcc8` |
+| Shareable `ps4-android17-cp2a-eng.raw` (`18.50 GiB` virtual, key-free) | `83f6e31404585850744e55116d289ad7ba54404d1af22c0e94ecebf8b7c52ecb` |
+| Public `vbmeta_a` (`8 MiB` padded) SHA-256 | `848faa9aa645dcaa566f763867b17ce2129c834fcd990ef518d520230aaf613c` |
+| Public `system.img` SHA-256 | `ba0b5af4b9394268efa3876410300cddfb5cdb2b3c1364d7c67028b1efdd1615` |
+| Public `boot_a` (`boot.img`) SHA-256 | `60a170f007a75cacc2736cea94d664ce7d2dc604a45ee04f8ea4910c934123a6` |
+| Public `init_boot_a` (`init_boot.img`) SHA-256 | `59d963fc526f321b301bf75c457a585cd7a33a3348f733fa9c27ed1a479ff0cf` |
+| Linux `7.3.0-ps4-boot-test+` (`#17`) `bzImage` SHA-256 | `1dc52bdef43e91bd714b8dfa3368b5b531aa04d9ef34c7a62644c3aee7ce0d62` |
 
-### Physically validated on PS4 Slim (prior Product 38 boot, SELinux Enforcing)
+### Physically validated on PS4 Slim (State B, SELinux Enforcing)
 
-- **Linux 7.3.0 kernel**: SAMU + JailStation CCP (`CONFIG_PS4_CCP`, `CONFIG_PS4_TRNG`),
-  `linux-ps4-7.3.4` GPU backports, HDMI HDA IEC958 unmute (`1002:9921`), and KVM/vsock.
-- **Digitalis ARM64 native bridge**: Play Store `arm64-v8a` Minecraft Bedrock installed
-  and ran with smooth hardware-accelerated 3D rendering on PS4 Slim.
-- **Mesa3D Sea Islands / Liverpool GCN2 fixes**: 128 KiB/TCC L2 cache, 14-bit SDMA 2.0
-  limits, and 2-SE VGT workarounds.
-- **Audio & Media SELinux MLS (`sys.use_memfd=true`)**: Zero denials for app audio
-  (`audioserver_tmpfs`), `mediaswcodec` (`system_server_tmpfs`), `platform_app`
-  (`ps4_media_fmq_tmpfs`), and GPU `getattr`.
-- **Ruby Login `knownSigner`**: Zero `LoginLauncherActivity` crash-loops.
-- **AVF Linux Terminal**: Downloaded Ferrochrome `x86_64` image and booted `crosvm` on PS4 Slim.
+- **Clean External HDMI Audio (`AUDIO_DEVICE_OUT_HDMI` @ `44100 Hz`)**: Kernel `ps4_bridge.c`
+  registers `EXTCON_DISP_HDMI` (`sysfs_extcon` on `/devices/pci0000:00/0000:00:01.0/extcon`),
+  exposing HDMI properly as `ROUTE_ID_HDMI` (`External Device`) rather than internal `"Phone"`.
+  Using the `44100 Hz` base clock and calibrated Liverpool `DENTIST` effective VCO
+  (`3,192,374 kHz` in `dce_v8_0.c`) eliminated MN864729 48 kHz-base dropouts and 36 s HAL
+  ring-buffer drops, producing crystal-clear audio on both TV speakers and HDMI capture cards.
+- **Bluetooth (`MT7668` / `btmtksdio`)**: `rfkill`/`hci*` permissions, `ps4_bluetooth.te`,
+  full desktop BT profile properties, and GD `hci_layer.cc` `SNIFF_SUBRATING` `CommandStatus`
+  handling verified live (`State: ON`, `Bluetooth crashed 0 times`).
+- **Composer3 `INTERNAL` Display & Top-Line Fix**: `DisplayConnectionType::INTERNAL` with
+  headless HDMI unplug standby, synthetic 60 Hz vsync while unplugged, and MN864729 VSYNC
+  FIFO resync (`y=0` verified clean `(0,0,0)`).
+- **Ruby Desktop, Stay-Awake & 32-bit Binder**: `DragEvent.getInputSource()`/`getMetaState()`,
+  `ClipData.containsContentUri()`, `UserProperties.getShowInUserSwitcher()`, `IDesktopMode`
+  13–20, `SettingsProvider` stay-awake timeout (`2147483647`), `ia32_emulation=true`, and
+  ARM32 `libbinder_ndk` trampolines.
+- **Digitalis ARM64 + Mesa3D GCN2 + AVF Linux Terminal**: Hardware-accelerated 3D (Minecraft
+  Bedrock) and Ferrochrome `crosvm` Linux Terminal VM (with Codex running inside the VM).
 
-### Newly built in this checkpoint (ready for State B console validation)
+## Universal SSD flashing
 
-1. **HDMI 1-pixel top white line fix (`bzImage #14`)**: Eliminates redundant 3rd
-   `amdgpu_atombios_dp_link_train()` in `dce_v8_0_encoder_dpms()` and adds
-   `ps4_bridge_resync_mn864729_video()` (`TSRST_FIFOSRST | TSRST_VIFSRST` + `UPDCTRL`
-   on VSYNC) so row `1079` cannot latch onto `y=0`.
-2. **Clean-boot Setup Wizard fix**: `config_isMainUserPermanentAdmin=true` in
-   `Ps4DesktopFrameworkOverlay` so `User 10` gets `FLAG_MAIN` (fixes `UserHandle cannot be null`).
-3. **Ruby Desktop interaction fixes**: `DragEvent.getInputSource()` (fixes app-drawer ->
-   desktop drag-and-drop crash) + full `IDesktopMode` transaction table (`13..20`,
-   checking `IBinder.FLAG_ONEWAY` instead of `flags == 0`) for dock/drawer launches and Recents.
-4. **System & VM audio SELinux**: Added `allow system_server audioserver_tmpfs:file`
-   (`SoundPool`) and `allow crosvm_vu_snd audioserver_tmpfs:file` (Linux Terminal VM audio).
-5. **Default-enabled Linux Terminal**: `VmTerminalApp` sets `android:enabled="true"` so
-   Terminal appears in the app drawer immediately after clean wipes.
-
-## Next console verification (State B)
-
-1. Confirm clean-boot Setup Wizard completes without crashing (`User 10` has `FLAG_MAIN`).
-2. Confirm HDMI output has no 1-pixel white line at `y=0` across cold boot and 5+ sleep/wake modesets.
-3. Confirm Dock clicks, App Drawer clicks, App Drawer -> Desktop drag-and-drop, Recents,
-   and Quick Settings all work cleanly with zero crashes.
-4. Confirm HDMI audio works for both system `SoundPool` and apps, and zero `audioserver_tmpfs`
-   denials appear in `logcat`/`dmesg`.
-5. Confirm Linux Terminal (`com.android.virtualization.terminal`) is visible in the app drawer
-   by default and boots `crosvm` with zero `crosvm_vu_snd` denials.
+End users can flash the precompiled, pre-signed `ps4-android17-cp2a-eng.raw` (or `.raw.zst`)
+to any external USB 3.0 SSD (`>= 24 GB`, 512B sectors) on Linux, macOS, or Windows using
+[tools/flash_ps4_ssd.py](../tools/flash_ps4_ssd.py), which detects physical drives (hiding OS
+and image-host drives), prompts for custom `userdata` capacity (`2 GiB` up to full SSD), and
+rewrites CRC32-verified Primary and Backup GPT tables in pure Python.
 
 ## Reproducibility & verification
 

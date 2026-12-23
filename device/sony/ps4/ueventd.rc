@@ -1,2 +1,6 @@
 # Allow cameraserver / external USB camera HAL (group camera) to open V4L2 nodes.
 /dev/video*               0660   system     camera
+
+# Allow Bluetooth HAL (user/group bluetooth) to toggle rfkill and reset hci0.
+/dev/rfkill               0660   bluetooth  bluetooth
+/sys/class/bluetooth/hci* reset  0200       bluetooth  bluetooth

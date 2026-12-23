@@ -10,18 +10,21 @@ Android over HDMI with SELinux Enforcing and AVB/dm-verity active.[^hardware]
 ## What works today
 
 **Product 38 (OpenBook + Linux 7.3 + Digitalis ARM64) is boot-validated on the PS4 Slim.**
-The latest build (`bzImage #14` + updated `super.img`/`vbmeta.img`) adds the
-HDMI line-0 VSYNC resync, clean-boot Setup Wizard `FLAG_MAIN` fix, full Ruby
-`IDesktopMode`/drag-and-drop fixes, `SoundPool`/`crosvm_vu_snd` audio SELinux
-rules, and default-enabled AVF Linux Terminal.[^product38]
+The latest build (`bzImage #17` + pre-signed `ps4-android17-cp2a-eng.raw`) includes
+clean external HDMI audio (`AUDIO_DEVICE_OUT_HDMI` driven by `EXTCON_DISP_HDMI` at
+`44100 Hz` with calibrated Liverpool `DENTIST` VCO), MT7668 Bluetooth bring-up,
+Composer3 `INTERNAL` display with headless HDMI unplug standby, 32-bit native bridge
+binder trampolines, HDMI line-0 VSYNC resync, Ruby Desktop drag-and-drop/`ClipData`/user
+switcher fixes, stay-awake power defaults, and the universal Python SSD flasher
+([tools/flash_ps4_ssd.py](tools/flash_ps4_ssd.py)).[^product38]
 
-| Area | Physically validated on PS4 Slim | Built / pending next console check |
+| Area | Physically validated on PS4 Slim | Notes |
 | --- | --- | --- |
-| Kernel | Linux `7.3.0` with SAMU/JailStation CCP, 7.3.4 GPU backports, HDMI IEC958 audio unmute, KVM/vsock | `bzImage #14` MN864729 HDMI line-0 VSYNC resync |
-| Graphics | Hardware-accelerated RADV Vulkan 1.3 + RadeonSI GLES with Sea Islands/Liverpool GCN2 fixes (smooth 3D Minecraft Bedrock) | Sustained frame pacing & wake stress test |
-| Apps & ABI | x86-64 + Digitalis `arm64-v8a` native bridge (Play Store ARM64 Minecraft Bedrock ran smoothly); AVF Linux Terminal (`crosvm`) booted | Default-enabled `VmTerminalApp` + `crosvm_vu_snd` VM audio |
-| Desktop | OpenBook + Ruby Home, taskbar, app drawer, and Login `knownSigner` (`INTERACT_ACROSS_USERS_FULL`) | Clean-boot Setup Wizard (`FLAG_MAIN`), drawer/dock clicks (`IDesktopMode` 13-20), drag-and-drop (`DragEvent.getInputSource`) |
-| Audio & SELinux | Enforcing SELinux + AVB/dm-verity; zero `audioserver_tmpfs`/`mediaswcodec`/`ps4_media_fmq_tmpfs` app denials | `system_server` `SoundPool` & `crosvm_vu_snd` `audioserver_tmpfs` rules |
+| Kernel | Linux `7.3.0` (`#17`) with SAMU/JailStation CCP, 7.3.4 GPU backports, `EXTCON_DISP_HDMI`, calibrated Liverpool audio DTO (`3,192,374 kHz`), HDMI line-0 VSYNC resync, `ia32_emulation=true`, KVM/vsock | `sha256: 1dc52bde...` |
+| Graphics & Display | Hardware-accelerated RADV Vulkan 1.3 + RadeonSI GLES with Liverpool GCN2 fixes (smooth 3D Minecraft Bedrock); Composer3 `INTERNAL` display with headless HDMI unplug standby & zero top-line wrap | 0 SurfaceFlinger crashes |
+| Apps & ABI | x86-64 + Digitalis `arm64-v8a` native bridge (+ ARM32 `libbinder_ndk` trampolines & opt-in 32-bit native bridge config); default-enabled AVF Linux Terminal (`crosvm`) | Full Play Store feature set |
+| Desktop | OpenBook + Ruby Home, taskbar, app drawer, `IDesktopMode` 13-20, drag-and-drop (`DragEvent.getInputSource`/`getMetaState`, `ClipData.containsContentUri`), `UserProperties` switcher, Login `knownSigner`, stay-awake timeout | Zero Launcher / Login crashes |
+| Audio, BT & SELinux | Crystal-clear external HDMI audio (`ROUTE_ID_HDMI` / `External Device` @ `44100 Hz` on TV & capture card), Bluetooth (`hci0` UP, `0` `SNIFF_SUBRATING` crashes, A2DP/HID/GATT/BLE), SELinux `Enforcing` + AVB `Flags: 0` | `sysfs_extcon` + `ps4_bluetooth.te` |
 
 **Development only.** This is an engineering build with private inputs (Ruby
 17068098 signed APKs, firmware blobs, and optional operator ADB public key).

@@ -26,8 +26,12 @@ apply_patch art                                   "$android/art-libnativebridge-
 apply_patch frameworks/base                       "$android/frameworks-base-native-services-host-abi.patch"
 apply_patch frameworks/base                       "$android/ruby-login-known-signer.patch"
 apply_patch frameworks/base                       "$android/ruby-desktop-drag-and-idesktopmode.patch"
+apply_patch frameworks/base                       "$android/ruby-desktop-clipdata-and-user-switcher.patch"
 apply_patch frameworks/libs/native_bridge_support "$android/native-bridge-libbinder-ndk-arm64.patch"
+apply_patch frameworks/libs/native_bridge_support "$android/native-bridge-libbinder-ndk-arm32.patch"
 apply_patch external/mesa3d                       "$android/mesa3d-ps4-liverpool-gcn2-fixes.patch"
 apply_patch packages/modules/Virtualization       "$android/ps4-terminal-default-enabled.patch"
+apply_patch hardware/interfaces                   "$android/audio-aidl-hdmi-external-port.patch"
+apply_patch packages/modules/Bluetooth            "$android/bluetooth-mt7668-sniff-subrating.patch"
 
 echo "Verified Product 38 Android patch stack"

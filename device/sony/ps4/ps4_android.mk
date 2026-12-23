@@ -123,6 +123,22 @@ PRODUCT_PACKAGES += \
     hostapd \
     wificond
 
+# Enable standard desktop Bluetooth profiles (HID host for DualShock 4 / mice /
+# keyboards, A2DP source + AVRCP for audio, GATT/BLE, HFP, OPP, PAN, BAS).
+PRODUCT_PRODUCT_PROPERTIES += \
+    bluetooth.device.class_of_device=108,1,4 \
+    bluetooth.profile.a2dp.source.enabled=true \
+    bluetooth.profile.avrcp.target.enabled=true \
+    bluetooth.profile.bas.client.enabled=true \
+    bluetooth.profile.gatt.enabled=true \
+    bluetooth.profile.hfp.ag.enabled=true \
+    bluetooth.profile.hid.device.enabled=true \
+    bluetooth.profile.hid.host.enabled=true \
+    bluetooth.profile.opp.enabled=true \
+    bluetooth.profile.pan.nap.enabled=true \
+    bluetooth.profile.pan.panu.enabled=true \
+    ro.bluetooth.a2dp_offload.supported=false
+
 PRODUCT_VENDOR_PROPERTIES += \
     wifi.interface=wlan0
 

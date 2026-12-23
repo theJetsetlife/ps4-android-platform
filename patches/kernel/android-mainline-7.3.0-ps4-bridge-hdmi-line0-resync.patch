@@ -1,8 +1,500 @@
+diff --git a/arch/x86/Kconfig b/arch/x86/Kconfig
+index a2fe68a..f7d77be 100644
+--- a/arch/x86/Kconfig
++++ b/arch/x86/Kconfig
+@@ -611,14 +611,6 @@ config X86_PS4
+ 	help
+ 	  Select to include support for the Sony PlayStation 4 game console.
+ 
+-config PS4_CCP
+-	bool "PS4 SAMU CCP hardware crypto engine"
+-	depends on X86_PS4 && DRM_AMDGPU=y && BLK_DEV_DM=y
+-	depends on CRYPTO_XTS=y && CRYPTO_AES=y && BLK_DEV_INITRD
+-	help
+-	  Enable the PS4 SAMU AES-XTS bulk storage crypto driver (ps4-ccp).
+-	  Experimental: validate on physical hardware before use.
+-
+ config PS4_ICCNODE
+ 	bool "PS4 /dev/icc character device node"
+ 	depends on X86_PS4
+@@ -626,11 +618,17 @@ config PS4_ICCNODE
+ 	help
+ 	  Optional userspace ICC ioctl interface. Not required for kernel ICC.
+ 
++config PS4_CCP
++	bool "PS4 SAMU CCP hardware crypto engine"
++	depends on X86_PS4
++	depends on DRM_AMDGPU=y
++	help
++	  Enable the PS4 SAMU AES-XTS bulk storage crypto driver (ps4-ccp).
++
+ config PS4_TRNG
+ 	bool "PS4 SAMU hardware random number generator"
+ 	depends on X86_PS4
+ 	depends on DRM_AMDGPU=y
+-	depends on HW_RANDOM=y
+ 	help
+ 	  Enable the PS4 SAMU true random number generator driver (ps4-trng).
+ 
+diff --git a/drivers/gpu/drm/amd/amdgpu/Makefile b/drivers/gpu/drm/amd/amdgpu/Makefile
+index 414e103..92b15a3 100644
+--- a/drivers/gpu/drm/amd/amdgpu/Makefile
++++ b/drivers/gpu/drm/amd/amdgpu/Makefile
+@@ -81,9 +81,10 @@ amdgpu-$(CONFIG_PERF_EVENTS) += amdgpu_pmu.o
+ # add asic specific block
+ amdgpu-$(CONFIG_DRM_AMDGPU_CIK)+= cik.o cik_ih.o \
+ 	dce_v8_0.o gfx_v7_0.o cik_sdma.o uvd_v4_2.o vce_v2_0.o \
+-	vce_liverpool.o vce_liverpool_compat.o vce_gladius.o vce_gladius_compat.o
++	vce_liverpool.o vce_liverpool_compat.o vce_gladius.o vce_gladius_compat.o \
++	liverpool_clk.o liverpool_smu.o
+ 
+-amdgpu-$(CONFIG_X86_PS4) += liverpool_clk.o liverpool_smu.o ps4_bridge.o ps4_samu_vm.o
++amdgpu-$(CONFIG_X86_PS4) += ps4_bridge.o ps4_samu_vm.o
+ 
+ amdgpu-$(CONFIG_DRM_AMDGPU_SI)+= si.o gmc_v6_0.o gfx_v6_0.o si_ih.o si_dma.o dce_v6_0.o \
+ 	uvd_v3_1.o vce_v1_0.o
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu.h b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+index 366fbb3..478732e 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+@@ -404,6 +404,9 @@ struct amdgpu_flip_work {
+ 	struct dma_fence		**shared;
+ 	struct dma_fence_cb		cb;
+ 	bool				async;
++#ifdef CONFIG_X86_PS4
++	bool				ps4_flip_deferred;
++#endif
+ };
+ 
+ /*
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+index 882aa4c..560f494 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -3263,7 +3263,7 @@ static void __exit amdgpu_exit(void)
+ 	rcu_barrier();
+ }
+ 
+-module_init(amdgpu_init);
++late_initcall_sync(amdgpu_init);
+ module_exit(amdgpu_exit);
+ 
+ MODULE_AUTHOR(DRIVER_AUTHOR);
+diff --git a/drivers/gpu/drm/amd/amdgpu/atombios_dp.c b/drivers/gpu/drm/amd/amdgpu/atombios_dp.c
+index 6719636..d2fe83c 100644
+--- a/drivers/gpu/drm/amd/amdgpu/atombios_dp.c
++++ b/drivers/gpu/drm/amd/amdgpu/atombios_dp.c
+@@ -35,6 +35,7 @@
+ #include "atom-bits.h"
+ #include "atombios_encoders.h"
+ #include "atombios_dp.h"
++#include "ps4_bridge_link_policy.h"
+ #include "amdgpu_connectors.h"
+ #include "amdgpu_atombios.h"
+ 
+@@ -269,9 +270,10 @@ static int amdgpu_atombios_dp_get_dp_link_config(struct drm_connector *connector
+ 
+ 	/* Liverpool is always connected to an encoder that needs 4 lanes */
+ 	if ((adev->asic_type == CHIP_LIVERPOOL) || (adev->asic_type == CHIP_GLADIUS)) {
+-		/* The internal Panasonic bridge uses four lanes at HBR or above. */
++		/* Keep four lanes; allow the rate observed on Baikal/Liverpool. */
+ 		min_lane_num = 4;
+-		min_link_rate = 270000;
++		min_link_rate = ps4_bridge_min_link_rate(ps4_is_baikal(),
++						    adev->asic_type == CHIP_LIVERPOOL);
+ 	}
+ 
+ 	if (amdgpu_connector_encoder_get_dp_bridge_encoder_id(connector) ==
+diff --git a/drivers/gpu/drm/amd/amdgpu/cik.c b/drivers/gpu/drm/amd/amdgpu/cik.c
+index b09d9a3..54b6f4a 100644
+--- a/drivers/gpu/drm/amd/amdgpu/cik.c
++++ b/drivers/gpu/drm/amd/amdgpu/cik.c
+@@ -44,6 +44,8 @@
+ #include "dce_v8_0.h"
+ #include "gfx_v7_0.h"
+ #include "cik_sdma.h"
++#include "liverpool_clk.h"
++#include "liverpool_smu.h"
+ #include "uvd_v4_2.h"
+ #include "uvd_v5_0.h"
+ #include "vce_v2_0.h"
+@@ -2572,7 +2574,7 @@ static int cik_common_early_init(struct amdgpu_ip_block *ip_block)
+ }
+ 
+ /* Golden, ASPM, and reported clocks. No SPLL program. */
+-static int cik_common_hw_init(struct amdgpu_ip_block *ip_block)
++static int cik_common_hw_init_no_smu(struct amdgpu_ip_block *ip_block)
+ {
+ 	struct amdgpu_device *adev = ip_block->adev;
+ 
+@@ -2597,11 +2599,32 @@ static int cik_common_hw_init(struct amdgpu_ip_block *ip_block)
+ 	return 0;
+ }
+ 
++static int cik_common_hw_init(struct amdgpu_ip_block *ip_block)
++{
++	struct amdgpu_device *adev = ip_block->adev;
++
++	cik_common_hw_init_no_smu(ip_block);
++
++	if (adev->asic_type == CHIP_LIVERPOOL ||
++	    adev->asic_type == CHIP_GLADIUS) {
++		liverpool_clk_force_max(adev);
++		liverpool_smu_sysfs_init(adev);
++	}
++
++	return 0;
++}
++
+ static int cik_common_hw_fini(struct amdgpu_ip_block *ip_block)
+ {
+ 	return 0;
+ }
+ 
++static int cik_common_resume(struct amdgpu_ip_block *ip_block)
++{
++	/* First boot only: gladius_spll_911 / liverpool_clk_force_max. */
++	return cik_common_hw_init_no_smu(ip_block);
++}
++
+ static bool cik_common_is_idle(struct amdgpu_ip_block *ip_block)
+ {
+ 	return true;
+@@ -2630,7 +2653,7 @@ static const struct amd_ip_funcs cik_common_ip_funcs = {
+ 	.early_init = cik_common_early_init,
+ 	.hw_init = cik_common_hw_init,
+ 	.hw_fini = cik_common_hw_fini,
+-	.resume = cik_common_hw_init,
++	.resume = cik_common_resume,
+ 	.is_idle = cik_common_is_idle,
+ 	.soft_reset = cik_common_soft_reset,
+ 	.set_clockgating_state = cik_common_set_clockgating_state,
 diff --git a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
-index 8e08f6fc3..423344703 100644
+index 8e08f6f..91fa31b 100644
 --- a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
 +++ b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
-@@ -3109,6 +3109,65 @@ static int dce_v8_0_set_crtc_irq_state(struct amdgpu_device *adev,
+@@ -1183,6 +1183,11 @@ static void dce_v8_0_audio_write_latency_fields(struct drm_encoder *encoder,
+ 	}
+ 	drm_connector_list_iter_end(&iter);
+ 
++	if (!amdgpu_connector)
++		connector = amdgpu_get_connector_for_encoder(encoder);
++	if (!amdgpu_connector && connector)
++		amdgpu_connector = to_amdgpu_connector(connector);
++
+ 	if (!amdgpu_connector) {
+ 		DRM_ERROR("Couldn't find encoder's connector\n");
+ 		return;
+@@ -1246,6 +1251,11 @@ static void dce_v8_0_audio_write_speaker_allocation(struct drm_encoder *encoder)
+ 	}
+ 	drm_connector_list_iter_end(&iter);
+ 
++	if (!amdgpu_connector)
++		connector = amdgpu_get_connector_for_encoder(encoder);
++	if (!amdgpu_connector && connector)
++		amdgpu_connector = to_amdgpu_connector(connector);
++
+ 	if (!amdgpu_connector) {
+ 		DRM_ERROR("Couldn't find encoder's connector\n");
+ 		return;
+@@ -1314,6 +1324,11 @@ static void dce_v8_0_audio_write_sad_regs(struct drm_encoder *encoder)
+ 	}
+ 	drm_connector_list_iter_end(&iter);
+ 
++	if (!amdgpu_connector)
++		connector = amdgpu_get_connector_for_encoder(encoder);
++	if (!amdgpu_connector && connector)
++		amdgpu_connector = to_amdgpu_connector(connector);
++
+ 	if (!amdgpu_connector) {
+ 		DRM_ERROR("Couldn't find encoder's connector\n");
+ 		return;
+@@ -1415,8 +1430,11 @@ static int dce_v8_0_audio_init(struct amdgpu_device *adev)
+ 		adev->mode_info.audio.pin[i].id = i;
+ 		/* disable audio.  it will be set up later */
+ 		/* XXX remove once we switch to ip funcs */
+-		/* Liverpool pin 2 is S/PDIF and should always be available */
+-		if (adev->asic_type == CHIP_LIVERPOOL || adev->asic_type == CHIP_GLADIUS)
++		/* Liverpool pin 2 is S/PDIF and should always be available;
++		 * keep pin 0 (HDMI/DP) disabled until mode_set writes fresh ELD/SADs
++		 * so snd_hda_codec_hdmi never latches stale Orbis OS speaker state.
++		 */
++		if ((adev->asic_type == CHIP_LIVERPOOL || adev->asic_type == CHIP_GLADIUS) && i == 2)
+ 			dce_v8_0_audio_enable(adev, &adev->mode_info.audio.pin[i], true);
+ 		else
+ 			dce_v8_0_audio_enable(adev, &adev->mode_info.audio.pin[i], false);
+@@ -1698,6 +1716,259 @@ static void dce_v8_0_afmt_enable(struct drm_encoder *encoder, bool enable)
+ 		  enable ? "En" : "Dis", dig->afmt->offset, amdgpu_encoder->encoder_id);
+ }
+ 
++#ifdef CONFIG_X86_PS4
++static u32 dce_v8_0_ps4_decode_dfs_div(u32 div)
++{
++	if (div >= 8 && div < 64)
++		return (div - 8) * 25 + 200;
++	if (div >= 64 && div < 96)
++		return (div - 64) * 50 + 1600;
++	if (div >= 96 && div < 128)
++		return (div - 96) * 100 + 3200;
++	return 0;
++}
++
++static void dce_v8_0_ps4_dp_audio_set_dto(struct drm_encoder *encoder, u32 pixel_clock)
++{
++	struct amdgpu_device *adev = drm_to_adev(encoder->dev);
++	struct amdgpu_encoder *amdgpu_encoder = to_amdgpu_encoder(encoder);
++	struct amdgpu_encoder_atom_dig *dig = amdgpu_encoder->enc_priv;
++	struct amdgpu_crtc *amdgpu_crtc = to_amdgpu_crtc(encoder->crtc);
++	u32 crtc_id = amdgpu_crtc ? amdgpu_crtc->crtc_id : 0;
++	u32 wdiv, dfs_div, dprefclk_khz;
++
++	if (!dig || !dig->afmt)
++		return;
++
++	wdiv = (RREG32(mmDENTIST_DISPCLK_CNTL) &
++		DENTIST_DISPCLK_CNTL__DENTIST_DPREFCLK_WDIVIDER_MASK) >>
++	       DENTIST_DISPCLK_CNTL__DENTIST_DPREFCLK_WDIVIDER__SHIFT;
++	dfs_div = dce_v8_0_ps4_decode_dfs_div(wdiv);
++	/* Liverpool/Gladius DENTIST VCO runs at ~3.192374 GHz effective (-0.238% downspread
++	 * from nominal 3.2 GHz); using 3,192,374 kHz locks HDA DMA to exact wallclock rate
++	 * (44,100.0 / 48,000.0 Hz) and eliminates periodic Audio HAL ring-buffer drops. */
++	dprefclk_khz = dfs_div ? (u32)(3192374ULL * 100ULL / dfs_div) : 580432U;
++
++	WREG32(mmDCCG_AUDIO_DTO0_PHASE, 24000);
++	WREG32(mmDCCG_AUDIO_DTO0_MODULE, pixel_clock ? pixel_clock : 148500);
++	/* DP secondary-stream audio uses DTO1 clocked from DPREFCLK (dce6_dp_audio_set_dto). */
++	WREG32(mmDCCG_AUDIO_DTO_SOURCE,
++	       (crtc_id << DCCG_AUDIO_DTO_SOURCE__DCCG_AUDIO_DTO0_SOURCE_SEL__SHIFT) |
++	       (1 << DCCG_AUDIO_DTO_SOURCE__DCCG_AUDIO_DTO_SEL__SHIFT));
++	WREG32(mmDCCG_AUDIO_DTO1_PHASE, 24000);
++	WREG32(mmDCCG_AUDIO_DTO1_MODULE, dprefclk_khz);
++}
++
++static void dce_v8_0_ps4_dp_write_speaker_allocation(struct drm_encoder *encoder)
++{
++	struct drm_device *dev = encoder->dev;
++	struct amdgpu_device *adev = drm_to_adev(dev);
++	struct amdgpu_encoder *amdgpu_encoder = to_amdgpu_encoder(encoder);
++	struct amdgpu_encoder_atom_dig *dig = amdgpu_encoder->enc_priv;
++	struct drm_connector *connector = amdgpu_get_connector_for_encoder(encoder);
++	struct amdgpu_connector *amdgpu_connector =
++		connector ? to_amdgpu_connector(connector) : NULL;
++	u32 offset, tmp;
++	u8 *sadb = NULL;
++	int sad_count = 0;
++
++	if (!dig || !dig->afmt || !dig->afmt->pin)
++		return;
++
++	offset = dig->afmt->pin->offset;
++	if (amdgpu_connector && amdgpu_connector->edid) {
++		sad_count = drm_edid_to_speaker_allocation(
++			drm_edid_raw(amdgpu_connector->edid), &sadb);
++		if (sad_count < 0)
++			sad_count = 0;
++	}
++
++	tmp = RREG32_AUDIO_ENDPT(offset, ixAZALIA_F0_CODEC_PIN_CONTROL_CHANNEL_SPEAKER);
++	tmp &= ~(AZALIA_F0_CODEC_PIN_CONTROL_CHANNEL_SPEAKER__HDMI_CONNECTION_MASK |
++		 AZALIA_F0_CODEC_PIN_CONTROL_CHANNEL_SPEAKER__DP_CONNECTION_MASK |
++		 AZALIA_F0_CODEC_PIN_CONTROL_CHANNEL_SPEAKER__SPEAKER_ALLOCATION_MASK);
++	tmp |= AZALIA_F0_CODEC_PIN_CONTROL_CHANNEL_SPEAKER__DP_CONNECTION_MASK;
++	if (sad_count > 0 && sadb)
++		tmp |= (sadb[0] << AZALIA_F0_CODEC_PIN_CONTROL_CHANNEL_SPEAKER__SPEAKER_ALLOCATION__SHIFT);
++	else
++		tmp |= (1 << AZALIA_F0_CODEC_PIN_CONTROL_CHANNEL_SPEAKER__SPEAKER_ALLOCATION__SHIFT); /* FL/FR */
++	WREG32_AUDIO_ENDPT(offset, ixAZALIA_F0_CODEC_PIN_CONTROL_CHANNEL_SPEAKER, tmp);
++
++	kfree(sadb);
++}
++
++static void dce_v8_0_ps4_dp_audio_mode_set(struct drm_encoder *encoder,
++					   struct drm_display_mode *mode)
++{
++	struct drm_device *dev = encoder->dev;
++	struct amdgpu_device *adev = drm_to_adev(dev);
++	struct amdgpu_encoder *amdgpu_encoder = to_amdgpu_encoder(encoder);
++	struct amdgpu_encoder_atom_dig *dig = amdgpu_encoder->enc_priv;
++	struct drm_connector *connector = amdgpu_get_connector_for_encoder(encoder);
++	u8 buffer[HDMI_INFOFRAME_HEADER_SIZE + HDMI_AVI_INFOFRAME_SIZE];
++	struct hdmi_avi_infoframe frame;
++	u32 offset, desc0;
++
++	if (!dig || !dig->afmt || !dig->afmt->enabled)
++		return;
++
++	offset = dig->afmt->offset;
++	dig->afmt->pin = dce_v8_0_audio_get_pin(adev);
++	if (!dig->afmt->pin && adev->mode_info.audio.num_pins > 0)
++		dig->afmt->pin = &adev->mode_info.audio.pin[0];
++	if (!dig->afmt->pin)
++		return;
++
++	/* Toggle pin presence off while updating Azalia ELD/SAD descriptors. */
++	dce_v8_0_audio_enable(adev, dig->afmt->pin, false);
++
++	dce_v8_0_ps4_dp_audio_set_dto(encoder, mode->clock);
++	dce_v8_0_ps4_dp_write_speaker_allocation(encoder);
++	dce_v8_0_audio_write_sad_regs(encoder);
++
++	/* Ensure basic 2-channel 32/44.1/48 kHz LPCM is advertised even on fallback EDID. */
++	desc0 = RREG32_AUDIO_ENDPT(dig->afmt->pin->offset,
++				   ixAZALIA_F0_CODEC_PIN_CONTROL_AUDIO_DESCRIPTOR0);
++	if (!desc0) {
++		desc0 = (1 << AZALIA_F0_CODEC_PIN_CONTROL_AUDIO_DESCRIPTOR0__MAX_CHANNELS__SHIFT) |
++			(0x07 << AZALIA_F0_CODEC_PIN_CONTROL_AUDIO_DESCRIPTOR0__DESCRIPTOR_BYTE_2__SHIFT) |
++			(0x07 << AZALIA_F0_CODEC_PIN_CONTROL_AUDIO_DESCRIPTOR0__SUPPORTED_FREQUENCIES__SHIFT) |
++			(0x07 << AZALIA_F0_CODEC_PIN_CONTROL_AUDIO_DESCRIPTOR0__SUPPORTED_FREQUENCIES_STEREO__SHIFT);
++		WREG32_AUDIO_ENDPT(dig->afmt->pin->offset,
++				   ixAZALIA_F0_CODEC_PIN_CONTROL_AUDIO_DESCRIPTOR0, desc0);
++	}
++
++	dce_v8_0_audio_write_latency_fields(encoder, mode);
++
++	WREG32(mmAFMT_AUDIO_CRC_CONTROL + offset, 0x1000);
++	WREG32(mmAFMT_INFOFRAME_CONTROL0 + offset,
++	       AFMT_INFOFRAME_CONTROL0__AFMT_AUDIO_INFO_UPDATE_MASK);
++	WREG32(mmAFMT_60958_0 + offset,
++	       (1 << AFMT_60958_0__AFMT_60958_CS_CHANNEL_NUMBER_L__SHIFT));
++	WREG32(mmAFMT_60958_1 + offset,
++	       (2 << AFMT_60958_1__AFMT_60958_CS_CHANNEL_NUMBER_R__SHIFT));
++	WREG32(mmAFMT_60958_2 + offset,
++	       (3 << AFMT_60958_2__AFMT_60958_CS_CHANNEL_NUMBER_2__SHIFT) |
++	       (4 << AFMT_60958_2__AFMT_60958_CS_CHANNEL_NUMBER_3__SHIFT) |
++	       (5 << AFMT_60958_2__AFMT_60958_CS_CHANNEL_NUMBER_4__SHIFT) |
++	       (6 << AFMT_60958_2__AFMT_60958_CS_CHANNEL_NUMBER_5__SHIFT) |
++	       (7 << AFMT_60958_2__AFMT_60958_CS_CHANNEL_NUMBER_6__SHIFT) |
++	       (8 << AFMT_60958_2__AFMT_60958_CS_CHANNEL_NUMBER_7__SHIFT));
++	WREG32(mmAFMT_AUDIO_PACKET_CONTROL2 + offset,
++	       (0xff << AFMT_AUDIO_PACKET_CONTROL2__AFMT_AUDIO_CHANNEL_ENABLE__SHIFT));
++	WREG32(mmHDMI_AUDIO_PACKET_CONTROL + offset,
++	       (1 << HDMI_AUDIO_PACKET_CONTROL__HDMI_AUDIO_DELAY_EN__SHIFT) |
++	       (3 << HDMI_AUDIO_PACKET_CONTROL__HDMI_AUDIO_PACKETS_PER_LINE__SHIFT));
++	WREG32(mmAFMT_AUDIO_PACKET_CONTROL + offset,
++	       AFMT_AUDIO_PACKET_CONTROL__AFMT_RESET_FIFO_WHEN_AUDIO_DIS_MASK |
++	       AFMT_AUDIO_PACKET_CONTROL__AFMT_60958_CS_UPDATE_MASK);
++
++	dce_v8_0_afmt_audio_select_pin(encoder);
++
++	if (connector &&
++	    drm_hdmi_avi_infoframe_from_display_mode(&frame, connector, mode) >= 0 &&
++	    hdmi_avi_infoframe_pack(&frame, buffer, sizeof(buffer)) >= 0)
++		dce_v8_0_afmt_update_avi_infoframe(encoder, buffer, sizeof(buffer));
++
++	WREG32(mmAFMT_RAMP_CONTROL0 + offset, 0x00FFFFFF);
++	WREG32(mmAFMT_RAMP_CONTROL1 + offset, 0x007FFFFF);
++	WREG32(mmAFMT_RAMP_CONTROL2 + offset, 0x00000001);
++	WREG32(mmAFMT_RAMP_CONTROL3 + offset, 0x00000001);
++
++	dce_v8_0_audio_enable(adev, dig->afmt->pin, true);
++}
++
++void dce_v8_0_ps4_dp_audio_dpms(struct drm_encoder *encoder, bool enable)
++{
++	struct amdgpu_device *adev;
++	struct amdgpu_encoder *amdgpu_encoder;
++	struct amdgpu_encoder_atom_dig *dig;
++	u32 offset;
++
++	if (!encoder)
++		return;
++	adev = drm_to_adev(encoder->dev);
++	if (adev->asic_type != CHIP_LIVERPOOL &&
++	    adev->asic_type != CHIP_GLADIUS)
++		return;
++	amdgpu_encoder = to_amdgpu_encoder(encoder);
++	dig = amdgpu_encoder->enc_priv;
++	if (!dig || !dig->afmt)
++		return;
++
++	offset = dig->afmt->offset;
++	if (enable && dig->afmt->enabled) {
++		WREG32_OR(mmAFMT_AUDIO_PACKET_CONTROL + offset,
++			  AFMT_AUDIO_PACKET_CONTROL__AFMT_AUDIO_SAMPLE_SEND_MASK);
++		WREG32(mmDP_SEC_AUD_N + offset, 0x8000);
++		WREG32(mmDP_SEC_TIMESTAMP + offset,
++		       (1 << DP_SEC_TIMESTAMP__DP_SEC_TIMESTAMP_MODE__SHIFT));
++		WREG32(mmDP_SEC_CNTL + offset,
++		       DP_SEC_CNTL__DP_SEC_ASP_ENABLE_MASK |
++		       DP_SEC_CNTL__DP_SEC_ATP_ENABLE_MASK |
++		       DP_SEC_CNTL__DP_SEC_AIP_ENABLE_MASK |
++		       DP_SEC_CNTL__DP_SEC_STREAM_ENABLE_MASK);
++	} else {
++		WREG32(mmDP_SEC_CNTL + offset, 0);
++		WREG32_AND(mmAFMT_AUDIO_PACKET_CONTROL + offset,
++			   ~AFMT_AUDIO_PACKET_CONTROL__AFMT_AUDIO_SAMPLE_SEND_MASK);
++	}
++}
++
++void dce_v8_0_ps4_dp_stream_resync(struct drm_encoder *encoder,
++				   void (*fifo_reset)(void *), void *ctx)
++{
++	struct amdgpu_device *adev;
++	struct amdgpu_encoder *amdgpu_encoder;
++	struct amdgpu_encoder_atom_dig *dig;
++	u32 offset, i;
++
++	if (!encoder)
++		return;
++	adev = drm_to_adev(encoder->dev);
++	amdgpu_encoder = to_amdgpu_encoder(encoder);
++	dig = amdgpu_encoder->enc_priv;
++	if (!dig || dig->dig_encoder < 0)
++		return;
++	offset = dig_offsets[dig->dig_encoder];
++
++	dce_v8_0_ps4_dp_audio_dpms(encoder, false);
++
++	/* AMD DCE8 dp_blank: defer stream disable to VBLANK, wait for
++	 * DP_VID_STREAM_STATUS == 0, and assert DP_STEER_FIFO_RESET.
++	 */
++	WREG32_P(mmDP_VID_STREAM_CNTL + offset,
++		 (2 << DP_VID_STREAM_CNTL__DP_VID_STREAM_DIS_DEFER__SHIFT),
++		 ~DP_VID_STREAM_CNTL__DP_VID_STREAM_DIS_DEFER_MASK);
++	WREG32_AND(mmDP_VID_STREAM_CNTL + offset,
++		   ~DP_VID_STREAM_CNTL__DP_VID_STREAM_ENABLE_MASK);
++	for (i = 0; i < 3000; i++) {
++		if (!(RREG32(mmDP_VID_STREAM_CNTL + offset) &
++		      DP_VID_STREAM_CNTL__DP_VID_STREAM_STATUS_MASK))
++			break;
++		udelay(10);
++	}
++	WREG32_OR(mmDP_STEER_FIFO + offset,
++		  DP_STEER_FIFO__DP_STEER_FIFO_RESET_MASK);
++	udelay(20);
++
++	if (fifo_reset)
++		fifo_reset(ctx);
++
++	/* AMD DCE8 dp_unblank: start DIG front-end, release steer FIFO reset,
++	 * wait 100us for clock recovery, and re-enable DP video at VBLANK.
++	 */
++	WREG32_OR(mmDIG_FE_CNTL + offset, DIG_FE_CNTL__DIG_START_MASK);
++	WREG32_AND(mmDP_STEER_FIFO + offset,
++		   ~DP_STEER_FIFO__DP_STEER_FIFO_RESET_MASK);
++	udelay(100);
++	WREG32_OR(mmDP_VID_STREAM_CNTL + offset,
++		  DP_VID_STREAM_CNTL__DP_VID_STREAM_ENABLE_MASK);
++
++	dce_v8_0_ps4_dp_audio_dpms(encoder, true);
++}
++#endif
++
+ static int dce_v8_0_afmt_init(struct amdgpu_device *adev)
+ {
+ 	int i;
+@@ -2855,9 +3126,7 @@ static int dce_v8_0_hw_init(struct amdgpu_ip_block *ip_block)
+ 	dce_v8_0_hpd_init(adev);
+ 
+ 	for (i = 0; i < adev->mode_info.audio.num_pins; i++) {
+-		// TODO (ps4patches): In original patches original disable was still here
+-		// Maybe that is still needed
+-		if (adev->asic_type == CHIP_LIVERPOOL || adev->asic_type == CHIP_GLADIUS)
++		if ((adev->asic_type == CHIP_LIVERPOOL || adev->asic_type == CHIP_GLADIUS) && i == 2)
+ 			dce_v8_0_audio_enable(adev, &adev->mode_info.audio.pin[i], true);
+ 		else
+ 			dce_v8_0_audio_enable(adev, &adev->mode_info.audio.pin[i], false);
+@@ -3109,6 +3378,65 @@ static int dce_v8_0_set_crtc_irq_state(struct amdgpu_device *adev,
  	return 0;
  }
  
@@ -68,7 +560,7 @@ index 8e08f6fc3..423344703 100644
  static int dce_v8_0_crtc_irq(struct amdgpu_device *adev,
  			     struct amdgpu_irq_src *source,
  			     struct amdgpu_iv_entry *entry)
-@@ -3127,6 +3186,11 @@ static int dce_v8_0_crtc_irq(struct amdgpu_device *adev,
+@@ -3127,6 +3455,11 @@ static int dce_v8_0_crtc_irq(struct amdgpu_device *adev,
  
  		if (amdgpu_irq_enabled(adev, source, irq_type)) {
  			drm_handle_vblank(adev_to_drm(adev), crtc);
@@ -80,7 +572,7 @@ index 8e08f6fc3..423344703 100644
  		}
  		DRM_DEBUG("IH: D%d vblank\n", crtc + 1);
  		break;
-@@ -3173,13 +3237,7 @@ static int dce_v8_0_pageflip_irq(struct amdgpu_device *adev,
+@@ -3173,13 +3506,7 @@ static int dce_v8_0_pageflip_irq(struct amdgpu_device *adev,
  				struct amdgpu_irq_src *source,
  				struct amdgpu_iv_entry *entry)
  {
@@ -95,7 +587,7 @@ index 8e08f6fc3..423344703 100644
  
  	if (crtc_id >= adev->mode_info.num_crtc) {
  		DRM_ERROR("invalid pageflip crtc %d\n", crtc_id);
-@@ -3191,34 +3249,7 @@ static int dce_v8_0_pageflip_irq(struct amdgpu_device *adev,
+@@ -3191,34 +3518,7 @@ static int dce_v8_0_pageflip_irq(struct amdgpu_device *adev,
  		WREG32(mmGRPH_INTERRUPT_STATUS + crtc_offsets[crtc_id],
  		       GRPH_INTERRUPT_STATUS__GRPH_PFLIP_INT_CLEAR_MASK);
  
@@ -131,7 +623,7 @@ index 8e08f6fc3..423344703 100644
  	return 0;
  }
  
-@@ -3275,6 +3306,7 @@ static const struct amd_ip_funcs dce_v8_0_ip_funcs = {
+@@ -3275,6 +3575,7 @@ static const struct amd_ip_funcs dce_v8_0_ip_funcs = {
  };
  
  #ifdef CONFIG_X86_PS4
@@ -139,7 +631,7 @@ index 8e08f6fc3..423344703 100644
  void ps4_bridge_legacy_mode_set(struct drm_encoder *encoder,
  				const struct drm_display_mode *mode,
  				const struct drm_display_mode *adjusted_mode);
-@@ -3287,10 +3319,20 @@ void ps4_bridge_legacy_post_disable(struct drm_encoder *encoder);
+@@ -3287,17 +3588,31 @@ void ps4_bridge_legacy_post_disable(struct drm_encoder *encoder);
  static void dce_v8_0_encoder_dpms(struct drm_encoder *encoder, int mode)
  {
  #ifdef CONFIG_X86_PS4
@@ -162,19 +654,121 @@ index 8e08f6fc3..423344703 100644
  #endif
  
  	amdgpu_atombios_encoder_dpms(encoder, mode);
+ 
+ #ifdef CONFIG_X86_PS4
+-	if (mode == DRM_MODE_DPMS_ON)
++	if (mode == DRM_MODE_DPMS_ON) {
++		dce_v8_0_ps4_dp_audio_dpms(encoder, true);
+ 		ps4_bridge_legacy_enable(encoder);
++	} else {
++		dce_v8_0_ps4_dp_audio_dpms(encoder, false);
++	}
+ #endif
+ }
+ 
+@@ -3306,6 +3621,7 @@ dce_v8_0_encoder_mode_set(struct drm_encoder *encoder,
+ 			  struct drm_display_mode *mode,
+ 			  struct drm_display_mode *adjusted_mode)
+ {
++	struct amdgpu_device *adev = drm_to_adev(encoder->dev);
+ 	struct amdgpu_encoder *amdgpu_encoder = to_amdgpu_encoder(encoder);
+ 
+ 	amdgpu_encoder->pixel_clock = adjusted_mode->clock;
+@@ -3324,6 +3640,13 @@ dce_v8_0_encoder_mode_set(struct drm_encoder *encoder,
+ 		dce_v8_0_afmt_enable(encoder, true);
+ 		dce_v8_0_afmt_setmode(encoder, adjusted_mode);
+ 	}
++#ifdef CONFIG_X86_PS4
++	else if (adev->asic_type == CHIP_LIVERPOOL ||
++		 adev->asic_type == CHIP_GLADIUS) {
++		dce_v8_0_afmt_enable(encoder, true);
++		dce_v8_0_ps4_dp_audio_mode_set(encoder, adjusted_mode);
++	}
++#endif
+ }
+ 
+ static void dce_v8_0_encoder_prepare(struct drm_encoder *encoder)
+@@ -3339,7 +3662,9 @@ static void dce_v8_0_encoder_prepare(struct drm_encoder *encoder)
+ 		struct amdgpu_encoder_atom_dig *dig = amdgpu_encoder->enc_priv;
+ 		if (dig) {
+ 			dig->dig_encoder = dce_v8_0_pick_dig_encoder(encoder);
+-			if (amdgpu_encoder->active_device & ATOM_DEVICE_DFP_SUPPORT)
++			if ((amdgpu_encoder->active_device & ATOM_DEVICE_DFP_SUPPORT) ||
++			    adev->asic_type == CHIP_LIVERPOOL ||
++			    adev->asic_type == CHIP_GLADIUS)
+ 				dig->afmt = adev->mode_info.afmt[dig->dig_encoder];
+ 		}
+ 	}
+@@ -3377,6 +3702,7 @@ static void dce_v8_0_encoder_commit(struct drm_encoder *encoder)
+ 
+ static void dce_v8_0_encoder_disable(struct drm_encoder *encoder)
+ {
++	struct amdgpu_device *adev = drm_to_adev(encoder->dev);
+ 	struct amdgpu_encoder *amdgpu_encoder = to_amdgpu_encoder(encoder);
+ 	struct amdgpu_encoder_atom_dig *dig;
+ 
+@@ -3386,7 +3712,9 @@ static void dce_v8_0_encoder_disable(struct drm_encoder *encoder)
+ #endif
+ 
+ 	if (amdgpu_atombios_encoder_is_digital(encoder)) {
+-		if (amdgpu_atombios_encoder_get_encoder_mode(encoder) == ATOM_ENCODER_MODE_HDMI)
++		if (amdgpu_atombios_encoder_get_encoder_mode(encoder) == ATOM_ENCODER_MODE_HDMI ||
++		    adev->asic_type == CHIP_LIVERPOOL ||
++		    adev->asic_type == CHIP_GLADIUS)
+ 			dce_v8_0_afmt_enable(encoder, false);
+ 		dig = amdgpu_encoder->enc_priv;
+ 		dig->dig_encoder = -1;
+diff --git a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.h b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.h
+index 13b802d..f3057df 100644
+--- a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.h
++++ b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.h
+@@ -32,4 +32,11 @@ extern const struct amdgpu_ip_block_version dce_v8_5_ip_block;
+ 
+ void dce_v8_0_disable_dce(struct amdgpu_device *adev);
+ 
++#ifdef CONFIG_X86_PS4
++struct drm_encoder;
++void dce_v8_0_ps4_dp_audio_dpms(struct drm_encoder *encoder, bool enable);
++void dce_v8_0_ps4_dp_stream_resync(struct drm_encoder *encoder,
++				   void (*fifo_reset)(void *), void *ctx);
++#endif
++
+ #endif
 diff --git a/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c b/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
-index 27b985b6a..133f8cd03 100644
+index 57774b2..f23fe6f 100644
 --- a/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
 +++ b/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
-@@ -54,6 +54,7 @@
+@@ -42,6 +42,7 @@
+ #include <drm/drm_encoder.h>
+ 
+ #include <linux/err.h>
++#include <linux/extcon-provider.h>
+ #include <linux/slab.h>
+ #include <linux/unaligned.h>
+ #include <linux/delay.h>
+@@ -54,6 +55,8 @@
  #include "atom.h"
  #include "atombios_dp.h"
  #include "atombios_encoders.h"
++#include "dce_v8_0.h"
 +#include "ps4_bridge_link_policy.h"
  #include "ObjectID.h"
  
  #define CMD_READ	1, 1
-@@ -216,6 +217,7 @@ int ps4_bridge_register(struct drm_connector *connector,
+@@ -193,6 +196,12 @@ struct ps4_bridge {
+ 	enum drm_connector_status hdmi_status;
+ 	u8 *hdmi_edid;
+ 	size_t hdmi_edid_size;
++	struct extcon_dev *extcon;
++};
++
++static const unsigned int ps4_bridge_extcon_cables[] = {
++	EXTCON_DISP_HDMI,
++	EXTCON_NONE,
+ };
+ 
+ /* this should really be taken care of by the connector, but that is currently
+@@ -216,6 +225,7 @@ int ps4_bridge_register(struct drm_connector *connector,
  			     struct drm_encoder *encoder);
  
  /* Legacy DCE8 encoder lifecycle (non-atomic modesetting). */
@@ -182,7 +776,7 @@ index 27b985b6a..133f8cd03 100644
  void ps4_bridge_legacy_mode_set(struct drm_encoder *encoder,
                                  const struct drm_display_mode *mode,
                                  const struct drm_display_mode *adjusted_mode);
-@@ -454,7 +456,8 @@ static void ps4_bridge_clear_global(void *data)
+@@ -454,7 +464,8 @@ static void ps4_bridge_clear_global(void *data)
  		g_bridge = NULL;
  }
  
@@ -192,7 +786,7 @@ index 27b985b6a..133f8cd03 100644
  {
  	struct drm_connector *connector = mn_bridge->connector;
  	struct drm_encoder *encoder = mn_bridge->encoder;
-@@ -465,6 +468,7 @@ static int ps4_bridge_retrain_dp(struct ps4_bridge *mn_bridge)
+@@ -465,6 +476,7 @@ static int ps4_bridge_retrain_dp(struct ps4_bridge *mn_bridge)
  	bool clock_recovery, channel_eq, status_present;
  	int ret;
  
@@ -200,7 +794,7 @@ index 27b985b6a..133f8cd03 100644
  	if (!connector || !encoder)
  		return -ENODEV;
  
-@@ -494,6 +498,11 @@ static int ps4_bridge_retrain_dp(struct ps4_bridge *mn_bridge)
+@@ -494,6 +506,11 @@ static int ps4_bridge_retrain_dp(struct ps4_bridge *mn_bridge)
  		DRM_DEBUG_KMS("ps4_bridge: retraining DP link after bridge enable\n");
  		ret = amdgpu_atombios_dp_link_train(encoder, connector);
  		if (ret) {
@@ -212,7 +806,16 @@ index 27b985b6a..133f8cd03 100644
  			drm_warn(connector->dev, "ps4_bridge: DP retraining failed (%d); HDMI output unverified\n", ret);
  			return ret;
  		} else if (ps4_is_baikal() ||
-@@ -828,6 +837,27 @@ static int ps4_bridge_enable_mn864729_video(struct ps4_bridge *mn_bridge,
+@@ -770,7 +787,7 @@ static int ps4_bridge_enable_mn864729_video(struct ps4_bridge *mn_bridge,
+ 		}
+ 		cq_writereg(&mn_bridge->cq, 0x7011, 0xff);
+ 	} else {
+-		cq_writereg(&mn_bridge->cq, 0x7203, 0x70);
++		cq_writereg(&mn_bridge->cq, 0x7203, 0x60);
+ 		cq_writereg(&mn_bridge->cq, 0x7011, 0xd5);
+ 	}
+ 
+@@ -828,6 +845,34 @@ out_unlock:
  	return ret < 0 ? ret : 0;
  }
  
@@ -237,10 +840,17 @@ index 27b985b6a..133f8cd03 100644
 +	mutex_unlock(&mn_bridge->mutex);
 +}
 +
++static void ps4_bridge_resync_mn864729_video_cb(void *ctx)
++{
++	struct ps4_bridge *mn_bridge = ctx;
++
++	ps4_bridge_resync_mn864729_video(mn_bridge);
++}
++
  static void ps4_bridge_enable_mn864729_audio(struct ps4_bridge *mn_bridge)
  {
  	mutex_lock(&mn_bridge->mutex);
-@@ -882,6 +912,7 @@ static void ps4_bridge_enable(struct drm_bridge *bridge,
+@@ -882,6 +927,7 @@ static void ps4_bridge_enable(struct drm_bridge *bridge,
  	u8 dp[3];
  	bool is_mn864729 = pdev->device != PCI_DEVICE_ID_CUH_11XX;
  	bool success = false;
@@ -248,7 +858,7 @@ index 27b985b6a..133f8cd03 100644
  	int ret;
  	unsigned int attempt;
  
-@@ -1040,8 +1071,13 @@ static void ps4_bridge_enable(struct drm_bridge *bridge,
+@@ -1040,8 +1086,13 @@ static void ps4_bridge_enable(struct drm_bridge *bridge,
  				      PS4_BRIDGE_BELIZE_ENABLE_ATTEMPTS);
  
  			ret = ps4_bridge_enable_mn864729_video(mn_bridge, pdev);
@@ -264,19 +874,33 @@ index 27b985b6a..133f8cd03 100644
  			if (!ret) {
  				success = true;
  				break;
-@@ -1051,8 +1087,10 @@ static void ps4_bridge_enable(struct drm_bridge *bridge,
+@@ -1051,8 +1102,15 @@ static void ps4_bridge_enable(struct drm_bridge *bridge,
  				msleep(PS4_BRIDGE_BELIZE_RETRY_DELAY_MS);
  		}
  
 -		if (success)
 +		if (success) {
-+			ps4_bridge_resync_mn864729_video(mn_bridge);
++			dce_v8_0_ps4_dp_stream_resync(
++				mn_bridge->encoder,
++				ps4_bridge_resync_mn864729_video_cb,
++				mn_bridge);
  			ps4_bridge_enable_mn864729_audio(mn_bridge);
++			if (mn_bridge->extcon)
++				extcon_set_state_sync(mn_bridge->extcon, EXTCON_DISP_HDMI, true);
 +		}
  	}
  
  out:
-@@ -1132,6 +1170,20 @@ static struct ps4_bridge *ps4_bridge_for_encoder(struct drm_encoder *encoder)
+@@ -1090,6 +1148,8 @@ static void ps4_bridge_disable(struct drm_bridge *bridge,
+ 		DRM_ERROR("Failed to disable bridge\n");
+ 	}
+ 	mutex_unlock(&mn_bridge->mutex);
++	if (mn_bridge->extcon)
++		extcon_set_state_sync(mn_bridge->extcon, EXTCON_DISP_HDMI, false);
+ }
+ 
+ static void ps4_bridge_post_disable(struct drm_bridge *bridge,
+@@ -1132,6 +1192,20 @@ static struct ps4_bridge *ps4_bridge_for_encoder(struct drm_encoder *encoder)
  	return bridge && bridge->encoder == encoder ? bridge : NULL;
  }
  
@@ -297,11 +921,938 @@ index 27b985b6a..133f8cd03 100644
  void ps4_bridge_legacy_mode_set(struct drm_encoder *encoder,
  				const struct drm_display_mode *mode,
  				const struct drm_display_mode *adjusted_mode)
-@@ -1676,6 +1728,7 @@ static struct drm_bridge_funcs ps4_bridge_funcs = {
- 	.atomic_post_disable = ps4_bridge_post_disable,
- 	.attach = ps4_bridge_attach,
- 	.mode_set = ps4_bridge_mode_set,
-+	.atomic_create_state = drm_atomic_helper_bridge_create_state,
- 	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
- 	.atomic_destroy_state = drm_atomic_helper_bridge_destroy_state,
+@@ -1379,6 +1453,8 @@ static void ps4_bridge_hdmi_event(void *ctx, u16 minor, const u8 *data,
+ 
+ 	drm_dbg_kms(mn_bridge->connector->dev, "ps4_bridge: HDMI %s, cached EDID %u bytes\n",
+ 		    drm_get_connector_status_name(status), copy ? edid_size : 0);
++	if (mn_bridge->extcon && status == connector_status_disconnected)
++		extcon_set_state_sync(mn_bridge->extcon, EXTCON_DISP_HDMI, false);
+ 	drm_kms_helper_connector_hotplug_event(mn_bridge->connector);
+ }
+ 
+@@ -1438,7 +1514,7 @@ int ps4_bridge_get_modes(struct drm_connector *connector)
+ 
+ 	DRM_DEBUG_KMS("ps4_bridge_get_modes\n");
+ 
+-	kfree(amdgpu_connector->edid);
++	drm_edid_free(amdgpu_connector->edid);
+ 	amdgpu_connector->edid = NULL;
+ 	drm_connector_update_edid_property(connector, NULL);
+ 
+@@ -1723,6 +1799,18 @@ int ps4_bridge_register(struct drm_connector *connector,
+ 	}
+ 
+ 	g_bridge = mn_bridge;
++	mn_bridge->extcon = devm_extcon_dev_allocate(dev, ps4_bridge_extcon_cables);
++	if (!IS_ERR(mn_bridge->extcon)) {
++		ret = devm_extcon_dev_register(dev, mn_bridge->extcon);
++		if (ret) {
++			DRM_WARN("ps4_bridge: failed to register extcon: %d\n", ret);
++			mn_bridge->extcon = NULL;
++		}
++	} else {
++		DRM_WARN("ps4_bridge: failed to allocate extcon: %ld\n",
++			 PTR_ERR(mn_bridge->extcon));
++		mn_bridge->extcon = NULL;
++	}
+ 	ps4_bridge_events_start(dev, mn_bridge);
+ 
+ 	return 0;
+diff --git a/drivers/iommu/amd/iommu.c b/drivers/iommu/amd/iommu.c
+index a29a4e0..dbc407a 100644
+--- a/drivers/iommu/amd/iommu.c
++++ b/drivers/iommu/amd/iommu.c
+@@ -3187,6 +3187,10 @@ static int amd_iommu_def_domain_type(struct device *dev)
+ 	if (dev_is_pci(dev) && to_pci_dev(dev)->untrusted)
+ 		return IOMMU_DOMAIN_DMA;
+ 
++	/* Force translated DMA domains on PS4 when isolation is requested. */
++	if (amd_iommu_force_isolation && ps4sb_status() >= 0)
++		return IOMMU_DOMAIN_DMA;
++
+ 	/* Preserve the original PS4 DMA policy; untrusted devices stay mapped. */
+ 	if (ps4sb_status() >= 0 && !ps4_is_baikal())
+ 		return IOMMU_DOMAIN_IDENTITY;
+diff --git a/drivers/ps4/ps4-ccp.c b/drivers/ps4/ps4-ccp.c
+deleted file mode 100644
+index ca0bf0a..0000000
+--- a/drivers/ps4/ps4-ccp.c
++++ /dev/null
+@@ -1,772 +0,0 @@
+-// SPDX-License-Identifier: GPL-2.0-only
+-#define pr_fmt(fmt) "ps4-ccp: " fmt
+-
+-#include <crypto/internal/skcipher.h>
+-#include <crypto/xts.h>
+-#include <linux/bio.h>
+-#include <linux/device-mapper.h>
+-#include <linux/hex.h>
+-#include <linux/initrd.h>
+-#include <linux/kernel_read_file.h>
+-#include <linux/kobject.h>
+-#include <linux/module.h>
+-#include <linux/scatterlist.h>
+-#include <linux/delay.h>
+-#include <linux/sizes.h>
+-#include <linux/slab.h>
+-#include <linux/sysfs.h>
+-#include <linux/unaligned.h>
+-#include <linux/vmalloc.h>
+-#include <linux/workqueue.h>
+-#include <asm/ps4.h>
+-
+-#define DM_MSG_PREFIX		"ps4crypt"
+-#define PS4_CCP_SECTOR		512
+-#define PS4_CCP_OP_SIZE		0x88
+-#define PS4_CCP_XTS_CMD		0x02000000
+-#define PS4_CCP_ENCRYPT		0x00001000
+-#define PS4_CCP_KEY_SIZE	32
+-#define PS4_CCP_PRIORITY	300
+-
+-#define PS4_EAP_KEY_PATH	"/key/eap_hdd_key.bin"
+-#define PS4_EAP_KEY_SIZE	32
+-
+-struct ps4_ccp_ctx {
+-	u8 key[PS4_CCP_KEY_SIZE];
+-};
+-
+-static u8 ps4_eap_key[PS4_EAP_KEY_SIZE];
+-static struct kobject *ps4_fw_kobj;
+-
+-static void ps4_ccp_reverse_key(u8 *dst, const u8 *src)
+-{
+-	int i;
+-
+-	for (i = 0; i < 16; i++) {
+-		dst[i] = src[15 - i];
+-		dst[16 + i] = src[31 - i];
+-	}
+-}
+-
+-struct ps4_ccp_req {
+-	struct list_head list;
+-	struct skcipher_request *req;
+-	bool encrypt;
+-};
+-
+-static LIST_HEAD(ps4_ccp_queue);
+-static DEFINE_SPINLOCK(ps4_ccp_queue_lock);
+-static struct workqueue_struct *ps4_ccp_wq;
+-static struct work_struct ps4_ccp_work;
+-static struct ps4_ccp_req **ps4_ccp_batch;
+-static unsigned int ps4_ccp_batch_max;
+-static unsigned long ps4_ccp_ops;
+-static unsigned long ps4_ccp_sectors;
+-static unsigned long ps4_ccp_mapped;
+-static bool ps4_ccp_map_ok;
+-module_param_named(ops, ps4_ccp_ops, ulong, 0444);
+-module_param_named(sectors, ps4_ccp_sectors, ulong, 0444);
+-module_param_named(mapped, ps4_ccp_mapped, ulong, 0444);
+-module_param_named(zero_copy, ps4_ccp_map_ok, bool, 0644);
+-
+-static int ps4_ccp_run(const u8 *key, u64 va, u64 sector, u32 count,
+-		       bool encrypt)
+-{
+-	u8 op[PS4_CCP_OP_SIZE] = { 0 };
+-
+-	*(u32 *)op = PS4_CCP_XTS_CMD | (encrypt ? PS4_CCP_ENCRYPT : 0);
+-	*(u32 *)(op + 0x08) = count;
+-	*(u64 *)(op + 0x10) = va;
+-	*(u64 *)(op + 0x18) = va;
+-	*(u64 *)(op + 0x20) = sector;
+-	memcpy(op + 0x28, key, PS4_CCP_KEY_SIZE);
+-	return ps4_samu_ccp(op);
+-}
+-
+-static int ps4_ccp_setkey(struct crypto_skcipher *tfm, const u8 *key,
+-			  unsigned int len)
+-{
+-	struct ps4_ccp_ctx *ctx = crypto_skcipher_ctx(tfm);
+-	int ret;
+-
+-	if (len != PS4_CCP_KEY_SIZE)
+-		return -EINVAL;
+-	ret = xts_verify_key(tfm, key, len);
+-	if (ret)
+-		return ret;
+-	ps4_ccp_reverse_key(ctx->key, key);
+-	return 0;
+-}
+-
+-static u64 ps4_ccp_req_sector(struct ps4_ccp_req *r)
+-{
+-	return get_unaligned_le64(r->req->iv);
+-}
+-
+-static struct ps4_ccp_ctx *ps4_ccp_req_ctx(struct ps4_ccp_req *r)
+-{
+-	return crypto_skcipher_ctx(crypto_skcipher_reqtfm(r->req));
+-}
+-
+-static void ps4_ccp_process(struct ps4_ccp_req **batch, unsigned int count)
+-{
+-	struct ps4_ccp_ctx *ctx = ps4_ccp_req_ctx(batch[0]);
+-	size_t window;
+-	unsigned int i;
+-	u64 va;
+-	u8 *buf;
+-	int ret;
+-
+-	ps4_samu_lock();
+-	buf = ps4_samu_data(&va, &window);
+-	if (!buf) {
+-		ret = -ENODEV;
+-		goto out;
+-	}
+-	for (i = 0; i < count; i++)
+-		sg_pcopy_to_buffer(batch[i]->req->src, sg_nents(batch[i]->req->src),
+-				   buf + i * PS4_CCP_SECTOR, PS4_CCP_SECTOR, 0);
+-	ret = ps4_ccp_run(ctx->key, va, ps4_ccp_req_sector(batch[0]), count,
+-			  batch[0]->encrypt);
+-	ps4_ccp_ops++;
+-	ps4_ccp_sectors += count;
+-	if (!ret)
+-		for (i = 0; i < count; i++)
+-			sg_pcopy_from_buffer(batch[i]->req->dst,
+-					     sg_nents(batch[i]->req->dst),
+-					     buf + i * PS4_CCP_SECTOR,
+-					     PS4_CCP_SECTOR, 0);
+-out:
+-	ps4_samu_unlock();
+-	local_bh_disable();
+-	for (i = 0; i < count; i++)
+-		skcipher_request_complete(batch[i]->req, ret);
+-	local_bh_enable();
+-}
+-
+-static bool ps4_ccp_joins(struct ps4_ccp_req *first, unsigned int count,
+-			  struct ps4_ccp_req *next)
+-{
+-	return count < ps4_ccp_batch_max &&
+-	       next->encrypt == first->encrypt &&
+-	       ps4_ccp_req_ctx(next) == ps4_ccp_req_ctx(first) &&
+-	       ps4_ccp_req_sector(next) == ps4_ccp_req_sector(first) + count;
+-}
+-
+-static void ps4_ccp_worker(struct work_struct *work)
+-{
+-	struct ps4_ccp_req *r, *tmp;
+-	unsigned int count;
+-	LIST_HEAD(local);
+-
+-	for (;;) {
+-		spin_lock_bh(&ps4_ccp_queue_lock);
+-		list_splice_tail_init(&ps4_ccp_queue, &local);
+-		spin_unlock_bh(&ps4_ccp_queue_lock);
+-		if (list_empty(&local))
+-			return;
+-
+-		count = 0;
+-		list_for_each_entry_safe(r, tmp, &local, list) {
+-			if (count && !ps4_ccp_joins(ps4_ccp_batch[0], count, r)) {
+-				ps4_ccp_process(ps4_ccp_batch, count);
+-				count = 0;
+-			}
+-			list_del(&r->list);
+-			ps4_ccp_batch[count++] = r;
+-		}
+-		if (count)
+-			ps4_ccp_process(ps4_ccp_batch, count);
+-	}
+-}
+-
+-static int ps4_ccp_queue_req(struct skcipher_request *req, bool encrypt)
+-{
+-	struct ps4_ccp_req *r = skcipher_request_ctx(req);
+-
+-	if (req->cryptlen != PS4_CCP_SECTOR ||
+-	    get_unaligned_le64(req->iv + 8))
+-		return -EINVAL;
+-
+-	r->req = req;
+-	r->encrypt = encrypt;
+-	spin_lock_bh(&ps4_ccp_queue_lock);
+-	list_add_tail(&r->list, &ps4_ccp_queue);
+-	spin_unlock_bh(&ps4_ccp_queue_lock);
+-	queue_work(ps4_ccp_wq, &ps4_ccp_work);
+-	return -EINPROGRESS;
+-}
+-
+-static int ps4_ccp_encrypt(struct skcipher_request *req)
+-{
+-	return ps4_ccp_queue_req(req, true);
+-}
+-
+-static int ps4_ccp_decrypt(struct skcipher_request *req)
+-{
+-	return ps4_ccp_queue_req(req, false);
+-}
+-
+-static int ps4_ccp_init_tfm(struct crypto_skcipher *tfm)
+-{
+-	crypto_skcipher_set_reqsize(tfm, sizeof(struct ps4_ccp_req));
+-	return 0;
+-}
+-
+-static struct skcipher_alg ps4_ccp_alg = {
+-	.base.cra_name = "xts(aes)",
+-	.base.cra_driver_name = "xts-aes-ps4ccp",
+-	.base.cra_priority = PS4_CCP_PRIORITY,
+-	.base.cra_flags = CRYPTO_ALG_ASYNC | CRYPTO_ALG_KERN_DRIVER_ONLY,
+-	.base.cra_blocksize = 16,
+-	.base.cra_ctxsize = sizeof(struct ps4_ccp_ctx),
+-	.base.cra_module = THIS_MODULE,
+-	.min_keysize = PS4_CCP_KEY_SIZE,
+-	.max_keysize = PS4_CCP_KEY_SIZE,
+-	.ivsize = 16,
+-	.init = ps4_ccp_init_tfm,
+-	.setkey = ps4_ccp_setkey,
+-	.encrypt = ps4_ccp_encrypt,
+-	.decrypt = ps4_ccp_decrypt,
+-};
+-
+-static int ps4_ccp_reference(const u8 *key, u8 *data, u64 sector)
+-{
+-	struct crypto_sync_skcipher *tfm;
+-	struct scatterlist sg;
+-	u8 iv[16] = { 0 };
+-	int ret;
+-
+-	tfm = crypto_alloc_sync_skcipher("xts(aes)", 0, 0);
+-	if (IS_ERR(tfm))
+-		return PTR_ERR(tfm);
+-	put_unaligned_le64(sector, iv);
+-	ret = crypto_sync_skcipher_setkey(tfm, key, PS4_CCP_KEY_SIZE);
+-	if (!ret) {
+-		SYNC_SKCIPHER_REQUEST_ON_STACK(req, tfm);
+-
+-		sg_init_one(&sg, data, PS4_CCP_SECTOR);
+-		skcipher_request_set_sync_tfm(req, tfm);
+-		skcipher_request_set_callback(req, 0, NULL, NULL);
+-		skcipher_request_set_crypt(req, &sg, &sg, PS4_CCP_SECTOR, iv);
+-		ret = crypto_skcipher_encrypt(req);
+-		skcipher_request_zero(req);
+-	}
+-	crypto_free_sync_skcipher(tfm);
+-	return ret;
+-}
+-
+-#define PS4_CCP_MAP_TEST_PAGES	3
+-#define PS4_CCP_MAP_TEST_SECTORS	10
+-
+-static void ps4_ccp_map_copy(struct page **pages, unsigned int first, u8 *data,
+-			     size_t len, bool to_pages)
+-{
+-	size_t pos, chunk;
+-	u8 *p;
+-
+-	for (pos = 0; pos < len; pos += chunk) {
+-		p = page_address(pages[(first + pos) / PAGE_SIZE]) +
+-		    (first + pos) % PAGE_SIZE;
+-		chunk = min_t(size_t, len - pos,
+-			      PAGE_SIZE - (first + pos) % PAGE_SIZE);
+-		if (to_pages)
+-			memcpy(p, data + pos, chunk);
+-		else
+-			memcpy(data + pos, p, chunk);
+-	}
+-}
+-
+-static int ps4_ccp_map_round(const u8 *samu_key, struct page **pages,
+-			     unsigned int first, u64 sector)
+-{
+-	u64 va;
+-	int ret;
+-
+-	ps4_samu_lock();
+-	ret = ps4_samu_map(pages, PS4_CCP_MAP_TEST_PAGES, &va);
+-	if (!ret) {
+-		ret = ps4_ccp_run(samu_key, va + first, sector,
+-				  PS4_CCP_MAP_TEST_SECTORS, true);
+-		ps4_samu_unmap();
+-	}
+-	ps4_samu_unlock();
+-	return ret;
+-}
+-
+-static int ps4_ccp_map_check(const u8 *key, struct page **pages,
+-			     unsigned int first, u8 *plain, u8 *got,
+-			     u64 sector)
+-{
+-	size_t len = PS4_CCP_MAP_TEST_SECTORS * PS4_CCP_SECTOR;
+-	int ret = 0, i;
+-
+-	for (i = 0; i < PS4_CCP_MAP_TEST_SECTORS && !ret; i++)
+-		ret = ps4_ccp_reference(key, plain + i * PS4_CCP_SECTOR,
+-					sector + i);
+-	ps4_ccp_map_copy(pages, first, got, len, false);
+-	if (!ret && memcmp(got, plain, len))
+-		ret = -EBADMSG;
+-	return ret;
+-}
+-
+-static int ps4_ccp_map_selftest(const u8 *key, const u8 *samu_key)
+-{
+-	size_t len = PS4_CCP_MAP_TEST_SECTORS * PS4_CCP_SECTOR;
+-	unsigned int first = PAGE_SIZE - PS4_CCP_SECTOR;
+-	struct page *pages[2 * PS4_CCP_MAP_TEST_PAGES] = { NULL };
+-	struct page **a = pages, **b = pages + PS4_CCP_MAP_TEST_PAGES;
+-	u64 sector_a = 0x5678, sector_b = 0x9abc;
+-	u8 *plain_a, *plain_b, *got;
+-	int ret = -ENOMEM, i;
+-
+-	plain_a = kmalloc(len, GFP_KERNEL);
+-	plain_b = kmalloc(len, GFP_KERNEL);
+-	got = kmalloc(len, GFP_KERNEL);
+-	if (!plain_a || !plain_b || !got)
+-		goto out;
+-	for (i = ARRAY_SIZE(pages) - 1; i >= 0; i--) {
+-		pages[i] = alloc_page(GFP_KERNEL);
+-		if (!pages[i])
+-			goto out;
+-	}
+-	for (i = 0; i < len; i++) {
+-		plain_a[i] = (u8)(i * 7 + 3);
+-		plain_b[i] = (u8)(i * 11 + 5);
+-	}
+-	ps4_ccp_map_copy(a, first, plain_a, len, true);
+-	ps4_ccp_map_copy(b, first, plain_b, len, true);
+-
+-	ret = ps4_ccp_map_round(samu_key, a, first, sector_a);
+-	if (!ret)
+-		ret = ps4_ccp_map_round(samu_key, b, first, sector_b);
+-	if (!ret)
+-		ret = ps4_ccp_map_check(key, a, first, plain_a, got, sector_a);
+-	if (!ret)
+-		ret = ps4_ccp_map_check(key, b, first, plain_b, got, sector_b);
+-out:
+-	for (i = 0; i < ARRAY_SIZE(pages); i++)
+-		if (pages[i])
+-			__free_page(pages[i]);
+-	kfree(got);
+-	kfree(plain_b);
+-	kfree(plain_a);
+-	return ret;
+-}
+-
+-static int ps4_ccp_selftest(void)
+-{
+-	u8 key[PS4_CCP_KEY_SIZE], samu_key[PS4_CCP_KEY_SIZE];
+-	u8 *expected, *buf;
+-	size_t window;
+-	u64 va, sector = 0x1234;
+-	int ret, i;
+-
+-	expected = kmalloc(PS4_CCP_SECTOR, GFP_KERNEL);
+-	if (!expected)
+-		return -ENOMEM;
+-	for (i = 0; i < PS4_CCP_KEY_SIZE; i++)
+-		key[i] = 0x40 + i;
+-	for (i = 0; i < PS4_CCP_SECTOR; i++)
+-		expected[i] = (u8)(i * 13 + 1);
+-	ps4_ccp_reverse_key(samu_key, key);
+-
+-	ps4_samu_lock();
+-	buf = ps4_samu_data(&va, &window);
+-	if (!buf) {
+-		ret = -ENODEV;
+-		goto out;
+-	}
+-	memcpy(buf, expected, PS4_CCP_SECTOR);
+-	ret = ps4_ccp_run(samu_key, va, sector, 1, true);
+-	if (ret)
+-		goto out;
+-	ret = ps4_ccp_reference(key, expected, sector);
+-	if (!ret && memcmp(buf, expected, PS4_CCP_SECTOR))
+-		ret = -EBADMSG;
+-out:
+-	ps4_samu_unlock();
+-	kfree(expected);
+-	if (ret)
+-		return ret;
+-
+-	ret = ps4_ccp_map_selftest(key, samu_key);
+-	ps4_ccp_map_ok = !ret;
+-	if (ret)
+-		pr_warn("mapped xts self test failed: %d, using the copy path\n",
+-			ret);
+-	else
+-		pr_info("mapped xts self test passed\n");
+-	return 0;
+-}
+-
+-struct ps4crypt_c {
+-	struct dm_target *ti;
+-	struct dm_dev *dev;
+-	sector_t start;
+-	u64 iv_offset;
+-	u8 key[PS4_CCP_KEY_SIZE];
+-	struct workqueue_struct *wq;
+-	struct bio_set bs;
+-};
+-
+-struct ps4crypt_io {
+-	struct work_struct work;
+-	struct ps4crypt_c *pc;
+-	struct bio *bio;
+-	sector_t offset;
+-	blk_status_t status;
+-};
+-
+-#define PS4CRYPT_MAX_PAGES	(SZ_1M / PAGE_SIZE + 1)
+-
+-static struct page *ps4crypt_pages[PS4CRYPT_MAX_PAGES];
+-
+-static unsigned int ps4crypt_collect(struct bio *bio, unsigned int *first)
+-{
+-	struct bvec_iter iter;
+-	struct bio_vec bv;
+-	unsigned int n = 0, end = 0;
+-
+-	bio_for_each_segment(bv, bio, iter) {
+-		if (n == PS4CRYPT_MAX_PAGES)
+-			return 0;
+-		if (n ? bv.bv_offset || end != PAGE_SIZE :
+-			bv.bv_offset % PS4_CCP_SECTOR)
+-			return 0;
+-		if (!n)
+-			*first = bv.bv_offset;
+-		ps4crypt_pages[n++] = bv.bv_page;
+-		end = bv.bv_offset + bv.bv_len;
+-	}
+-	return n;
+-}
+-
+-static int ps4crypt_decrypt_mapped(struct ps4crypt_c *pc, struct bio *bio,
+-				   u64 sector)
+-{
+-	unsigned int count, first = 0;
+-	u64 va;
+-	int ret;
+-
+-	count = ps4crypt_collect(bio, &first);
+-	if (!count)
+-		return -EAGAIN;
+-	ret = ps4_samu_map(ps4crypt_pages, count, &va);
+-	if (ret)
+-		return -EAGAIN;
+-	ret = ps4_ccp_run(pc->key, va + first, sector,
+-			  bio->bi_iter.bi_size / PS4_CCP_SECTOR, false);
+-	ps4_samu_unmap();
+-	if (!ret)
+-		ps4_ccp_mapped++;
+-	return ret;
+-}
+-
+-static int ps4crypt_decrypt_copy(struct ps4crypt_c *pc, struct bio *bio,
+-				 u64 sector)
+-{
+-	unsigned int bytes = bio->bi_iter.bi_size;
+-	struct bvec_iter iter;
+-	struct bio_vec bv;
+-	size_t window, off;
+-	u64 va;
+-	u8 *buf;
+-	int ret;
+-
+-	buf = ps4_samu_data(&va, &window);
+-	if (!buf)
+-		return -ENODEV;
+-	if (bytes > window)
+-		return -E2BIG;
+-	off = 0;
+-	bio_for_each_segment(bv, bio, iter) {
+-		memcpy_from_bvec(buf + off, &bv);
+-		off += bv.bv_len;
+-	}
+-	ret = ps4_ccp_run(pc->key, va, sector, bytes / PS4_CCP_SECTOR, false);
+-	if (ret)
+-		return ret;
+-	off = 0;
+-	bio_for_each_segment(bv, bio, iter) {
+-		memcpy_to_bvec(&bv, buf + off);
+-		off += bv.bv_len;
+-	}
+-	return 0;
+-}
+-
+-static int ps4crypt_decrypt(struct ps4crypt_c *pc, struct bio *bio, u64 sector)
+-{
+-	int ret = -EAGAIN;
+-
+-	if (bio->bi_iter.bi_size % PS4_CCP_SECTOR)
+-		return -EIO;
+-
+-	ps4_samu_lock();
+-	if (ps4_ccp_map_ok)
+-		ret = ps4crypt_decrypt_mapped(pc, bio, sector);
+-	if (ret == -EAGAIN)
+-		ret = ps4crypt_decrypt_copy(pc, bio, sector);
+-	if (!ret) {
+-		ps4_ccp_ops++;
+-		ps4_ccp_sectors += bio->bi_iter.bi_size / PS4_CCP_SECTOR;
+-	}
+-	ps4_samu_unlock();
+-	return ret;
+-}
+-
+-static void ps4crypt_read_work(struct work_struct *work)
+-{
+-	struct ps4crypt_io *io = container_of(work, struct ps4crypt_io, work);
+-	struct ps4crypt_c *pc = io->pc;
+-	struct bio *bio = io->bio;
+-	int ret;
+-
+-	if (!io->status) {
+-		ret = ps4crypt_decrypt(pc, bio, pc->iv_offset + io->offset);
+-		io->status = errno_to_blk_status(ret);
+-	}
+-	bio->bi_status = io->status;
+-	bio_endio(bio);
+-}
+-
+-static void ps4crypt_read_endio(struct bio *clone)
+-{
+-	struct ps4crypt_io *io = clone->bi_private;
+-
+-	io->status = clone->bi_status;
+-	bio_put(clone);
+-	queue_work(io->pc->wq, &io->work);
+-}
+-
+-static int ps4crypt_ctr(struct dm_target *ti, unsigned int argc, char **argv)
+-{
+-	u8 key[PS4_CCP_KEY_SIZE];
+-	unsigned long long start, iv_offset;
+-	struct ps4crypt_c *pc;
+-	char dummy;
+-	int ret;
+-
+-	if (argc != 4) {
+-		ti->error = "need <key hex> <device> <start> <iv offset>";
+-		return -EINVAL;
+-	}
+-	if (strlen(argv[0]) != 2 * PS4_CCP_KEY_SIZE ||
+-	    hex2bin(key, argv[0], PS4_CCP_KEY_SIZE)) {
+-		ti->error = "key must be 64 hex digits";
+-		return -EINVAL;
+-	}
+-	if (sscanf(argv[2], "%llu%c", &start, &dummy) != 1 ||
+-	    sscanf(argv[3], "%llu%c", &iv_offset, &dummy) != 1) {
+-		ti->error = "bad start or iv offset";
+-		return -EINVAL;
+-	}
+-	if (dm_table_get_mode(ti->table) & BLK_OPEN_WRITE) {
+-		ti->error = "ps4crypt is read only for now";
+-		return -EROFS;
+-	}
+-
+-	pc = kzalloc(sizeof(*pc), GFP_KERNEL);
+-	if (!pc)
+-		return -ENOMEM;
+-	pc->ti = ti;
+-	pc->start = start;
+-	pc->iv_offset = iv_offset;
+-	ps4_ccp_reverse_key(pc->key, key);
+-	memzero_explicit(key, sizeof(key));
+-
+-	ret = dm_get_device(ti, argv[1], dm_table_get_mode(ti->table), &pc->dev);
+-	if (ret) {
+-		ti->error = "device lookup failed";
+-		goto err_free;
+-	}
+-	pc->wq = alloc_workqueue("ps4crypt", WQ_UNBOUND | WQ_MEM_RECLAIM, 0);
+-	if (!pc->wq) {
+-		ret = -ENOMEM;
+-		goto err_dev;
+-	}
+-	ret = bioset_init(&pc->bs, BIO_POOL_SIZE, 0, 0);
+-	if (ret)
+-		goto err_wq;
+-	ret = dm_set_target_max_io_len(ti, SZ_1M >> SECTOR_SHIFT);
+-	if (ret)
+-		goto err_bs;
+-
+-	ti->per_io_data_size = sizeof(struct ps4crypt_io);
+-	ti->num_flush_bios = 1;
+-	ti->private = pc;
+-	return 0;
+-
+-err_bs:
+-	bioset_exit(&pc->bs);
+-err_wq:
+-	destroy_workqueue(pc->wq);
+-err_dev:
+-	dm_put_device(ti, pc->dev);
+-err_free:
+-	memzero_explicit(pc, sizeof(*pc));
+-	kfree(pc);
+-	return ret;
+-}
+-
+-static void ps4crypt_dtr(struct dm_target *ti)
+-{
+-	struct ps4crypt_c *pc = ti->private;
+-
+-	destroy_workqueue(pc->wq);
+-	bioset_exit(&pc->bs);
+-	dm_put_device(ti, pc->dev);
+-	memzero_explicit(pc, sizeof(*pc));
+-	kfree(pc);
+-}
+-
+-static int ps4crypt_map(struct dm_target *ti, struct bio *bio)
+-{
+-	struct ps4crypt_c *pc = ti->private;
+-	struct ps4crypt_io *io;
+-	struct bio *clone;
+-
+-	if (bio_op(bio) == REQ_OP_FLUSH) {
+-		bio_set_dev(bio, pc->dev->bdev);
+-		return DM_MAPIO_REMAPPED;
+-	}
+-	if (bio_op(bio) != REQ_OP_READ)
+-		return DM_MAPIO_KILL;
+-
+-	io = dm_per_bio_data(bio, sizeof(*io));
+-	io->pc = pc;
+-	io->bio = bio;
+-	io->offset = dm_target_offset(ti, bio->bi_iter.bi_sector);
+-	io->status = BLK_STS_OK;
+-	INIT_WORK(&io->work, ps4crypt_read_work);
+-
+-	clone = bio_alloc_clone(pc->dev->bdev, bio, GFP_NOIO, &pc->bs);
+-	if (!clone)
+-		return DM_MAPIO_KILL;
+-	clone->bi_iter.bi_sector = pc->start + io->offset;
+-	clone->bi_private = io;
+-	clone->bi_end_io = ps4crypt_read_endio;
+-	submit_bio_noacct(clone);
+-	return DM_MAPIO_SUBMITTED;
+-}
+-
+-static void ps4crypt_status(struct dm_target *ti, status_type_t type,
+-			    unsigned int status_flags, char *result,
+-			    unsigned int maxlen)
+-{
+-	struct ps4crypt_c *pc = ti->private;
+-	unsigned int sz = 0;
+-
+-	switch (type) {
+-	case STATUSTYPE_INFO:
+-		result[0] = '\0';
+-		break;
+-	case STATUSTYPE_TABLE:
+-		DMEMIT("- %s %llu %llu", pc->dev->name,
+-		       (unsigned long long)pc->start, pc->iv_offset);
+-		break;
+-	case STATUSTYPE_IMA:
+-		result[0] = '\0';
+-		break;
+-	}
+-}
+-
+-static int ps4crypt_iterate_devices(struct dm_target *ti,
+-				    iterate_devices_callout_fn fn, void *data)
+-{
+-	struct ps4crypt_c *pc = ti->private;
+-
+-	return fn(ti, pc->dev, pc->start, ti->len, data);
+-}
+-
+-static struct target_type ps4crypt_target = {
+-	.name = "ps4crypt",
+-	.version = { 1, 0, 0 },
+-	.module = THIS_MODULE,
+-	.ctr = ps4crypt_ctr,
+-	.dtr = ps4crypt_dtr,
+-	.map = ps4crypt_map,
+-	.status = ps4crypt_status,
+-	.iterate_devices = ps4crypt_iterate_devices,
+-};
+-
+-static ssize_t eap_hdd_key_read(struct file *file, struct kobject *kobj,
+-				const struct bin_attribute *attr, char *buf,
+-				loff_t off, size_t count)
+-{
+-	return memory_read_from_buffer(buf, count, &off, ps4_eap_key,
+-				       PS4_EAP_KEY_SIZE);
+-}
+-
+-static const BIN_ATTR_ADMIN_RO(eap_hdd_key, PS4_EAP_KEY_SIZE);
+-
+-static void ps4_ccp_load_eap_key(void)
+-{
+-	void *data = NULL;
+-	size_t size;
+-	ssize_t ret;
+-
+-	wait_for_initramfs();
+-	ret = kernel_read_file_from_path(PS4_EAP_KEY_PATH, 0, &data,
+-					 PS4_EAP_KEY_SIZE, &size,
+-					 READING_UNKNOWN);
+-	if (ret != PS4_EAP_KEY_SIZE) {
+-		pr_info("no eap hdd key from the loader (%zd)\n", ret);
+-		vfree(data);
+-		return;
+-	}
+-	memcpy(ps4_eap_key, data, PS4_EAP_KEY_SIZE);
+-	memzero_explicit(data, PS4_EAP_KEY_SIZE);
+-	vfree(data);
+-
+-	ps4_fw_kobj = kobject_create_and_add("ps4", firmware_kobj);
+-	if (!ps4_fw_kobj || sysfs_create_bin_file(ps4_fw_kobj, &bin_attr_eap_hdd_key)) {
+-		pr_err("could not create /sys/firmware/ps4/eap_hdd_key\n");
+-		return;
+-	}
+-	pr_info("eap hdd key from the loader at /sys/firmware/ps4/eap_hdd_key\n");
+-}
+-
+-static int __init ps4_ccp_init(void)
+-{
+-	int ret;
+-
+-	ps4_ccp_load_eap_key();
+-
+-	ret = ps4_ccp_selftest();
+-	if (ret) {
+-		pr_err("xts self test failed: %d\n", ret);
+-		return ret;
+-	}
+-
+-	ps4_ccp_batch_max = SZ_1M / PS4_CCP_SECTOR;
+-	ps4_ccp_batch = kcalloc(ps4_ccp_batch_max, sizeof(*ps4_ccp_batch),
+-				GFP_KERNEL);
+-	ps4_ccp_wq = alloc_ordered_workqueue("ps4-ccp", WQ_MEM_RECLAIM);
+-	if (!ps4_ccp_batch || !ps4_ccp_wq) {
+-		kfree(ps4_ccp_batch);
+-		if (ps4_ccp_wq)
+-			destroy_workqueue(ps4_ccp_wq);
+-		return -ENOMEM;
+-	}
+-	INIT_WORK(&ps4_ccp_work, ps4_ccp_worker);
+-
+-	ret = crypto_register_skcipher(&ps4_ccp_alg);
+-	if (ret) {
+-		pr_err("crypto_register_skcipher failed: %d\n", ret);
+-		return ret;
+-	}
+-	pr_info("xts self test passed, registered xts-aes-ps4ccp\n");
+-
+-	ret = dm_register_target(&ps4crypt_target);
+-	if (ret)
+-		pr_err("dm target ps4crypt failed: %d\n", ret);
+-	else
+-		pr_info("registered dm target ps4crypt\n");
+-	return 0;
+-}
+-late_initcall(ps4_ccp_init);
+-
+-MODULE_AUTHOR("Armandas Kvietkus <armandas.kvietkus@proton.me>");
+-MODULE_DESCRIPTION("PS4 SAMU CCP XTS-AES driver");
+-MODULE_LICENSE("GPL");
+diff --git a/drivers/ps4/ps4-desktop-power.c b/drivers/ps4/ps4-desktop-power.c
+index 1617cab..0c3f52c 100644
+--- a/drivers/ps4/ps4-desktop-power.c
++++ b/drivers/ps4/ps4-desktop-power.c
+@@ -5,48 +5,9 @@
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+ #include <linux/power_supply.h>
++#include <linux/pm_wakeup.h>
+ #include <asm/ps4.h>
+ 
+-static enum power_supply_property ps4_battery_props[] = {
+-	POWER_SUPPLY_PROP_PRESENT,
+-	POWER_SUPPLY_PROP_STATUS,
+-	POWER_SUPPLY_PROP_CAPACITY,
+-	POWER_SUPPLY_PROP_CAPACITY_LEVEL,
+-	POWER_SUPPLY_PROP_HEALTH,
+-	POWER_SUPPLY_PROP_CURRENT_NOW,
+-	POWER_SUPPLY_PROP_CURRENT_AVG,
+-};
+-
+-static int ps4_battery_get(struct power_supply *psy,
+-			   enum power_supply_property prop,
+-			   union power_supply_propval *val)
+-{
+-	switch (prop) {
+-	case POWER_SUPPLY_PROP_PRESENT:
+-		val->intval = 1;
+-		break;
+-	case POWER_SUPPLY_PROP_STATUS:
+-		val->intval = POWER_SUPPLY_STATUS_FULL;
+-		break;
+-	case POWER_SUPPLY_PROP_CAPACITY:
+-		val->intval = 100;
+-		break;
+-	case POWER_SUPPLY_PROP_CAPACITY_LEVEL:
+-		val->intval = POWER_SUPPLY_CAPACITY_LEVEL_FULL;
+-		break;
+-	case POWER_SUPPLY_PROP_HEALTH:
+-		val->intval = POWER_SUPPLY_HEALTH_GOOD;
+-		break;
+-	case POWER_SUPPLY_PROP_CURRENT_NOW:
+-	case POWER_SUPPLY_PROP_CURRENT_AVG:
+-		val->intval = 0;
+-		break;
+-	default:
+-		return -EINVAL;
+-	}
+-	return 0;
+-}
+-
+ static enum power_supply_property ps4_ac_props[] = {
+ 	POWER_SUPPLY_PROP_ONLINE,
  };
+@@ -61,14 +22,6 @@ static int ps4_ac_get(struct power_supply *psy,
+ 	return 0;
+ }
+ 
+-static const struct power_supply_desc ps4_battery_desc = {
+-	.name = "ps4-battery",
+-	.type = POWER_SUPPLY_TYPE_BATTERY,
+-	.properties = ps4_battery_props,
+-	.num_properties = ARRAY_SIZE(ps4_battery_props),
+-	.get_property = ps4_battery_get,
+-};
+-
+ static const struct power_supply_desc ps4_ac_desc = {
+ 	.name = "ps4-ac",
+ 	.type = POWER_SUPPLY_TYPE_MAINS,
+@@ -100,13 +53,16 @@ static int __init ps4_desktop_power_init(void)
+ 		ret = PTR_ERR(psy);
+ 		goto err;
+ 	}
+-	psy = devm_power_supply_register(&ps4_power_pdev->dev,
+-					 &ps4_battery_desc, &cfg);
+-	if (IS_ERR(psy)) {
+-		ret = PTR_ERR(psy);
++	/*
++	 * Keep the AC-only desktop out of automatic system suspend.
++	 * Unwinding a failed USB suspend loses the PS4 compute rings.
++	 * Android can still blank the display and CPUs can idle.
++	 */
++	ret = device_init_wakeup(&ps4_power_pdev->dev, true);
++	if (ret)
+ 		goto err;
+-	}
+-	dev_info(&ps4_power_pdev->dev, "BOOT28 K02: virtual battery 100%%, AC online\n");
++	pm_stay_awake(&ps4_power_pdev->dev);
++	dev_info(&ps4_power_pdev->dev, "AC online, no battery, desktop suspend blocker active\n");
+ 	return 0;
+ err:
+ 	platform_device_unregister(ps4_power_pdev);
+@@ -117,9 +73,11 @@ late_initcall(ps4_desktop_power_init);
+ 
+ static void __exit ps4_desktop_power_exit(void)
+ {
++	pm_relax(&ps4_power_pdev->dev);
++	device_init_wakeup(&ps4_power_pdev->dev, false);
+ 	platform_device_unregister(ps4_power_pdev);
+ }
+ module_exit(ps4_desktop_power_exit);
+ 
+ MODULE_LICENSE("GPL");
+-MODULE_DESCRIPTION("PS4 virtual desktop AC and battery supplies");
++MODULE_DESCRIPTION("PS4 desktop AC supply");

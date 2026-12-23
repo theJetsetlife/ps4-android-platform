@@ -1,0 +1,70 @@
+diff --git a/audio/aidl/default/ModulePrimary.cpp b/audio/aidl/default/ModulePrimary.cpp
+index 9e4e9e7575..1006413d40 100644
+--- a/audio/aidl/default/ModulePrimary.cpp
++++ b/audio/aidl/default/ModulePrimary.cpp
+@@ -170,4 +170,20 @@ ndk::ScopedAStatus ModulePrimary::getFlushFromFrameSupport(const AudioPortConfig
+     return ndk::ScopedAStatus::ok();
+ }
+ 
++ndk::ScopedAStatus ModulePrimary::populateConnectedDevicePort(AudioPort* audioPort, int32_t) {
++    if (audioPort->ext.getTag() != AudioPortExt::device) {
++        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
++    }
++    const auto& devicePort = audioPort->ext.get<AudioPortExt::device>();
++    if (devicePort.device.type.type ==
++                ::aidl::android::media::audio::common::AudioDeviceType::OUT_DEVICE &&
++        devicePort.device.type.connection ==
++                ::aidl::android::media::audio::common::AudioDeviceDescription::CONNECTION_HDMI) {
++        // HDMI capabilities are statically declared on the template device port
++        // (48 kHz stereo PCM) and routed to HDA CARD_0_DEV_3 by StreamPrimary.
++        return ndk::ScopedAStatus::ok();
++    }
++    return Module::populateConnectedDevicePort(audioPort, 0);
++}
++
+ }  // namespace aidl::android::hardware::audio::core
+diff --git a/audio/aidl/default/include/core-impl/ModulePrimary.h b/audio/aidl/default/include/core-impl/ModulePrimary.h
+index 0d2bf67c26..c1997b79c2 100644
+--- a/audio/aidl/default/include/core-impl/ModulePrimary.h
++++ b/audio/aidl/default/include/core-impl/ModulePrimary.h
+@@ -52,6 +52,9 @@ class ModulePrimary final : public Module {
+             int32_t bufferSizeFrames, int32_t frameSizeBytes, MmapBufferDescriptor* desc) override;
+     int32_t getNominalLatencyMs(
+             const ::aidl::android::media::audio::common::AudioPortConfig& portConfig) override;
++    ndk::ScopedAStatus populateConnectedDevicePort(
++            ::aidl::android::media::audio::common::AudioPort* audioPort,
++            int32_t nextPortId) override;
+ 
+   private:
+     ChildInterface<ITelephony> mTelephony;
+diff --git a/audio/aidl/default/primary/StreamPrimary.cpp b/audio/aidl/default/primary/StreamPrimary.cpp
+index ac0d3020c7..9c0e85a716 100644
+--- a/audio/aidl/default/primary/StreamPrimary.cpp
++++ b/audio/aidl/default/primary/StreamPrimary.cpp
+@@ -177,7 +177,14 @@ bool StreamPrimary::isStubStream() {
+ // static
+ StreamPrimary::AlsaDeviceId StreamPrimary::getCardAndDeviceId(
+         const std::vector<AudioDevice>& devices) {
+-    if (devices.empty() || devices[0].address.getTag() != AudioDeviceAddress::id) {
++    if (devices.empty()) {
++        return kDefaultCardAndDeviceId;
++    }
++    if (devices[0].address.getTag() != AudioDeviceAddress::id) {
++        if (devices[0].type.type == AudioDeviceType::OUT_DEVICE &&
++            devices[0].type.connection == AudioDeviceDescription::CONNECTION_HDMI) {
++            return {0, 3};
++        }
+         return kDefaultCardAndDeviceId;
+     }
+     std::string deviceAddress = devices[0].address.get<AudioDeviceAddress::id>();
+@@ -186,6 +193,10 @@ StreamPrimary::AlsaDeviceId StreamPrimary::getCardAndDeviceId(
+         suffixPos == std::string::npos ||
+         sscanf(deviceAddress.c_str() + suffixPos, "CARD_%d_DEV_%d", &cardAndDeviceId.first,
+                &cardAndDeviceId.second) != 2) {
++        if (devices[0].type.type == AudioDeviceType::OUT_DEVICE &&
++            devices[0].type.connection == AudioDeviceDescription::CONNECTION_HDMI) {
++            return {0, 3};
++        }
+         return kDefaultCardAndDeviceId;
+     }
+     LOG(DEBUG) << __func__ << ": parsed with card id " << cardAndDeviceId.first << ", device id "

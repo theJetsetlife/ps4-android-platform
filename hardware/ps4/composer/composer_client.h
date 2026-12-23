@@ -82,10 +82,11 @@ private:
     };
     static constexpr int64_t kDisplay = 0;
     bool hasDisplay(int64_t id) const { return id == kDisplay && connected_; }
+    void ensureFallbackConfig();
     void eventLoop();
-    // Apply a probed connection change under mutex_. Returns the sequence
-    // number to deliver through the serialized hotplug path.
-    uint64_t applyHotplug(bool connected);
+    // Apply a probed connection change under mutex_. Returns true if a refresh
+    // callback should be sent to SurfaceFlinger after releasing mutex_.
+    bool applyHotplug(bool connected);
     int execute(const c::DisplayCommand &command, int32_t index,
                 std::vector<c::CommandResultPayload> &results);
     // Declared first so it is destroyed last, after every other member.
@@ -107,6 +108,10 @@ private:
     std::thread events_;
     std::atomic<bool> stopping_ = false;
     bool connected_ = false;
+    bool physicalConnected_ = false;
+    bool headlessValidated_ = false;
+    c::PowerMode powerMode_ = c::PowerMode::ON;
+    int64_t lastSyntheticVsyncNs_ = 0;
     uint64_t hotplugSeq_ = 0;     // guarded by mutex_
     uint64_t reportedSeq_ = 0;    // guarded by hotplugMutex_
     bool vsync_ = false;

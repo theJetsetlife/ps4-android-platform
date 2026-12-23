@@ -57,6 +57,7 @@ BOARD_AVB_DISABLE_HASHTREE_FOR_ENG := false
 # Keep the Android boot-container command line aligned with the external loader bundle.
 BOARD_KERNEL_CMDLINE += console=tty0 panic=0 loglevel=7 \
     printk.devkmsg=on printk.time=1 log_buf_len=8M \
+    ia32_emulation=true \
     androidboot.hardware=android-desktop \
     androidboot.hardware.platform=android-desktop \
     androidboot.slot_suffix=_a androidboot.force_normal_boot=1 \

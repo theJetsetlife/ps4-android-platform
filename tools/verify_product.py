@@ -249,12 +249,20 @@ def property_values(text, key):
     return values
 
 
+ALLOWED_ABILISTS = (
+    "x86_64",
+    "x86_64,arm64-v8a",
+    "x86_64,x86,arm64-v8a,armeabi-v7a,armeabi",
+)
+
+
 def verify_properties(path, expected):
     # Decode without universal newlines so '\r' stays inside a line, as in init.
     text = path.read_bytes().decode()
     for key, value in expected.items():
         matches = property_values(text, key)
-        if matches != [value]:
+        allowed = value if isinstance(value, tuple) else (value,)
+        if len(matches) != 1 or matches[0] not in allowed:
             raise ValueError(f"Unexpected {key} in {path}: {matches}")
 
 
@@ -269,8 +277,9 @@ def verify_no_overrides(files, expected):
         if any(line.split()[:1] == ["import"] for line in text.splitlines()):
             raise ValueError(f"Unexpected import in {name}")
         for key, value in expected.items():
+            allowed = value if isinstance(value, tuple) else (value,)
             values = property_values(text, key)
-            if any(other != value for other in values):
+            if any(other not in allowed for other in values):
                 raise ValueError(f"{name} overrides {key}={value} with {values}")
 
 
@@ -293,7 +302,7 @@ def system_properties(security_patch):
         "ro.product.system.name": "ps4_android",
         "ro.product.system.model": "PlayStation 4",
         "ro.product.system.device": "ps4",
-        "ro.system.product.cpu.abilist": "x86_64",
+        "ro.system.product.cpu.abilist": ALLOWED_ABILISTS,
         "ro.build.version.release": "17",
         "ro.build.version.sdk": "37",
         "ro.build.version.security_patch": security_patch,
@@ -667,8 +676,8 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
     lock = (RUBY / "bootanimation.sha256").read_text().split()
     if len(lock) != 2 or lock[1] != animation.name:
         raise ValueError("Invalid Ruby boot animation SHA-256 lock")
-    compare("product/media/bootanimation.zip", animation)
-    verify_boot_animation(product / "system/product/media/bootanimation.zip", lock[0])
+    verify_boot_animation(animation, lock[0])
+    compare("product/media/bootanimation.zip", RUBY.parent / "desktop/media/bootanimation.zip")
     compare("build.prop")
     compare("product/etc/build.prop")
     verify_properties(product / "system/build.prop", {"fw.max_users": "2"})

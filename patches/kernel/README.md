@@ -18,10 +18,12 @@ Applied in order on top of PS4 Linux `7.3.0` base commit
 4. [android-mainline-7.3.0-ps4-samu-jailstation.patch](android-mainline-7.3.0-ps4-samu-jailstation.patch):
    Port PS4 SAMU + JailStation CCP (`samu_ccp`, `samu_dm`, `samu_eap`, `samu_xts`).
 5. [android-mainline-7.3.0-ps4-bridge-hdmi-line0-resync.patch](android-mainline-7.3.0-ps4-bridge-hdmi-line0-resync.patch):
-   Skip redundant `dce_v8_0_encoder_dpms(ON)` once `ps4_bridge` is live and pulse
+   Skip redundant `dce_v8_0_encoder_dpms(ON)` once `ps4_bridge` is live, pulse
    MN864729 `TSRST_FIFOSRST | TSRST_VIFSRST` + `UPDCTRL` on VSYNC after
-   `ps4_bridge_retrain_dp()`, eliminating the intermittent 1-line vertical wrap
-   (`y=1079` -> `y=0`).
+   `ps4_bridge_retrain_dp()` (eliminating the 1-line `y=0` wrap), expose HDMI
+   hotplug state via `EXTCON_DISP_HDMI` (`CONFIG_EXTCON=y`) for Android's
+   `WiredAccessoryManager`, and calibrate Liverpool's `DENTIST` effective audio
+   DTO VCO (`3,192,374 kHz`) to lock HDA DMA to exact wallclock rate.
 
 All five checksums are locked in [reproduce/product38/patches.sha256](../../reproduce/product38/patches.sha256)
 and verified by `python3 -B reproduce/check.py`.

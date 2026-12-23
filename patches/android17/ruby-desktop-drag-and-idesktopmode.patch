@@ -1,5 +1,5 @@
 diff --git a/core/java/android/view/DragEvent.java b/core/java/android/view/DragEvent.java
-index da515012c966..d782e8e9bfa8 100644
+index da515012c966..bfde0dc5c1a1 100644
 --- a/core/java/android/view/DragEvent.java
 +++ b/core/java/android/view/DragEvent.java
 @@ -410,6 +410,11 @@ public class DragEvent implements Parcelable {
@@ -14,6 +14,21 @@ index da515012c966..d782e8e9bfa8 100644
      /**
       * Returns the {@link android.content.ClipData} object sent to the system as part of the call
       * to
+@@ -625,6 +630,14 @@ public class DragEvent implements Parcelable {
+         }
+     }
+ 
++    /**
++     * Returns the state of any meta / modifier keys that were pressed during the drag event.
++     * @hide
++     */
++    public int getMetaState() {
++        return 0;
++    }
++
+     /**
+      * A container for creating a DragEvent from a Parcel.
+      */
 diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
 index 6594790897fa..e8aca9e2e64c 100644
 --- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt

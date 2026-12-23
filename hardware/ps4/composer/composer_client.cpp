@@ -1,8 +1,10 @@
 #include "composer_client.h"
 #include "../graphics/hotplug.h"
+#include "../graphics/present_fence.h"
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <ctime>
 #include <log/log.h>
 #include <poll.h>
 #include <thread>
@@ -116,13 +118,17 @@ ndk::ScopedAStatus ComposerClient::getDisplayConfigs(int64_t in_display, std::ve
 ndk::ScopedAStatus ComposerClient::getDisplayConnectionType(int64_t in_display, c::DisplayConnectionType* _aidl_return) {
     std::lock_guard lock(mutex_);
     if (!hasDisplay(in_display)) return error(c::IComposerClient::EX_BAD_DISPLAY);
-    *_aidl_return = c::DisplayConnectionType::EXTERNAL;
+    // Report the console's sole HDMI output as INTERNAL so SurfaceFlinger allows
+    // FLAG_SECURE windows (Set PIN, lockscreen credentials, password prompts)
+    // to render and receive input instead of blacking them out.
+    *_aidl_return = c::DisplayConnectionType::INTERNAL;
     return ok();
 }
 
 ndk::ScopedAStatus ComposerClient::getDisplayIdentificationData(int64_t display, c::DisplayIdentification* result) {
     std::lock_guard lock(mutex_);
     if (!hasDisplay(display)) return error(c::IComposerClient::EX_BAD_DISPLAY);
+    if (!physicalConnected_) return error(c::IComposerClient::EX_UNSUPPORTED);
     std::array<uint8_t, 4096> edid = {};
     size_t size = 0;
     if (ps4_read_edid(display_.cache.kms_fd, display_.output.connector, edid.data(), edid.size(), &size))
@@ -297,6 +303,8 @@ ndk::ScopedAStatus ComposerClient::setPowerMode(int64_t in_display, c::PowerMode
     default:
         return error(c::IComposerClient::EX_BAD_PARAMETER);
     }
+    powerMode_ = in_mode;
+    if (!physicalConnected_) return ok();
     int status = display_.setPowerMode(in_mode);
     return status ? error(c::IComposerClient::EX_UNSUPPORTED) : ok();
 }
@@ -361,6 +369,13 @@ ndk::ScopedAStatus ComposerClient::getLuts(int64_t, const std::vector<c::Buffer>
 ndk::ScopedAStatus ComposerClient::getDisplayKnownVsyncSample(int64_t display, c::VsyncSample* result) {
     std::lock_guard lock(mutex_);
     if (!hasDisplay(display)) return error(c::IComposerClient::EX_BAD_DISPLAY);
+    if (!physicalConnected_) {
+        timespec ts = {};
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        result->timestampNs = static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
+        result->vsyncPeriodNs = display_.config.vsyncPeriod;
+        return ok();
+    }
     uint64_t sequence = 0;
     int64_t timestamp = 0;
     int status = ps4_sample_vsync(display_.cache.kms_fd, display_.output.display.crtc, &sequence, &timestamp);
@@ -368,6 +383,16 @@ ndk::ScopedAStatus ComposerClient::getDisplayKnownVsyncSample(int64_t display, c
     result->timestampNs = timestamp;
     result->vsyncPeriodNs = display_.config.vsyncPeriod;
     return ok();
+}
+
+void ComposerClient::ensureFallbackConfig() {
+    if (display_.config.width > 0 && display_.config.height > 0 && display_.config.vsyncPeriod > 0)
+        return;
+    display_.config.configId = 0;
+    display_.config.width = 1920;
+    display_.config.height = 1080;
+    display_.config.vsyncPeriod = 16666667;
+    display_.config.configGroup = 0;
 }
 
 int ComposerClient::initialize() {
@@ -388,7 +413,12 @@ int ComposerClient::initialize() {
         bool connected = false;
         display_.reprobe(connected);
     }
-    connected_ = display_.output.connector != 0;
+    physicalConnected_ = display_.output.connector != 0;
+    // Keep the primary internal display permanently connected to SurfaceFlinger
+    // so HDMI unplug/replug enters headless standby instead of tearing down the
+    // desktop session.
+    connected_ = true;
+    ensureFallbackConfig();
     events_ = std::thread(&ComposerClient::eventLoop, this);
     return 0;
 }
@@ -400,18 +430,20 @@ ComposerClient::~ComposerClient() {
     if (hotplugFd_ >= 0) ::close(hotplugFd_);
 }
 
-uint64_t ComposerClient::applyHotplug(bool connected) {
-    connected_ = connected;
+bool ComposerClient::applyHotplug(bool connected) {
+    physicalConnected_ = connected;
+    ensureFallbackConfig();
+    target_ = PreparedTarget{};
+    display_.invalidateValidation();
     if (!connected) {
-        vsync_ = false;
-        // destroyLayer cannot reach these once SurfaceFlinger sees the
-        // disconnect, and it creates new layers after a reconnect. Drop the
-        // old layers, the staged target and the validation result.
-        layers_.clear();
-        target_ = PreparedTarget{};
-        display_.invalidateValidation();
+        headlessValidated_ = false;
+        lastSyntheticVsyncNs_ = 0;
+        ALOGI("PS4 HDMI disconnected; holding primary display in headless standby");
+        return false;
     }
-    return ++hotplugSeq_;
+    display_.setPowerMode(powerMode_);
+    ALOGI("PS4 HDMI reconnected; requesting SurfaceFlinger refresh");
+    return true;
 }
 
 void ComposerClient::eventLoop() {
@@ -420,11 +452,11 @@ void ComposerClient::eventLoop() {
     auto reprobeUntil = reprobeAt + kReprobeWindow;
     while (!stopping_) {
         pollfd fds[] = {{display_.cache.kms_fd, POLLIN, 0}, {hotplugFd_, POLLIN, 0}};
-        int ready = poll(fds, 2, 20);
+        int ready = poll(fds, 2, 16);
         if (ready < 0 && errno == EINTR) continue;
         std::shared_ptr<c::IComposerCallback> callback;
-        bool changed = false, connected = false;
-        uint64_t seq = 0;
+        bool refreshNeeded = false;
+        bool connected = false;
         int64_t timestamp = 0;
         int32_t period = 0;
         int broken = 0;
@@ -453,8 +485,7 @@ void ComposerClient::eventLoop() {
                 probed = true;
             }
             if (result == 1) {
-                seq = applyHotplug(connected);
-                changed = true;
+                refreshNeeded = applyHotplug(connected);
             }
             if (!display_.reprobePending()) {
                 reprobeDelay = kReprobeFirst;
@@ -462,8 +493,18 @@ void ComposerClient::eventLoop() {
                 reprobeAt = now + reprobeDelay;
                 reprobeDelay = std::min(reprobeDelay * 2, kReprobeMax);
             }
-            display_.serviceVsync(vsync_, timestamp);
             period = display_.config.vsyncPeriod;
+            if (physicalConnected_) {
+                display_.serviceVsync(vsync_, timestamp);
+            } else if (vsync_ && powerMode_ == c::PowerMode::ON && period > 0) {
+                timespec ts = {};
+                clock_gettime(CLOCK_MONOTONIC, &ts);
+                const int64_t nowNs = static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
+                if (lastSyntheticVsyncNs_ == 0 || nowNs - lastSyntheticVsyncNs_ >= period) {
+                    lastSyntheticVsyncNs_ = nowNs;
+                    timestamp = nowNs;
+                }
+            }
             callback = callback_;
             // Both errors are sticky and need a new DRM connection. An unread
             // event would also keep kms_fd readable and spin this loop.
@@ -478,18 +519,8 @@ void ComposerClient::eventLoop() {
         // Restart the service: init then restarts SurfaceFlinger (onrestart),
         // which creates a client on a fresh DRM connection.
         LOG_ALWAYS_FATAL_IF(broken, "PS4 composer DRM connection failed (%d); restarting", broken);
-        if (changed) {
-            // registerCallback may have reported this state already; deliver
-            // each newer event once, in order, to the current callback.
-            std::lock_guard delivery(hotplugMutex_);
-            {
-                std::lock_guard lock(mutex_);
-                callback = callback_;
-            }
-            if (callback && seq > reportedSeq_) {
-                reportedSeq_ = seq;
-                deliverHotplug(*callback, kDisplay, connected);
-            }
+        if (refreshNeeded && callback) {
+            callback->onRefresh(kDisplay);
         }
         if (callback && timestamp > 0 && period > 0)
             deliverVsync(timestamp, *callback, kDisplay, period);
@@ -517,11 +548,64 @@ int ComposerClient::execute(const c::DisplayCommand &command, int32_t index,
         if (layer.composition && it->second != layer.composition->composition) {
             it->second = layer.composition->composition;
             display_.invalidateValidation();
+            headlessValidated_ = false;
         }
         if (layer.displayFrame || layer.sourceCrop || layer.transform || layer.z ||
             layer.planeAlpha || layer.blendMode || layer.color || layer.dataspace ||
-            layer.colorTransform || layer.brightness)
+            layer.colorTransform || layer.brightness) {
             display_.invalidateValidation();
+            headlessValidated_ = false;
+        }
+    }
+    if (!physicalConnected_) {
+        if (command.clientTarget) {
+            // Keep the slot cache warm across HDMI disconnect/reconnect so cached
+            // client target slots present immediately when the sink returns.
+            int status = prepareTarget(display_.cache, command.clientTarget->buffer, target_);
+            if (status < 0) return fail(c::IComposerClient::EX_BAD_PARAMETER);
+        }
+        bool validate = command.validateDisplay || command.presentOrValidateDisplay;
+        if (validate) {
+            c::ChangedCompositionTypes changed;
+            changed.display = command.display;
+            for (const auto &[id, composition] : layers_) {
+                if (composition != c::Composition::CLIENT)
+                    changed.layers.push_back({.layer = id, .composition = c::Composition::CLIENT});
+            }
+            if (!changed.layers.empty())
+                results.push_back(Payload::make<Payload::Tag::changedCompositionTypes>(std::move(changed)));
+            c::ClientTargetPropertyWithBrightness property;
+            property.display = command.display;
+            property.clientTargetProperty.pixelFormat = g::PixelFormat::RGBA_8888;
+            property.clientTargetProperty.dataspace = g::Dataspace::SRGB;
+            property.brightness = 1.0f;
+            results.push_back(Payload::make<Payload::Tag::clientTargetProperty>(std::move(property)));
+            headlessValidated_ = true;
+            if (command.presentOrValidateDisplay) {
+                c::PresentOrValidate result;
+                result.display = command.display;
+                result.result = c::PresentOrValidate::Result::Validated;
+                results.push_back(Payload::make<Payload::Tag::presentOrValidateResult>(result));
+            }
+        }
+        if (command.acceptDisplayChanges) {
+            if (!headlessValidated_) return fail(c::IComposerClient::EX_NOT_VALIDATED);
+            for (auto &[id, composition] : layers_) {
+                (void)id;
+                composition = c::Composition::CLIENT;
+            }
+        }
+        if (command.presentDisplay && !command.presentOrValidateDisplay) {
+            if (!headlessValidated_) return fail(c::IComposerClient::EX_NOT_VALIDATED);
+            c::PresentFence fence;
+            fence.display = command.display;
+            int fd = ps4_completed_present_fence(display_.cache.kms_fd);
+            if (fd < 0) return fail(c::IComposerClient::EX_NO_RESOURCES);
+            fence.fence.set(fd);
+            results.push_back(Payload::make<Payload::Tag::presentFence>(std::move(fence)));
+            target_ = PreparedTarget{};
+        }
+        return 0;
     }
     if (command.clientTarget) {
         int status = display_.stageClientTarget(command.display, command, target_);

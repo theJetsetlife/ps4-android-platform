@@ -1,0 +1,313 @@
+diff --git a/core/java/android/content/ClipData.java b/core/java/android/content/ClipData.java
+index b090b8d3a7d7..cb92eed7adaa 100644
+--- a/core/java/android/content/ClipData.java
++++ b/core/java/android/content/ClipData.java
+@@ -860,6 +860,29 @@ public class ClipData implements Parcelable {
+         }
+     }
+ 
++    private static boolean itemContainsContentUri(Item item) {
++        if (item == null) {
++            return false;
++        }
++        final Uri uri = item.getUri();
++        if (uri != null && SCHEME_CONTENT.equals(uri.getScheme())) {
++            return true;
++        }
++        final Intent intent = item.getIntent();
++        if (intent != null) {
++            final Uri data = intent.getData();
++            if (data != null && SCHEME_CONTENT.equals(data.getScheme())) {
++                return true;
++            }
++            final ClipData intentClip = intent.getClipData();
++            if (intentClip != null && intentClip.getDescription() != null
++                    && intentClip.getDescription().containsContentUri()) {
++                return true;
++            }
++        }
++        return false;
++    }
++
+     /**
+      * Create a new clip.
+      *
+@@ -876,6 +899,9 @@ public class ClipData implements Parcelable {
+         mItems = new ArrayList<>();
+         mItems.add(item);
+         mClipDescription.setIsStyledText(isStyledText());
++        if (itemContainsContentUri(item)) {
++            mClipDescription.setContainsContentUri(true);
++        }
+     }
+ 
+     /**
+@@ -893,6 +919,9 @@ public class ClipData implements Parcelable {
+         mItems = new ArrayList<>();
+         mItems.add(item);
+         mClipDescription.setIsStyledText(isStyledText());
++        if (itemContainsContentUri(item)) {
++            mClipDescription.setContainsContentUri(true);
++        }
+     }
+ 
+     /**
+diff --git a/core/java/android/content/ClipDescription.java b/core/java/android/content/ClipDescription.java
+index 93724bb4949d..7a7ed6d94226 100644
+--- a/core/java/android/content/ClipDescription.java
++++ b/core/java/android/content/ClipDescription.java
+@@ -201,6 +201,7 @@ public class ClipDescription implements Parcelable {
+     private PersistableBundle mExtras;
+     private long mTimeStamp;
+     private boolean mIsStyledText;
++    private boolean mContainsContentUri;
+     private final ArrayMap<String, Float> mEntityConfidence = new ArrayMap<>();
+     private int mClassificationStatus = CLASSIFICATION_NOT_COMPLETE;
+ 
+@@ -225,6 +226,8 @@ public class ClipDescription implements Parcelable {
+         mLabel = o.mLabel;
+         mMimeTypes = new ArrayList<String>(o.mMimeTypes);
+         mTimeStamp = o.mTimeStamp;
++        mIsStyledText = o.mIsStyledText;
++        mContainsContentUri = o.mContainsContentUri;
+     }
+ 
+     /**
+@@ -428,6 +431,20 @@ public class ClipDescription implements Parcelable {
+         mIsStyledText = isStyledText;
+     }
+ 
++    /**
++     * Returns true if any item of the associated {@link ClipData} contains a {@code content://}
++     * URI.
++     * @hide
++     */
++    public boolean containsContentUri() {
++        return mContainsContentUri;
++    }
++
++    /** @hide */
++    public void setContainsContentUri(boolean containsContentUri) {
++        mContainsContentUri = containsContentUri;
++    }
++
+     /**
+      * Sets the current status of text classification for the associated clip.
+      *
+@@ -588,6 +605,7 @@ public class ClipDescription implements Parcelable {
+         dest.writePersistableBundle(mExtras);
+         dest.writeLong(mTimeStamp);
+         dest.writeBoolean(mIsStyledText);
++        dest.writeBoolean(mContainsContentUri);
+         dest.writeInt(mClassificationStatus);
+         dest.writeBundle(confidencesToBundle());
+     }
+@@ -613,6 +631,7 @@ public class ClipDescription implements Parcelable {
+         mExtras = in.readPersistableBundle();
+         mTimeStamp = in.readLong();
+         mIsStyledText = in.readBoolean();
++        mContainsContentUri = in.readBoolean();
+         mClassificationStatus = in.readInt();
+         readBundleToConfidences(in.readBundle());
+     }
+diff --git a/core/java/android/content/pm/UserProperties.java b/core/java/android/content/pm/UserProperties.java
+index ebcfd2e85fac..5daaa8b3f2d8 100644
+--- a/core/java/android/content/pm/UserProperties.java
++++ b/core/java/android/content/pm/UserProperties.java
+@@ -77,6 +77,7 @@ public final class UserProperties implements Parcelable {
+     private static final String ATTR_PROFILE_API_VISIBILITY = "profileApiVisibility";
+     private static final String ATTR_ITEMS_RESTRICTED_ON_HOME_SCREEN =
+             "itemsRestrictedOnHomeScreen";
++    private static final String ATTR_SHOW_IN_USER_SWITCHER = "showInUserSwitcher";
+ 
+     /** Index values of each property (to indicate whether they are present in this object). */
+     @IntDef(prefix = "INDEX_", value = {
+@@ -98,7 +99,8 @@ public final class UserProperties implements Parcelable {
+             INDEX_CROSS_PROFILE_CONTENT_SHARING_STRATEGY,
+             INDEX_ALLOW_STOPPING_USER_WITH_DELAYED_LOCKING,
+             INDEX_PROFILE_API_VISIBILITY,
+-            INDEX_ITEMS_RESTRICTED_ON_HOME_SCREEN
++            INDEX_ITEMS_RESTRICTED_ON_HOME_SCREEN,
++            INDEX_SHOW_IN_USER_SWITCHER
+     })
+     @Retention(RetentionPolicy.SOURCE)
+     private @interface PropertyIndex {
+@@ -122,6 +124,7 @@ public final class UserProperties implements Parcelable {
+     private static final int INDEX_ALLOW_STOPPING_USER_WITH_DELAYED_LOCKING = 16;
+     private static final int INDEX_PROFILE_API_VISIBILITY = 17;
+     private static final int INDEX_ITEMS_RESTRICTED_ON_HOME_SCREEN = 18;
++    private static final int INDEX_SHOW_IN_USER_SWITCHER = 19;
+     /** A bit set, mapping each PropertyIndex to whether it is present (1) or absent (0). */
+     private long mPropertiesPresent = 0;
+ 
+@@ -552,6 +555,7 @@ public final class UserProperties implements Parcelable {
+             // Add items that require QUERY_USERS or stronger.
+         }
+         // Add items that have no permission requirements at all.
++        setShowInUserSwitcher(orig.getShowInUserSwitcher());
+         setShowInLauncher(orig.getShowInLauncher());
+         setMediaSharedWithParent(orig.isMediaSharedWithParent());
+         setCredentialShareableWithParent(orig.isCredentialShareableWithParent());
+@@ -1067,6 +1071,27 @@ public final class UserProperties implements Parcelable {
+     }
+     private boolean mItemsRestrictedOnHomeScreen;
+ 
++    /**
++     * Returns whether this user should be shown in the user switcher (0 = never, 1 = always).
++     * @hide
++     */
++    public int getShowInUserSwitcher() {
++        if (isPresent(INDEX_SHOW_IN_USER_SWITCHER)) {
++            return mShowInUserSwitcher;
++        }
++        if (mDefaultProperties != null) {
++            return mDefaultProperties.mShowInUserSwitcher;
++        }
++        throw new SecurityException("You don't have permission to query showInUserSwitcher");
++    }
++
++    /** @hide */
++    public void setShowInUserSwitcher(int val) {
++        this.mShowInUserSwitcher = val;
++        setPresent(INDEX_SHOW_IN_USER_SWITCHER);
++    }
++    private int mShowInUserSwitcher;
++
+     @Override
+     public String toString() {
+         StringBuilder s = new StringBuilder();
+@@ -1108,6 +1133,7 @@ public final class UserProperties implements Parcelable {
+         s.append(getCrossProfileContentSharingStrategy());
+         s.append(", mProfileApiVisibility="); s.append(getProfileApiVisibility());
+         s.append(", mItemsRestrictedOnHomeScreen="); s.append(areItemsRestrictedOnHomeScreen());
++        s.append(", mShowInUserSwitcher="); s.append(getShowInUserSwitcher());
+ 
+         return s;
+     }
+@@ -1144,6 +1170,7 @@ public final class UserProperties implements Parcelable {
+                 + getCrossProfileContentSharingStrategy());
+         pw.println(prefix + "    mProfileApiVisibility=" + getProfileApiVisibility());
+         pw.println(prefix + "    mItemsRestrictedOnHomeScreen=" + areItemsRestrictedOnHomeScreen());
++        pw.println(prefix + "    mShowInUserSwitcher=" + getShowInUserSwitcher());
+     }
+ 
+     /**
+@@ -1234,6 +1261,9 @@ public final class UserProperties implements Parcelable {
+                 case ATTR_ITEMS_RESTRICTED_ON_HOME_SCREEN:
+                     setItemsRestrictedOnHomeScreen(parser.getAttributeBoolean(i));
+                     break;
++                case ATTR_SHOW_IN_USER_SWITCHER:
++                    setShowInUserSwitcher(parser.getAttributeInt(i));
++                    break;
+                 default:
+                     Slog.w(LOG_TAG, "Skipping unknown property " + attributeName);
+             }
+@@ -1324,6 +1354,9 @@ public final class UserProperties implements Parcelable {
+             serializer.attributeBoolean(null, ATTR_ITEMS_RESTRICTED_ON_HOME_SCREEN,
+                     mItemsRestrictedOnHomeScreen);
+         }
++        if (isPresent(INDEX_SHOW_IN_USER_SWITCHER)) {
++            serializer.attributeInt(null, ATTR_SHOW_IN_USER_SWITCHER, mShowInUserSwitcher);
++        }
+     }
+ 
+     // For use only with an object that has already had any permission-lacking fields stripped out.
+@@ -1349,6 +1382,7 @@ public final class UserProperties implements Parcelable {
+         dest.writeInt(mCrossProfileContentSharingStrategy);
+         dest.writeInt(mProfileApiVisibility);
+         dest.writeBoolean(mItemsRestrictedOnHomeScreen);
++        dest.writeInt(mShowInUserSwitcher);
+     }
+ 
+     /**
+@@ -1378,6 +1412,7 @@ public final class UserProperties implements Parcelable {
+         mCrossProfileContentSharingStrategy = source.readInt();
+         mProfileApiVisibility = source.readInt();
+         mItemsRestrictedOnHomeScreen = source.readBoolean();
++        mShowInUserSwitcher = source.readInt();
+     }
+ 
+     @Override
+@@ -1429,6 +1464,7 @@ public final class UserProperties implements Parcelable {
+                 CROSS_PROFILE_CONTENT_SHARING_NO_DELEGATION;
+         private @ProfileApiVisibility int mProfileApiVisibility = 0;
+         private boolean mItemsRestrictedOnHomeScreen = false;
++        private int mShowInUserSwitcher = 1;
+ 
+         /**
+          * @hide
+@@ -1602,6 +1638,12 @@ public final class UserProperties implements Parcelable {
+             return this;
+         }
+ 
++        /** @hide */
++        public Builder setShowInUserSwitcher(int showInUserSwitcher) {
++            mShowInUserSwitcher = showInUserSwitcher;
++            return this;
++        }
++
+         /** Builds a UserProperties object with *all* values populated.
+          * @hide
+          */
+@@ -1628,7 +1670,8 @@ public final class UserProperties implements Parcelable {
+                     mAlwaysVisible,
+                     mCrossProfileContentSharingStrategy,
+                     mProfileApiVisibility,
+-                    mItemsRestrictedOnHomeScreen);
++                    mItemsRestrictedOnHomeScreen,
++                    mShowInUserSwitcher);
+         }
+     } // end Builder
+ 
+@@ -1651,7 +1694,8 @@ public final class UserProperties implements Parcelable {
+             boolean alwaysVisible,
+             @CrossProfileContentSharingStrategy int crossProfileContentSharingStrategy,
+             @ProfileApiVisibility int profileApiVisibility,
+-            boolean itemsRestrictedOnHomeScreen) {
++            boolean itemsRestrictedOnHomeScreen,
++            int showInUserSwitcher) {
+         mDefaultProperties = null;
+         setShowInLauncher(showInLauncher);
+         setStartWithParent(startWithParent);
+@@ -1673,5 +1717,6 @@ public final class UserProperties implements Parcelable {
+         setCrossProfileContentSharingStrategy(crossProfileContentSharingStrategy);
+         setProfileApiVisibility(profileApiVisibility);
+         setItemsRestrictedOnHomeScreen(itemsRestrictedOnHomeScreen);
++        setShowInUserSwitcher(showInUserSwitcher);
+     }
+ }
+diff --git a/services/core/java/com/android/server/pm/UserTypeFactory.java b/services/core/java/com/android/server/pm/UserTypeFactory.java
+index dbc2f0debb9b..c608f7b7b134 100644
+--- a/services/core/java/com/android/server/pm/UserTypeFactory.java
++++ b/services/core/java/com/android/server/pm/UserTypeFactory.java
+@@ -305,7 +305,8 @@ public final class UserTypeFactory {
+                         .setShowInLauncher(UserProperties.SHOW_IN_LAUNCHER_SEPARATE)
+                         .setShowInSettings(UserProperties.SHOW_IN_SETTINGS_SEPARATE)
+                         .setCredentialShareableWithParent(false)
+-                        .setAlwaysVisible(true));
++                        .setAlwaysVisible(true)
++                        .setShowInUserSwitcher(0));
+     }
+ 
+     /**
+@@ -381,7 +382,8 @@ public final class UserTypeFactory {
+                         .setShowInSettings(UserProperties.SHOW_IN_SETTINGS_NO)
+                         .setShowInQuietMode(UserProperties.SHOW_IN_QUIET_MODE_HIDDEN)
+                         .setCredentialShareableWithParent(false)
+-                        .setAlwaysVisible(true));
++                        .setAlwaysVisible(true)
++                        .setShowInUserSwitcher(0));
+     }
+ 
+     /**
+@@ -465,7 +467,9 @@ public final class UserTypeFactory {
+                 .setDefaultUserInfoPropertyFlags(FLAG_PRIMARY
+                         | (android.multiuser.Flags.hsuNotAdmin() ? 0 : FLAG_ADMIN))
+                 .setMaxAllowed(1)
+-                .setDefaultRestrictions(getDefaultHeadlessSystemUserRestrictions());
++                .setDefaultRestrictions(getDefaultHeadlessSystemUserRestrictions())
++                .setDefaultUserProperties(new UserProperties.Builder()
++                        .setShowInUserSwitcher(0));
+ 
+         if (android.multiuser.Flags.hsuAllowlistActivities()) {
+             builder.setActivitiesAllowlist(

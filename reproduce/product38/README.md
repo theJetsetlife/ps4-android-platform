@@ -26,24 +26,34 @@ All patch checksums are locked in [patches.sha256](patches.sha256) and checked b
 | `art` | `art-libnativebridge-cpu-abi.patch` | Expose `arm64-v8a` ABI through `libnativebridge` for Digitalis translation |
 | `frameworks/base` | `frameworks-base-native-services-host-abi.patch` | Route translated native services cleanly on x86-64 host ABI |
 | `frameworks/base` | `ruby-login-known-signer.patch` | Authorize Ruby Login (`INTERACT_ACROSS_USERS_FULL` `knownSigner`) |
-| `frameworks/base` | `ruby-desktop-drag-and-idesktopmode.patch` | Add `DragEvent.getInputSource()` and full Ruby `IDesktopMode` codes 13-20 with `FLAG_ONEWAY` handling |
+| `frameworks/base` | `ruby-desktop-drag-and-idesktopmode.patch` | Add `DragEvent.getInputSource()` / `getMetaState()` and full Ruby `IDesktopMode` codes 13-20 with `FLAG_ONEWAY` handling |
+| `frameworks/base` | `ruby-desktop-clipdata-and-user-switcher.patch` | Add `ClipData`/`ClipDescription.containsContentUri()` and `UserProperties.getShowInUserSwitcher()` |
 | `frameworks/libs/native_bridge_support` | `native-bridge-libbinder-ndk-arm64.patch` | Fix ARM64-to-x86-64 `libbinder_ndk` custom trampolines |
+| `frameworks/libs/native_bridge_support` | `native-bridge-libbinder-ndk-arm32.patch` | Add ARM32-to-x86 `libbinder_ndk` custom trampolines |
 | `external/mesa3d` | `mesa3d-ps4-liverpool-gcn2-fixes.patch` | Liverpool 128 KiB/TCC L2 cache, 14-bit SDMA 2.0 limits, and 2-SE VGT workarounds |
 | `packages/modules/Virtualization` | `ps4-terminal-default-enabled.patch` | Default-enable `VmTerminalApp` (`com.android.virtualization.terminal`) |
+| `hardware/interfaces` | `audio-aidl-hdmi-external-port.patch` | Support dynamic external `AUDIO_DEVICE_OUT_HDMI` port in `ModulePrimary` and ALSA `{0, 3}` routing in `StreamPrimary` |
+| `packages/modules/Bluetooth` | `bluetooth-mt7668-sniff-subrating.patch` | Handle MT7668 `CommandStatus` on `HCI_Sniff_Subrating` without aborting GD HCI |
 
 ## Device tree additions (`device/sony/ps4`)
 
 - `desktop/`: OpenBook framework/SystemUI overlays (including `config_isMainUserPermanentAdmin=true`
   so clean-boot Setup Wizard receives a valid `FLAG_MAIN` admin user), CP2A aconfig release maps,
   USB UVC external camera provider config, and boot animation.
-- `native-bridge/` & `sepolicy/ps4_native_bridge.te`: Digitalis ARM64 native bridge integration.
+- `audio_policy_configuration.xml` & `sepolicy/genfs_contexts`: External removable `HDMI Out`
+  (`AUDIO_DEVICE_OUT_HDMI` @ `44100 Hz`, `Fallback` `AUDIO_DEVICE_OUT_STUB`) driven by kernel
+  `EXTCON_DISP_HDMI` (`/devices/pci0000:00/0000:00:01.0/extcon` labeled `sysfs_extcon`).
+- `ueventd.rc`, `sepolicy/ps4_bluetooth.te`, & `ps4_android.mk`: Bluetooth `rfkill`/`hci*`
+  permissions, `hal_bluetooth_default` SELinux rules, and full desktop Bluetooth profile properties.
+- `overlay/frameworks/base/packages/SettingsProvider/`: Default stay-awake timeout for console use.
+- `native-bridge/` & `sepolicy/ps4_native_bridge.te`: Digitalis ARM64 (+ opt-in 32-bit) native bridge integration.
 - `sepolicy_private/ps4_memfd_mls.te` & `sepolicy/hal_audio_fmq.te`: `mlstrustedobject` and
   `audioserver_tmpfs` rules under `sys.use_memfd=true` for app audio, `system_server` `SoundPool`,
   and AVF `crosvm_vu_snd`.
 - `permissions/ps4_core_hardware.xml`: Vulkan 1.3 / Level 1 / Compute 0, OpenGL ES AEP,
-  microphone, and network location features for Play Store compatibility.
+  touchscreen/game_controls/verified_boot, microphone, and network location features for Play Store compatibility.
 - `kernel/ps4-mainline-virt.config`, `kernel/ps4-mainline-7.3.config`, and
-  `kernel/prebuilt-7.3/bzImage`: Linux 7.3.0 kernel configuration and prebuilt (`#14`).
+  `kernel/prebuilt-7.3/bzImage`: Linux 7.3.0 kernel configuration (`CONFIG_EXTCON=y`) and prebuilt (`#17`).
 
 ## Linux 7.3.0 kernel patch series
 
