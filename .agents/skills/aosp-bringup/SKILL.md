@@ -34,7 +34,9 @@ with the [Baikal diagnostics](../../../docs/BOOT-INTEGRATION.md#diagnosing-the-b
 Replay a dirty ext4 journal only on a disposable offline copy when collecting
 evidence. Use matching unstripped binaries to resolve tombstone addresses.
 The [Product 27 probe](../../../docs/BOOT-INTEGRATION.md#product-27-included-an-unverified-samu-probe)
-was retired. Keep the no-SAMU kernel.
+was retired. On 2026-12-22 the user lifted the historical no-SAMU prohibition for
+Linux `7.3.0` SAMU/JailStation CCP validation; keep kernel configs and patches
+recorded in [patches/kernel/README.md](../../../patches/kernel/README.md).
 
 ## 3. Resolve an SELinux denial safely
 
@@ -77,7 +79,7 @@ For an authorized Vulkan/GLES performance comparison, hold the PS4, image, mode,
 
 Apply [requests.md §7](../../../requests.md#7-kernel-boot-and-cpu-compatibility) and [the integration workflow](../../../docs/BOOT-INTEGRATION.md). Preserve local changes and record the revisions used for each gate.
 
-- **Gate 1.** Qualify ACK 6.18.21 separately from the 7.3.0 experiment. Run Kbuild `olddefconfig` and the recovered fragment checker before compilation. Check kernel and module outputs independently of Ruby and image packaging.
+- **Gate 1.** Qualify the active Linux `7.3.0` series separately from historical ACK `6.18.21` replays. Run Kbuild `olddefconfig` and the fragment checker before compilation. Check kernel and module outputs independently of Ruby and image packaging.
 - **Gate 2.** Build the canonical product images for verification. Record inputs and limitations, unpack and compare payloads, and check repeatability. For acceptance, verify Ruby inputs and service compatibility, Android 17 product/vendor wiring, kernel handoff and the actual PS4 loader, partition and AVB contract. Define artifact checks for both scopes before generation. Use Cuttlefish only as an AOSP reference. Keep proprietary images and signing material local.
 
 QEMU is an optional secondary check. Physical boot/deployment requires separate explicit authorization; once authorized, keep initial diagnostics scoped to the startup-menu milestone.

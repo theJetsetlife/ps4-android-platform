@@ -1,5 +1,36 @@
 # Ruby Desktop compatibility on PS4
 
+## Product 38 desktop, login, drag-and-drop, and ARM64 updates
+
+[Product 38](../reproduce/product38/README.md) resolves the four remaining Ruby
+17068098 desktop integration failures observed on the PS4 Slim:
+
+1. **Ruby Login authorization (`ruby-login-known-signer.patch`) — physically validated**:
+   Added `knownSigner` authorization for `INTERACT_ACROSS_USERS_FULL` matching Ruby
+   `Login.apk`, eliminating `LoginLauncherActivity` crash-loops on clean boots.
+2. **Clean-boot Setup Wizard (`FLAG_MAIN` admin user) — built**:
+   `com.android.internal.overlay.desktop.common` set `config_isMainUserPermanentAdmin=false`,
+   causing HSUM to create User 10 without `FLAG_MAIN` (`getMainUser() == null`) and
+   crashing `SetupWizardActivity` (`IllegalArgumentException: UserHandle cannot be null`).
+   [Ps4DesktopFrameworkOverlay](../device/sony/ps4/desktop/overlays/framework/res/values/config.xml)
+   sets `<bool name="config_isMainUserPermanentAdmin">true</bool>`.
+3. **App drawer drag-and-drop and full `IDesktopMode` Binder table (`ruby-desktop-drag-and-idesktopmode.patch`) — built**:
+   - Dragging icons from the app drawer to the desktop crashed `NexusLauncherRelease` on
+     `ACTION_DRAG_STARTED` with `NoSuchMethodError: DragEvent.getInputSource()I`. Added
+     `@hide public int getInputSource()` returning `InputDevice.SOURCE_MOUSE` to `DragEvent.java`.
+   - Full DEX audit of Ruby 17068098's `IDesktopMode` revealed that Ruby inserts
+     `onSplitSelectionActive` (13, oneway), `moveToDesk` (16, oneway), and
+     `setTaskbarIconPositionLocator` (20, sync), shifting `setTaskListener` (14->13),
+     `moveToDesktop` (15->14), and `startLaunchIntentTransition` (19->17). The earlier
+     Product 37 stub checked `flags == 0`, which was always false on the server side because
+     Binder sets `TF_ACCEPT_FDS (0x10)` on synchronous calls. Product 38 checks
+     `(flags and IBinder.FLAG_ONEWAY) != 0` and handles codes `13..20` cleanly.
+4. **Digitalis ARM64 native bridge — physically validated**:
+   With `device/sony/ps4/native-bridge/`, `sepolicy/ps4_native_bridge.te`, and the three
+   ABI/Binder patches (`art-libnativebridge-cpu-abi.patch`,
+   `frameworks-base-native-services-host-abi.patch`, `native-bridge-libbinder-ndk-arm64.patch`),
+   Play Store `arm64-v8a` Minecraft Bedrock installed and ran smoothly on the PS4 Slim.
+
 ## App drawer on Product 36
 
 On the Slim, Quickstep logged a launch tap for Settings, resolved the

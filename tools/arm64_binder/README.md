@@ -1,5 +1,13 @@
 # ARM64 Binder qualification
 
+> **Product 38 update (December 22, 2026)**: Digitalis `arm64-v8a` native bridge
+> (`device/sony/ps4/native-bridge/`, `sepolicy/ps4_native_bridge.te`, and the three
+> ABI/Binder patches in [Product 38](../../reproduce/product38/README.md)) is now
+> integrated in the product and **physically validated** on PS4 Slim (Play Store
+> `arm64-v8a` Minecraft Bedrock installed and ran smoothly with hardware-accelerated
+> 3D rendering). The QEMU harness below remains useful for isolated Binder regression
+> checks without hardware.
+
 The VM test exercises the selected Android kernel's real Binder driver on an
 isolated binderfs instance. It needs no host Binder device, root privileges,
 network, console or SSD. Run it on Linux with QEMU x86-64, cpio, NDK r30

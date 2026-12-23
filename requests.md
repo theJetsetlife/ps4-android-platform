@@ -100,7 +100,7 @@ Additional rules:
 
 ### Gate 1 — Kernel source qualification and compilation
 
-Kernel development and native Kbuild are independent of Ruby Desktop, Android product integration and the PS4 boot-image contract. Keep Android Common Kernel (ACK) 6.18.21 as the primary candidate. Preserve Linux 7.3.0 as a separate experiment. Keep patches, configs and provenance separate unless a specific transfer is technically justified, reviewed and documented.
+Kernel development and native Kbuild are independent of Ruby Desktop, Android product integration and the PS4 boot-image contract. Product 38 uses Linux `7.3.0` (`d43da64c7ce678a14384409d1625556551df93d1` + 5 ordered patches in `patches/kernel/` + `device/sony/ps4/kernel/ps4-mainline-7.3.config`) as the active PS4 Slim kernel line, while preserving ACK 6.18.21 separately for historical Product 35–37 replays. Keep patches, configs and provenance distinct between the two lines.
 
 1. Pin the kernel repository, revision and provenance. Review the complete ordered PS4 patch series and its upstream dependencies. Inspect and preserve tracked and untracked changes. Use a clean checkout or a reviewed reproducible snapshot.
 2. Define the PS4 configuration, architecture, compiler/toolchain, firmware inputs and expected outputs. Merge the pinned fragments, run native Kbuild `olddefconfig` and verify the resolved `.config` against every fragment with `tools/kernel/check_fragments.py`. Resolve discrepancies before compiling.

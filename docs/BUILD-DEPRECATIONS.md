@@ -4,6 +4,15 @@ See the [current hardware checkpoint](HANDOFF.md) for the tested image and
 [replay guide](../reproduce/README.md) for the active build procedure.
 The investigations below retain their original build context.
 
+## Product 38 · 22 December
+
+The full `m -j2 selinux_policy systemimage vbmetaimage superimage` pass and
+subsequent `m -j4 selinux_policy VmTerminalApp systemimage vbmetaimage superimage`
+repack both succeeded with zero errors, passing `sepolicy_neverallows` and
+`apex_sepolicy_tests`. Running `m -j4` when `frameworks/base` triggers all four
+`metalava` API-stub JVMs simultaneously (~14 GiB RSS each) can trip `systemd-oomd`
+(`exit 143`); use `m -j2` whenever framework API stubs regenerate.
+
 ## Product 36 · 20 December
 
 The image build succeeded. The combined log contained 7,390 lines with

@@ -10,15 +10,12 @@ Kernel qualification and Android image packaging have independent checks. The in
 
 | Area | Verified state | Integration consequence |
 | --- | --- | --- |
-| Canonical product | The product uses ACK 6.18.21, v4 boot containers, 14 GiB `super`, 32 GiB installed ext4 userdata and AVB. | Recheck every build against the loader FAT files, both copies of the fstab, the second-stage mount actions and AVB descriptors. |
-| Existing SSD boot files and loader | Read-only inspection found a BOOT28 FAT volume with separate `bzImage`, initramfs, boot-argument and VRAM files. The user confirms the external loader runs both ACK 6.18.21 and Linux 7.3.0. Legacy `scripts/assemble-boot28-native.py` at `cf5b843aa2cf809fde5f481b46f80a1c175fde3d` rejects versions other than 7.3.0. | That version check belongs to the legacy assembler, not the loader, and must not block ACK. The old arguments contain permissive SELinux and other debug settings and must not be reused. The loader reads loose files on FAT. Updating `init_boot_a` or `vbmeta_a` alone leaves those inputs stale. |
-| Ruby Desktop | The canonical product does not import vendor/gb01/ruby/ruby.mk. The documented 17068098 recovery archive and extracted partitions already exist on the local build drive. The legacy product treats Ruby as a compatibility input for desktop functionality, GMS and Chrome. | All four staged APKs and the serviceability JAR match their locks. Verify the final image and runtime service dependencies. This is an integration task and a blocker for product acceptance. |
-| Older Ruby bundle | The legacy candidate016 image lock is separate from recovery build 17068098; its recorded image hashes must not be applied to the newer files. | Use sources.json and the local 17068098 source-input manifest for the newer recovery. Never mix assets or hashes between releases. |
-| Legacy kernel evidence | The legacy cleanroom HEAD is cf5b843aa2cf809fde5f481b46f80a1c175fde3d. Its latest README selects Android common 6.18.21 and says the 7.3.0 rebase was not adopted. Its source lock pins ACK base 3938c8d97142d5cf31543aa96f864a2cf832dda0 (android17-6.18-2026-06_r52). | The product stages a hash-checked ACK 6.18.21 kernel. Qualify the actual [local source and firmware](PS4-GPU-FIRMWARE.md) independently of the legacy lock. |
-| Kernel config reference | Legacy `googlebook/kernel-config/README.md` says its Android base fix was compared against the `b/android-6.12` config because the pinned 6.18 files were empty placeholders; it adds `CONFIG_INET_DIAG` by hand. AOSP MCP search for Android 17 r1 returned 6.6 x86_64 conditional requirements, and no 6.18 file. | These are useful clues about `netd`/`system_server` needs, not a validated Android 17 / ACK 6.18.21 reference set. Pin and inspect the actual kernel-config source before deciding required symbols or applying the legacy fragment. |
-| Separate 7.3.0 work | Legacy inputs use base f560422e05b78b2bd66b55ff70e3a4de104e0c65, tree 3e3127ff3ff86cb126f70f680e676a05d66a00f0 and a different PS4 patch series. A 2026-12-13 report says it reached Android init, while the legacy README says that rebase was not adopted. | Keep this as historical experiment and diagnostic evidence. It does not supersede the 6.18.21 target or prove startup-menu/display success. Preserve the dirty local 7.3 source tree. |
-| AOSP image mechanics | The AOSP MCP read of `device/google/cuttlefish/shared/BoardConfig.mk` at `android-17.0.0_r1` confirms a default Cuttlefish kernel use of 6.12 (product-overridable), `TARGET_KERNEL_PATH`, `PRODUCT_COPY_FILES += $(TARGET_KERNEL_PATH):kernel`, kernel module paths, boot header v4, init_boot header v4 and DTB input. The local manifest pins Cuttlefish at `283645aacf6cdb56cc31a9362f54d412dbc132a1`, but local Cuttlefish and Soong trees have uncommitted changes. | This is a virtual-device example, including its virtio modules, DTB and AVB/test-key assumptions. Use it to verify AOSP build variables only; it does not establish the PS4 loader format, kernel, partition map or security policy. |
-| AOSP RAG MCP | Initial review failed DNS. A follow-up successfully queried the MCP and confirmed `android-17.0.0_r1`. It surfaced Android 17 kernel-config XML for Linux 6.6 with x86_64 requirements, but no 6.18 entry. | Use the Android 17 result as a cross-check only. It does not replace the kernel/config source pinned with ACK 6.18.21; do not transplant 6.6 settings into the selected kernel. Local Cuttlefish sources remain modified. |
+| Canonical product (Product 38) | Product 38 uses Linux `7.3.0-ps4-boot-test+` (`#14`, SHA-256 `5e80ee941da60450875a1b8d83c7dfa6fd939269100c954bf1ac9a52f90fb4a1`), v4 boot containers, 14 GiB `super`, 64 MiB `metadata`, 32 GiB installed ext4 `userdata`, `zram0` LZ4 swap (`50%`), AVB (`Flags: 0`), and SELinux `Enforcing`. ACK 6.18.21 remains supported for historical Product 35–37 replays. | Recheck every build against the loader FAT files (`EFI-SYSTEM` `/bzImage` + `bootargs.txt`), both copies of `fstab.android-desktop`, `init.android-desktop.rc`, and AVB descriptors (`vbmeta_a`). |
+| Linux 7.3.0 kernel series | Base commit `d43da64c7ce678a14384409d1625556551df93d1` + 5 ordered patches in `patches/kernel/` (`atomic_create_state`, 7.3.4 GPU backports, HDMI IEC958 unmute, SAMU/JailStation CCP, and MN864729 HDMI line-0 VSYNC resync). Full `.config` is pinned in `device/sony/ps4/kernel/ps4-mainline-7.3.config` with AMD KVM + `vsock` (`ps4-mainline-virt.config`). | Built with Android clang `r596125` (`ARCH=x86_64 LLVM=1 LLVM_IAS=1`). Prior `#13` build physically boot-validated on PS4 Slim (Baikal) with SAMU, HDMI audio, Digitalis ARM64, and `crosvm`; `#14` adds the HDMI line-0 resync. |
+| Existing SSD boot files and loader | The external PS4 loader boots loose `/bzImage`, initramfs, and `bootargs.txt` from `EFI-SYSTEM` (partition 12 on the development SSD) and runs both ACK 6.18.21 and Linux 7.3.0. | Always update `EFI-SYSTEM/bzImage` and `bootargs.txt`'s `androidboot.vbmeta.digest` + `androidboot.vbmeta.size` together with `super` and `vbmeta_a`. Never reuse legacy permissive boot arguments. |
+| Ruby + OpenBook Desktop | Product 38 fuses OpenBook desktop overlays/aconfig/camera/AVF (`device/sony/ps4/desktop/`) with Ruby 17068098 signed APKs (`SetupWizard`, `Login`, `SetupWizardDesktop`, `NexusLauncherRelease`, GMS, Play Store, Chrome) and `vendor.google.libraries.desktop.serviceability.jar`. | Proprietary Ruby inputs stay outside Git and are SHA-256 verified at stage time. Clean-boot Setup Wizard (`config_isMainUserPermanentAdmin=true`), `knownSigner` Login, `DragEvent.getInputSource()`, and full `IDesktopMode` 13–20 remapping are included in Product 38. |
+| Older Ruby bundle | The legacy candidate016 image lock is separate from recovery build 17068098; its recorded image hashes must not be applied to the newer files. | Never mix assets or hashes between releases. |
+| AOSP image mechanics | Product 38 builds `ps4_android-cp2a-eng` (`CP2A.260605.016`) using `OUT_DIR=out-ps4` bind-mounted to NVMe storage, relative `PS4_ADB_KEYS=vendor/sony/ps4/adb_keys` (outside Git), and `m -j2` whenever `framework`/`metalava` runs. | Preserves SELinux `Enforcing`, `ro.adb.secure=1`, AVB `Flags: 0`, and `dm-verity`. |
 
 ## Applying the two gates
 
@@ -118,15 +115,20 @@ as the PS4 controller identity.
 
 ## Current gate status
 
-Product 33 completed setup on the Slim. Product 34 passed image verification
-and served as the comparison build. Product 35 passed packaging, readback
-and desktop resource verification. Its Slim boot reached Android in about
-99 seconds. Ethernet validated and Android reported AC power without a
-battery. The kernel reported no GPU reset. The separate prng_seeder
-conditioner failed during startup and remains unresolved. See the
-[physical handoff](HANDOFF.md) and [Product 36 replay](../reproduce/product36/README.md)
-for the keyboard, desktop and HDMI corrections under test.
-A packaged image still needs readback and a separate console boot.
+**Product 38 (December 22, 2026)** unified `codex/openbook-kernel-7.3` with Linux
+`7.3.0-ps4-boot-test+` (`#14`), Digitalis ARM64 native bridge, Mesa3D Liverpool GCN2
+fixes, audio/media SELinux MLS rules, Ruby Login `knownSigner`, clean-boot Setup Wizard
+`FLAG_MAIN`, Ruby `IDesktopMode` 13–20 / `DragEvent.getInputSource()`, and default-enabled
+AVF Linux Terminal (`VmTerminalApp`). All `sepolicy_neverallows`, `apex_sepolicy_tests`,
+136 platform unit tests, `reproduce/check.py`, and `tools/check_docs.py` passed.
+The flashed State A SSD matches `vbmeta.img` AVB digest
+`345229c69f7386a73a2a88bf160b360a76e26c8cfce18c202549cfe773bae98e` and `bzImage #14`
+SHA-256 `5e80ee941da60450875a1b8d83c7dfa6fd939269100c954bf1ac9a52f90fb4a1`. See
+[HANDOFF.md](HANDOFF.md#current-checkpoint) for the next State B console checklist.
+
+Historically, Product 33 completed setup on the Slim, Product 35 reached Android in
+~99 seconds with validated Ethernet and AC power, and Product 36 added the inherited
+CRTC reset and desktop overlays.
 
 ### Product 35 startup helpers
 

@@ -1,5 +1,15 @@
 # PS4 graphics overlays for Android 17
 
+## Product 38 Sea Islands / Liverpool GCN2 fixes (December 22, 2026)
+
+On top of the pinned `ps4-mesa-android17-875160.patch` overlay, Product 38 applies
+[mesa3d-ps4-liverpool-gcn2-fixes.patch](../../../../../patches/android17/mesa3d-ps4-liverpool-gcn2-fixes.patch)
+to fix three Liverpool GCN2 defects found during an AMD Sea Islands ISA audit:
+128 KiB/TCC L2 cache sizing (`ac_gpu_info.c`), 14-bit SDMA 2.0 limits
+(`si_sdma_copy_image.c`), and 2-SE VGT workarounds (`si_state_draw.cpp`,
+`radv_cmd_buffer.c`, `radv_pipeline_graphics.c`). Physically validated on PS4 Slim
+(`0x1002:0x9923`) with smooth 3D Play Store rendering.
+
 ## Android 17 boot evidence
 
 The five hashes below also matched the product 12 packed system image.

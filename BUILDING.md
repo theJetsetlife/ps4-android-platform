@@ -1,9 +1,37 @@
 # PS4 Android build and validation
 
-For a new build start with the [replay wrapper](reproduce/README.md).
+For a new build start with the [replay wrapper](reproduce/README.md) using
+target `38` ([Product 38](reproduce/product38/README.md)).
 For existing work check [job ownership](#nvme-resume) and the
 [latest module and image](docs/HANDOFF.md). Earlier product sections
 describe the original investigations.
+
+## Product 38
+
+Use [reproduce/product38/README.md](reproduce/product38/README.md) and
+`./reproduce/build.sh 38 "$work" "$ruby" "$fw"`.
+
+Key build requirements learned during Product 38 bring-up:
+
+- **Explicit `OUT_DIR=out-ps4` inside `bwrap`**: Never build into the AOSP
+  root's `out` symlink. Always map NVMe build storage to `out-ps4`.
+- **Relative `PS4_ADB_KEYS`**: Soong rejects absolute paths outside the AOSP
+  source tree. Stage your local public key (outside Git) at a relative path
+  such as `vendor/sony/ps4/adb_keys` and export `PS4_ADB_KEYS=vendor/sony/ps4/adb_keys`
+  (installs to `/system/product/etc/security/adb_keys`).
+- **Avoid `metalava` OOM on framework edits**: When modifying `frameworks/base`
+  or `systemfeatures`, use `m -j2` instead of `-j4`/`-j6` so four concurrent
+  `metalava` JVMs (~14 GiB RSS each) do not trip `systemd-oomd` (`exit 143`).
+  Incremental `sepolicy` / `VmTerminalApp` / image-only repacks run safely at `-j4`.
+- **Linux 7.3.0 kernel rebuild**: Build from base commit
+  `d43da64c7ce678a14384409d1625556551df93d1` + the 5 ordered patches in
+  [patches/kernel/README.md](patches/kernel/README.md) +
+  `device/sony/ps4/kernel/ps4-mainline-7.3.config` using Android clang `r596125`:
+
+```bash
+PATH="$ANDROID_BUILD_TOP/prebuilts/clang/host/linux-x86/clang-r596125/bin:$PATH" \
+  make -C "$KERNEL_SRC" O="$KERNEL_OUT" ARCH=x86_64 LLVM=1 LLVM_IAS=1 -j2 bzImage
+```
 
 ## Product 36
 

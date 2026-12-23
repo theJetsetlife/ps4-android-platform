@@ -4,6 +4,37 @@ See the [current hardware checkpoint](HANDOFF.md) for the tested image and
 [replay guide](../reproduce/README.md) for the active build procedure.
 The investigations below retain their original build context.
 
+## Product 38 HDMI line-0 VSYNC resync and Mesa3D GCN2 fixes
+
+Live HDMI capture (`/dev/video2`, YUYV 4:2:2 1080p60) compared row-by-row against
+`adb screencap` on the PS4 Slim (Baikal, `0x1002:0x9923`) proved that a thin 1-pixel
+white line across `y=0` was row `1079` (the white taskbar) wrapping vertically onto `y=0`
+on ~1 in 4–5 modesets and staying locked across recaptures until the next modeset, while
+Android's framebuffer remained clean at `y=0`.
+
+Two kernel bugs in the DCE8 / MN864729 modeset path caused the 1-line phase lock:
+
+1. `drm_crtc_helper_set_config()` called `dce_v8_0_encoder_dpms(ON)` twice (in `commit()`
+   and again 11 ms later in `drm_helper_connector_dpms(ON)`). On the second call,
+   `ps4_bridge` skipped because it was already enabled, but `amdgpu_atombios_encoder_dpms(ON)`
+   ran a 3rd `amdgpu_atombios_dp_link_train()`, stopping and restarting DP video mid-frame
+   while MN864729 was live.
+2. `ps4_bridge_retrain_dp()` ran after `ps4_bridge_enable_mn864729_video()` unmuted HDMI,
+   restarting DP video without resetting the MN864729 video input FIFO or re-latching
+   `UPDCTRL` on VSYNC.
+
+[android-mainline-7.3.0-ps4-bridge-hdmi-line0-resync.patch](../patches/kernel/android-mainline-7.3.0-ps4-bridge-hdmi-line0-resync.patch)
+(built into `bzImage #14`) makes `dce_v8_0_encoder_dpms(ON)` a no-op once
+`ps4_bridge_legacy_is_enabled()` is true and adds `ps4_bridge_resync_mn864729_video()`
+(`TSRST_FIFOSRST | TSRST_VIFSRST` + `UPDCTRL` on VSYNC `0x10f6 & 0x80`) right after
+`ps4_bridge_retrain_dp()`.
+
+Separately, an audit against the AMD Sea Islands ISA identified three Mesa3D Liverpool
+GCN2 defects fixed in [mesa3d-ps4-liverpool-gcn2-fixes.patch](../patches/android17/mesa3d-ps4-liverpool-gcn2-fixes.patch)
+(physically validated on PS4 Slim): Liverpool 128 KiB/TCC L2 cache sizing (`ac_gpu_info.c`),
+14-bit SDMA 2.0 copy limits (`si_sdma_copy_image.c`), and 2-SE VGT workarounds
+(`si_state_draw.cpp`, `radv_cmd_buffer.c`, `radv_pipeline_graphics.c`).
+
 The [graphics path](ARCHITECTURE.md#graphics-path) ends with a client
 target supplied by SurfaceFlinger. Composer3 imports that target, associates
 it with a framebuffer, and requests scanout on the PS4 HDMI output. Product

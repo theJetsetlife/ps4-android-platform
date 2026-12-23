@@ -2,9 +2,25 @@
 
 See the [current hardware checkpoint](HANDOFF.md) for the tested image and
 [replay guide](../reproduce/README.md) for the active build procedure.
-The investigations below retain their original build context.
+The historical ACK 6.18.21 investigations below retain their original build context.
 
-**Updated 19 December 2026**
+**Updated 22 December 2026 (Product 38 · Linux 7.3.0 + SAMU + Mesa GCN2)**
+- **Active kernel**: Linux `7.3.0-ps4-boot-test+` (`#14`, SHA-256
+  `5e80ee941da60450875a1b8d83c7dfa6fd939269100c954bf1ac9a52f90fb4a1`), base commit
+  `d43da64c7ce678a14384409d1625556551df93d1` with all 5 patches in
+  [Product 38](../reproduce/product38/README.md#linux-730-kernel-patch-series).
+- **SAMU policy update**: On 2026-12-22 the user explicitly lifted the historical
+  no-SAMU prohibition. `android-mainline-7.3.0-ps4-samu-jailstation.patch` and
+  `android-mainline-7.3.0-ps4-7.3.4-backports.patch` enable SAMU/JailStation CCP
+  (`CONFIG_PS4_CCP`, `CONFIG_PS4_TRNG`) and `linux-ps4-7.3.4` GPU backports,
+  physically boot-validated on PS4 Slim (Baikal, `0x1002:0x9923` Liverpool).
+- **Mesa3D Liverpool GCN2**: [mesa3d-ps4-liverpool-gcn2-fixes.patch](../patches/android17/mesa3d-ps4-liverpool-gcn2-fixes.patch)
+  adds the Sea Islands ISA fixes (128 KiB/TCC L2 cache, 14-bit SDMA 2.0 limits,
+  2-SE VGT workarounds) on top of the pinned Mesa overlay; physically validated
+  with smooth 3D Play Store Minecraft Bedrock rendering on PS4 Slim.
+
+## Historical ACK 6.18.21 notes (19 December 2026)
+
 **Kernel source:** Android Common Kernel 6.18.21 candidate, local commit
 `297a045204af977da9ed0ac4a1241542fa3be9bc` (`ps4-ack-6.18.21-m2`), with
 uncommitted IOMMU changes and untracked firmware inputs preserved in the

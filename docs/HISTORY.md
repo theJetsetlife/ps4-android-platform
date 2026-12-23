@@ -4,6 +4,52 @@
 
 The following entries describe earlier builds. Commands and deployment decisions apply only to the named run.
 
+## Product 38 · December 22, 2026
+
+Product 38 merged `codex/openbook-kernel-7.3` (`5ba7054`) with all December 22
+PS4 Slim fixes and moved the active kernel line to Linux `7.3.0`:
+
+- **Linux `7.3.0` bring-up & SAMU**: Resolved the `drm_bridge_attach()` NULL
+  Oops by adding `.atomic_create_state = drm_atomic_helper_bridge_create_state`
+  to `ps4_bridge_funcs`. After the user lifted the historical no-SAMU policy,
+  folded in `linux-ps4-7.3.4` GPU backports, HDMI HDA IEC958 unmute
+  (`1002:9921`), and SAMU/JailStation CCP (`bzImage #13`, boot-validated on
+  PS4 Slim Baikal).
+- **Digitalis ARM64 native bridge**: Added `device/sony/ps4/native-bridge/`,
+  `sepolicy/ps4_native_bridge.te`, and the 3 ABI/Binder patches. Physically
+  validated on PS4 Slim by installing and running Play Store `arm64-v8a`
+  Minecraft Bedrock with smooth hardware-accelerated 3D rendering.
+- **Mesa3D Sea Islands / Liverpool GCN2 audit**: Fixed 128 KiB/TCC L2 cache
+  sizing, 14-bit SDMA 2.0 limits, and 2-SE VGT workarounds
+  (`mesa3d-ps4-liverpool-gcn2-fixes.patch`), physically validated on Slim.
+- **Audio & media SELinux MLS (`sys.use_memfd=true`)**: Granted
+  `mlstrustedobject` on `audioserver_tmpfs`, `mediaserver_tmpfs`,
+  `mediaextractor_tmpfs`, `cameraserver_tmpfs`, `ps4_audio_fmq_tmpfs`, and
+  `ps4_media_fmq_tmpfs`, plus `mediaswcodec` -> `system_server_tmpfs` and GPU
+  `getattr`. App audio, codec, and GPU denials dropped to zero on Slim;
+  subsequent Product 38 repack added `system_server` (`SoundPool`) and
+  `crosvm_vu_snd` (AVF Linux Terminal VM audio) `audioserver_tmpfs` rules.
+- **AVF Linux Terminal**: Confirmed `com.android.virtualization.terminal`
+  downloaded Ferrochrome `x86_64` and booted `crosvm` on PS4 Slim; set
+  `android:enabled="true"` in `VmTerminalApp` so it appears in the app drawer
+  out of the box.
+- **HDMI 1-pixel top white line (`bzImage #14`)**: Captured `/dev/video2` vs
+  `adb screencap` across sleep/wake modesets and proved row `1079` wrapped onto
+  `y=0` on ~1 in 4–5 modesets due to the redundant 3rd `dp_link_train()` in
+  `dce_v8_0_encoder_dpms(ON)` and un-resynced MN864729 FIFO after
+  `ps4_bridge_retrain_dp()`. Fixed in
+  `android-mainline-7.3.0-ps4-bridge-hdmi-line0-resync.patch` (`bzImage #14`,
+  SHA-256 `5e80ee941da60450875a1b8d83c7dfa6fd939269100c954bf1ac9a52f90fb4a1`).
+- **Setup Wizard & Ruby Desktop fixes**: Added `config_isMainUserPermanentAdmin=true`
+  to `Ps4DesktopFrameworkOverlay` (fixes clean-boot `UserHandle cannot be null`),
+  `DragEvent.getInputSource()` (fixes app-drawer -> desktop drag-and-drop crash),
+  and full Ruby `IDesktopMode` transaction remapping `13..20` using
+  `IBinder.FLAG_ONEWAY` (fixes `TF_ACCEPT_FDS` mismatch on dock/drawer clicks).
+- **Verified & flashed to State A SSD**: `vbmeta.img` AVB digest
+  `345229c69f7386a73a2a88bf160b360a76e26c8cfce18c202549cfe773bae98e`,
+  `bzImage #14` (`5e80ee941da60450875a1b8d83c7dfa6fd939269100c954bf1ac9a52f90fb4a1`),
+  and clean ext4 `userdata`/`metadata` formatted for State B validation.
+
 ## Products 33 to 36
 
 ### Product 35 Slim test and Product 36 candidate · December 20
