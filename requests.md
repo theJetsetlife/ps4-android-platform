@@ -126,6 +126,7 @@ Unpack and compare payloads, inspect headers and AVB metadata, and verify reprod
 - Do not add an emulator or translation layer where native x86-64 execution or an existing static translation path already solves the problem.
 - Do not infer ARM64 app execution from APK installation, package parsing or activity resolution. Verify native bridge loading, instruction coverage, JNI, runtime behavior, correctness and performance independently.
 - Keep CPU feature assumptions tied to the actual PS4 Jaguar target. Verify emitted instructions and runtime dispatch; do not assume host CPU capabilities apply to the PS4.
+- 32-bit ARM: provide `armeabi-v7a` with a donor 32-bit `libndk_translation` from a Google Android Emulator x86_64 system image, as an exception to the source-first direction. No 32-bit ARM translator exists in the Berberis/Digitalis source (arm64 and riscv64 only), in the Ruby 17068098 inputs (x86_64-only) or in the BOOT28 `libndk_translation` (arm64-only). Keep the donor binary and its guest libraries out of Git and out of the public shareable disk image, because the emulator images are under the Android SDK license; ship them only in private development builds behind `PS4_ENABLE_32BIT_NATIVE_BRIDGE`. Digitalis stays the arm64 bridge. Apply the Jaguar ISA rewrite to the donor and validate 32-bit execution on PS4 hardware before claiming support.
 
 ## 8. Validation and hardware authorization stages
 

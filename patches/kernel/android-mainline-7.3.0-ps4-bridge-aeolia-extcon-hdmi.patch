@@ -1,0 +1,40 @@
+From: PS4 Android Platform <ps4-android@local>
+Subject: [PATCH] drm/amdgpu: ps4_bridge: report HDMI on extcon after every successful enable
+
+The EXTCON_DISP_HDMI state was only set inside the MN864729 retrain branch
+of ps4_bridge_enable(). On Aeolia consoles (original PS4, MN86471A bridge)
+that branch is not taken, so extcon0 never reported HDMI=1, Android's
+WiredAccessoryManager never saw an HDMI sink, and audio was routed to the
+internal device instead of the TV.
+
+Set the extcon state once programming has finished, for every bridge
+variant, whenever enable succeeded. On consoles that already reported it
+the call repeats an existing state and changes nothing.
+
+Applies on top of android-mainline-7.3.0-ps4-bridge-hdmi-line0-resync.patch.
+
+---
+ drivers/gpu/drm/amd/amdgpu/ps4_bridge.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c b/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
+--- a/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
++++ b/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
+@@ -1108,8 +1108,6 @@
+ 				ps4_bridge_resync_mn864729_video_cb,
+ 				mn_bridge);
+ 			ps4_bridge_enable_mn864729_audio(mn_bridge);
+-			if (mn_bridge->extcon)
+-				extcon_set_state_sync(mn_bridge->extcon, EXTCON_DISP_HDMI, true);
+ 		}
+ 	}
+ 
+@@ -1120,6 +1118,8 @@
+ 	mn_bridge->enabled = success;
+ 	mn_bridge->enabling = false;
+ 	mutex_unlock(&mn_bridge->mutex);
++	if (success && mn_bridge->extcon)
++		extcon_set_state_sync(mn_bridge->extcon, EXTCON_DISP_HDMI, true);
+ 
+ }
+ 

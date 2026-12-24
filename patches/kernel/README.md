@@ -28,6 +28,19 @@ Applied in order on top of PS4 Linux `7.3.0` base commit
 All five checksums are locked in [reproduce/product38/patches.sha256](../../reproduce/product38/patches.sha256)
 and verified by `python3 -B reproduce/check.py`.
 
+## Patch 6 (in the `#18` prebuilt, not yet validated on hardware)
+
+6. [android-mainline-7.3.0-ps4-bridge-aeolia-extcon-hdmi.patch](android-mainline-7.3.0-ps4-bridge-aeolia-extcon-hdmi.patch):
+   Set `EXTCON_DISP_HDMI` after every successful `ps4_bridge` enable instead of
+   only in the MN864729 branch, so Aeolia (MN86471A) reports an HDMI sink and
+   Android routes audio to the TV. Applies on top of patch 5. Included in prebuilt `#18`; the validated
+   Product 38 kernel `#17` has patches 1-5 only.
+
+The original PS4 (Aeolia) also needs `initcall_blacklist=mwifiex_sdio_init` on the
+kernel command line (set in `device/sony/ps4/BoardConfig.mk`): the built-in
+`mwifiex_sdio` initialization holds `rtnl_lock` and blocks netd's one-shot
+setup, so Android never finishes booting. Wired Ethernet still works.
+
 ## Historical ACK 6.18.21 series (Products 35–37)
 
 Used by the historical [Product 35–37 replay](../../reproduce/product35/README.md)

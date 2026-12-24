@@ -1,0 +1,20 @@
+diff --git a/system/gd/hci/le_address_manager.cc b/system/gd/hci/le_address_manager.cc
+--- a/system/gd/hci/le_address_manager.cc
++++ b/system/gd/hci/le_address_manager.cc
+@@ -643,7 +643,15 @@ void LeAddressManager::AddDeviceToResolvingList(PeerAddressType peer_identity_ad
+                      HCICommand{std::move(packet_builder)}};
+   cached_commands_.push(std::move(command));
+
+-  if (supports_ble_privacy_) {
++  // The MT7668 sets the LL Privacy bit in its LE feature page but leaves octet
++  // 39 bit 2 of the supported-commands bitmap clear. LE_SET_PRIVACY_MODE then
++  // comes back as a Command Status carrying UNKNOWN_HCI_COMMAND where the
++  // stack queued it expecting a Command Complete, and handle_command_response
++  // aborts the whole process. Because the resolving list is only loaded once a
++  // bond completes, every successful LE bond killed com.android.bluetooth and
++  // the new bond was lost with it. Gate the command on what the controller
++  // actually claims; the resolving list itself stays in use.
++  if (supports_ble_privacy_ && controller_->IsSupported(OpCode::LE_SET_PRIVACY_MODE)) {
+     auto packet_builder = hci::LeSetPrivacyModeBuilder::Create(
+             peer_identity_address_type, peer_identity_address, PrivacyMode::DEVICE);
+     Command command = {CommandType::LE_SET_PRIVACY_MODE, HCICommand{std::move(packet_builder)}};

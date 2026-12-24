@@ -39,7 +39,14 @@
     <feature name="android.hardware.screen.landscape" />
     <feature name="android.hardware.type.pc" />
     <feature name="android.hardware.security.model.compatible" />
-    <feature name="com.google.desktop.gms" />
+    <!-- Deliberately not declared: com.google.desktop.gms. It is Google's
+         desktop-GMS marker, and declaring it registers the PS4 with Play as a
+         Desktop form factor. Play then serves only the desktop catalogue, so
+         mobile-only titles report "This app is available only for your other
+         devices" and cannot be installed. The feature has no AOSP meaning;
+         Ruby Desktop behaviour comes from android.hardware.type.pc and
+         android.software.freeform_window_management, both still declared. -->
+
     <feature name="com.google.android.gaming.game_controls" />
     <feature name="android.software.cts" />
     <feature name="android.software.verified_boot" />

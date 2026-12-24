@@ -1,12 +1,15 @@
 # PS4 Linux 7.3 kernel prebuilt
 
-`bzImage` is the selected PS4 Linux `7.3.0-ps4-boot-test+` (`#14`) kernel built
-with Android clang (`r596125`, `LLVM=1`).
+`bzImage` is PS4 Linux `7.3.0-ps4-boot-test+` build `#18`, built with
+clang 23.1.7 / LLD 23.1.7 (`LLVM=1`), as recorded in the kernel's version string.
 
-- **SHA-256**: `5e80ee941da60450875a1b8d83c7dfa6fd939269100c954bf1ac9a52f90fb4a1`
+- **SHA-256**: `04332607c5cdf3133fa295958e5c0fea76147773d79695329fc4d3baff4a06fb`
 - **Base commit**: `d43da64c7ce678a14384409d1625556551df93d1`
 - **Kernel config**: `../ps4-mainline-7.3.config` (with `../ps4-mainline-virt.config`
   enabling AMD KVM, `vsock`, and `vhost-vsock`; no embedded initramfs).
+- **Previous prebuilt**: build `#17`, SHA-256
+  `1dc52bdef43e91bd714b8dfa3368b5b531aa04d9ef34c7a62644c3aee7ce0d62`
+  (patches 1-5 only; the kernel validated on the PS4 Slim in Product 38).
 
 ## Patch series applied
 
@@ -15,6 +18,8 @@ with Android clang (`r596125`, `LLVM=1`).
 3. `patches/kernel/android-mainline-7.3.0-ps4-hdmi-iec958-unmute.patch`
 4. `patches/kernel/android-mainline-7.3.0-ps4-samu-jailstation.patch`
 5. `patches/kernel/android-mainline-7.3.0-ps4-bridge-hdmi-line0-resync.patch`
+6. `patches/kernel/android-mainline-7.3.0-ps4-bridge-aeolia-extcon-hdmi.patch`
+   (`#18` only; not yet validated on hardware)
 
 Android's AOSP boot image supplies the Android ramdisk and the PS4 `BoardConfig.mk`
 command line. Rebuild from the PS4 kernel tree and update both `bzImage` and this

@@ -18,6 +18,7 @@ with SELinux `Enforcing`, AVB `Flags: 0` (dm-verity active), all `sepolicy_never
 | Public `boot_a` (`boot.img`) SHA-256 | `60a170f007a75cacc2736cea94d664ce7d2dc604a45ee04f8ea4910c934123a6` |
 | Public `init_boot_a` (`init_boot.img`) SHA-256 | `59d963fc526f321b301bf75c457a585cd7a33a3348f733fa9c27ed1a479ff0cf` |
 | Linux `7.3.0-ps4-boot-test+` (`#17`) `bzImage` SHA-256 | `1dc52bdef43e91bd714b8dfa3368b5b531aa04d9ef34c7a62644c3aee7ce0d62` |
+| Current prebuilt `#18` (`#17` + Aeolia extcon patch, not yet validated) SHA-256 | `04332607c5cdf3133fa295958e5c0fea76147773d79695329fc4d3baff4a06fb` |
 
 ### Physically validated on PS4 Slim (State B, SELinux Enforcing)
 

@@ -32,6 +32,17 @@ Product 36 (superseding `ruby-37-launch.patch`) via `./reproduce/product38/apply
 - [bluetooth-mt7668-sniff-subrating.patch](bluetooth-mt7668-sniff-subrating.patch) (`packages/modules/Bluetooth`):
   synthesize `CommandComplete` when MediaTek MT7668 (`btmtksdio`) responds to
   `HCI_Sniff_Subrating (0x0811)` with `CommandStatus`, preventing GD HCI fatal aborts.
+- [bluetooth-mt7668-le-set-privacy-mode.patch](bluetooth-mt7668-le-set-privacy-mode.patch)
+  (`packages/modules/Bluetooth`): only send `LE_Set_Privacy_Mode (0x204e)` when the
+  controller sets its supported-commands bit. The MT7668 advertises LL Privacy in its
+  LE feature page but leaves octet 39 bit 2 clear, so the command returned
+  `UNKNOWN_HCI_COMMAND` as a `CommandStatus` and `handle_command_response` aborted
+  `com.android.bluetooth` immediately after every successful LE bond, discarding the
+  bond. The resolving list stays in use. On a running build that predates this patch,
+  `setprop bluetooth.core.gap.le.privacy.enabled false` followed by a Bluetooth restart
+  leaves `privacy_mode` at `BTM_PRIVACY_NONE`, so the resolving list is never loaded and
+  the command is never sent. That is a non-persistent diagnostic workaround, not the fix:
+  it also drops host address privacy.
 
 ## Product 37 launcher candidate
 
