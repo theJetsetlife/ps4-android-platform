@@ -38,10 +38,25 @@ index 0d2bf67c26..c1997b79c2 100644
    private:
      ChildInterface<ITelephony> mTelephony;
 diff --git a/audio/aidl/default/primary/StreamPrimary.cpp b/audio/aidl/default/primary/StreamPrimary.cpp
-index ac0d3020c7..9c0e85a716 100644
+index ac0d3020c7..10e2e85f43 100644
 --- a/audio/aidl/default/primary/StreamPrimary.cpp
 +++ b/audio/aidl/default/primary/StreamPrimary.cpp
-@@ -177,7 +177,14 @@ bool StreamPrimary::isStubStream() {
+@@ -152,6 +152,14 @@ ndk::ScopedAStatus StreamPrimary::setConnectedDevices(const ConnectedDevices& de
+         const bool useStubDriver = devices.empty() || useStubStream(mIsInput, devices[0]);
+         std::lock_guard l(mLock);
+         mAlsaDeviceId = useStubDriver ? kStubDeviceId : getCardAndDeviceId(devices);
++        // The PS4 HDA codec only exposes HDMI playback devices (3 and 7); there is
++        // no device 0. While HDMI is briefly disconnected (display off/on, input
++        // switch) the framework moves the stream to the default output device.
++        // Opening card 0 device 0 then fails and leaves the stream in ERROR, so
++        // audio stays silent after HDMI returns. Keep outputs on HDMI 0 instead.
++        if (!mIsInput && mAlsaDeviceId == kDefaultCardAndDeviceId) {
++            mAlsaDeviceId = {0, 3};
++        }
+     }
+     if (!devices.empty()) {
+         auto streamDataProcessor = getContext().getStreamDataProcessor().lock();
+@@ -177,7 +185,14 @@ bool StreamPrimary::isStubStream() {
  // static
  StreamPrimary::AlsaDeviceId StreamPrimary::getCardAndDeviceId(
          const std::vector<AudioDevice>& devices) {
@@ -57,7 +72,7 @@ index ac0d3020c7..9c0e85a716 100644
          return kDefaultCardAndDeviceId;
      }
      std::string deviceAddress = devices[0].address.get<AudioDeviceAddress::id>();
-@@ -186,6 +193,10 @@ StreamPrimary::AlsaDeviceId StreamPrimary::getCardAndDeviceId(
+@@ -186,6 +201,10 @@ StreamPrimary::AlsaDeviceId StreamPrimary::getCardAndDeviceId(
          suffixPos == std::string::npos ||
          sscanf(deviceAddress.c_str() + suffixPos, "CARD_%d_DEV_%d", &cardAndDeviceId.first,
                 &cardAndDeviceId.second) != 2) {

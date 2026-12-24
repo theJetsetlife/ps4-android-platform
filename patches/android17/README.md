@@ -29,6 +29,9 @@ Product 36 (superseding `ruby-37-launch.patch`) via `./reproduce/product38/apply
 - [audio-aidl-hdmi-external-port.patch](audio-aidl-hdmi-external-port.patch) (`hardware/interfaces`):
   allow `OUT_DEVICE` + `CONNECTION_HDMI` external dynamic port connection in `ModulePrimary`
   and route empty-address HDMI ports to ALSA `{card=0, device=3}` in `StreamPrimary`.
+  Output streams that resolve to the default device also stay on `{0, 3}`: the PS4
+  codec has no device 0, and opening it during a brief HDMI disconnect (display
+  off/on) left the stream in `ERROR`, silencing audio until the HAL restarted.
 - [bluetooth-mt7668-sniff-subrating.patch](bluetooth-mt7668-sniff-subrating.patch) (`packages/modules/Bluetooth`):
   synthesize `CommandComplete` when MediaTek MT7668 (`btmtksdio`) responds to
   `HCI_Sniff_Subrating (0x0811)` with `CommandStatus`, preventing GD HCI fatal aborts.
