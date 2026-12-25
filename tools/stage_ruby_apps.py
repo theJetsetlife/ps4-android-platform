@@ -53,6 +53,14 @@ def libraries(aapt2, apk):
     return required, optional
 
 
+def platform_shared_user(aapt2, apk):
+    """The android.uid.* shared user an APK asks for, or None."""
+    out = subprocess.run([aapt2, "dump", "xmltree", "--file", "AndroidManifest.xml", apk],
+                         check=True, capture_output=True, text=True).stdout
+    m = re.search(r'sharedUserId\([^)]*\)="(android\.uid\.[^"]+)"', out)
+    return m.group(1) if m else None
+
+
 def inputs(tree):
     """Relative Ruby paths of every staged input."""
     paths = []
@@ -101,6 +109,14 @@ def stage(tree, aapt2, destination):
         ]
         if kind == "priv-app":
             lines.append("    privileged: true,")
+        # An app that runs in a platform shared user (android.uid.system ...)
+        # must carry this build's platform key, or PackageManager refuses it
+        # and system_server stops at boot. Re-sign those; keep the rest as
+        # Google signed them.
+        shared = platform_shared_user(aapt2, tree / apk)
+        if shared:
+            lines[lines.index("    preprocessed: true,")] = '    certificate: "platform",'
+            print(f"{name}: {shared}, re-signed with the platform key")
         # Required libraries are listed as optional too: some (the desktop
         # serviceability jar) are installed as plain files, not Soong modules.
         # The device still enforces the APK's own <uses-library> at install.
