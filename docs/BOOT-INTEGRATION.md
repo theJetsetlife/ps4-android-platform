@@ -115,6 +115,7 @@ rootfs file through the rc's `seclabel`.
 | Bootloader mode (payload, fastboot TCP 5554) | `getvar all` answers; locked `flashing unlock` refused; `fastboot reboot` boots Android |
 | Android with kernel `#21` (fresh `userdata`) | `sys.boot_completed=1` at 135 s; `ps4-abl: slot _a marked successful` |
 | `adb reboot` with `${sys.shutdown.requested:-}` | init refused the empty default, nothing loaded, the kernel reset into the PS4 system: fixed in the rc (`:-1`) and kernel patch 12 |
+| `adb reboot` with kernel `#22` | The rc ran in `ps4_abl`, but the `/dev/block/by-name` links (made by first-stage init, labeled `tmpfs`) were not readable, so nothing loaded; the kernel stopped with `ps4: restart: STOP: no kernel loaded by ps4-abl` instead of resetting. Fixed with `allow ps4_abl tmpfs:lnk_file read` |
 
 **USB.** Every PS4 USB controller is an xHCI host and the kernel has no USB
 device-mode controller, so adb and fastboot over a USB cable are not possible.
