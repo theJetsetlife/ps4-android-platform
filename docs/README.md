@@ -10,13 +10,14 @@
 | Understand each revision | [35 base](../reproduce/product35/README.md) · [36 desktop](../reproduce/product36/README.md) · [37 launcher](../reproduce/product37/README.md) · [38 OpenBook + Linux 7.3](../reproduce/product38/README.md) |
 | Resume a build | [Job ownership](../BUILDING.md#nvme-resume) · [Output mapping](../BUILDING.md#output-directory-for-every-build) · [Incremental images](../BUILDING.md#incremental-image-build) |
 | Investigate a warning | [Compiler diagnostics](BUILD-DEPRECATIONS.md) · [Android patches](../patches/android17/README.md) · [Kernel patches](../patches/kernel/README.md) |
-| Check the loader and disk | [Bootloader (ps4-abl)](BOOT-INTEGRATION.md#bootloader-ps4-abl) · [Boot integration](BOOT-INTEGRATION.md) · [Private packaging](BOOT-INTEGRATION.md#packaging-a-private-test-image) · [Universal SSD flasher](../tools/flash_ps4_ssd.py) |
+| Check the loader and disk | [Bootloader (ps4-abl)](BOOT-INTEGRATION.md#bootloader-ps4-abl) · [Reboot (kexec)](BOOT-INTEGRATION.md#reboot-ps4-abl-on-linux) · [Boot integration](BOOT-INTEGRATION.md) · [Private packaging](BOOT-INTEGRATION.md#packaging-a-private-test-image) · [Universal SSD flasher](../tools/flash_ps4_ssd.py) |
 
 ## Understand the platform
 
 - [OpenBook & Linux 7.3 integration](OPENBOOK-7.3-INTEGRATION.md) tracks the fused desktop overlays, AVF Linux Terminal, USB UVC camera, and Linux 7.3 kernel.
 - [Architecture](ARCHITECTURE.md) explains how the Android product, kernel and graphics drivers fit together.
 - [Ruby Desktop](RUBY-DESKTOP.md) covers setup, launcher contracts and service dependencies.
+- [DroidDeck on PS4](DROIDDECK-PS4.md) is the plan for system-level x86-64 Steam (not started).
 - [Display integration](DISPLAY-INTEGRATION.md) covers buffer ownership, fences and HDMI recovery.
 - [Mesa and minigbm](../hardware/ps4/graphics/mesa/patches/README.md) records source pins and driver changes.
 - [GPU firmware](PS4-GPU-FIRMWARE.md) tracks kernel inputs and board selection.

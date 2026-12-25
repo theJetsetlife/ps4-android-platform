@@ -1,0 +1,37 @@
+# ps4-abl-kexec: ps4-abl's reboot path (device/sony/ps4/ps4-abl). A PS4
+# hardware reset only returns to the PS4 system software, so when Android
+# reboots, init runs this from its shutdown trigger: it reads misc and the boot
+# partitions, verifies them with AVB and loads the chosen kernel for the
+# restart. It is the one domain allowed kexec (kexec_loader, system/sepolicy).
+type ps4_abl, domain, coredomain, kexec_loader;
+type ps4_abl_exec, system_file_type, exec_type, file_type;
+type ps4_abl_tmpfs, file_type;
+init_daemon_domain(ps4_abl)
+tmpfs_domain(ps4_abl)
+
+# kexec_file_load needs CAP_SYS_BOOT; the kernel image and initramfs are
+# staged in the process's own memfds (ps4_abl_tmpfs, sys.use_memfd).
+allow ps4_abl self:global_capability_class_set sys_boot;
+allow ps4_abl ps4_abl_tmpfs:file { create read write getattr };
+allow ps4_abl ps4_abl_tmpfs:system { kexec_image_load kexec_initramfs_load };
+
+# The partitions it decides and verifies from, by name; only misc is written
+# (A/B tries, the fastbootd request for bootonce-bootloader).
+allow ps4_abl block_device:dir r_dir_perms;
+allow ps4_abl { boot_block_device recovery_block_device }:blk_file { open read getattr ioctl };
+allow ps4_abl misc_block_device:blk_file { open read write getattr ioctl };
+allowxperm ps4_abl { boot_block_device recovery_block_device misc_block_device }:blk_file ioctl BLKGETSIZE64;
+
+# The payload's facts and development netconsole, carried to the next kernel.
+allow ps4_abl proc_bootconfig:file r_file_perms;
+allow ps4_abl proc_cmdline:file r_file_perms;
+
+# Its log, including every failure, goes to the kernel log.
+allow ps4_abl kmsg_device:chr_file w_file_perms;
+
+# Recovery and fastbootd reboot through ps4-abl too. Files in the recovery
+# image are labeled rootfs, so init enters the domain from the rc's seclabel,
+# as it does for recovery's own services (system/sepolicy private/init.te).
+recovery_only(`
+  domain_trans(init, rootfs, ps4_abl)
+')

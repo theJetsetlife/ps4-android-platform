@@ -38,6 +38,10 @@ PRODUCT_PACKAGES += \
     preinstalled-packages-platform-aosp-product.xml \
     ThemePicker
 
+# ps4-abl's reboot path: a PS4 hardware reset only returns to the PS4 system,
+# so Android reboots by kexec into the kernel ps4-abl chooses (ps4-abl/).
+PRODUCT_PACKAGES += ps4-abl-kexec ps4-abl-kexec-recovery
+
 PRODUCT_USE_HSUM := true
 PRODUCT_CHARACTERISTICS := desktop
 PRODUCT_PACKAGE_OVERLAYS += device/sony/ps4/overlay

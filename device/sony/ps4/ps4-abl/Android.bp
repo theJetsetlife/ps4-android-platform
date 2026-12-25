@@ -1,0 +1,55 @@
+// ps4-abl on Linux: loads the next kernel when Android reboots. The sources
+// are copied from the ps4-abl tree by tools/sync_ps4_abl.py (see SOURCE.txt);
+// libavb is the unmodified copy ps4-abl's payload build uses.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+cc_defaults {
+    name: "ps4-abl-kexec-defaults",
+    srcs: [
+        "platform/linux/abl_linux.c",
+        "src/avb_sysdeps.c",
+        "src/boot.c",
+        "src/bootconfig.c",
+        "src/bootimg.c",
+        "src/gpt.c",
+        "src/misc.c",
+        "src/util.c",
+        "keys.c",
+        "third_party/avb/libavb/*.c",
+        "third_party/avb/libavb/crypto/*.c",
+    ],
+    local_include_dirs: [
+        "src",
+        "third_party/avb/libavb/crypto",
+    ],
+    c_std: "gnu11",
+    cflags: [
+        "-DAVB_COMPILATION",
+        "-Wall",
+        "-Werror",
+        "-Wextra",
+        "-Wno-unused-parameter",
+        "-Wno-format",
+    ],
+}
+
+// Android: started by init's shutdown trigger (ps4-abl-kexec.rc).
+cc_binary {
+    name: "ps4-abl-kexec",
+    defaults: ["ps4-abl-kexec-defaults"],
+    system_ext_specific: true,
+    init_rc: ["ps4-abl-kexec.rc"],
+}
+
+// Recovery and fastbootd: the same program in the recovery image
+// (/system/bin/ps4-abl-kexec there), started the same way.
+cc_binary {
+    name: "ps4-abl-kexec-recovery",
+    defaults: ["ps4-abl-kexec-defaults"],
+    stem: "ps4-abl-kexec",
+    recovery: true,
+    init_rc: ["ps4-abl-kexec-recovery.rc"],
+}

@@ -25,7 +25,7 @@ Applied in order on top of PS4 Linux `7.3.0` base commit
    `WiredAccessoryManager`, and calibrate Liverpool's `DENTIST` effective audio
    DTO VCO (`3,192,374 kHz`) to lock HDA DMA to exact wallclock rate.
 
-Patches 1-9 (including the four below) are locked in [reproduce/product38/patches.sha256](../../reproduce/product38/patches.sha256)
+Patches 1-11 are locked in [reproduce/product38/patches.sha256](../../reproduce/product38/patches.sha256)
 and verified by `python3 -B reproduce/check.py`.
 
 ## Patches 6-9 (prebuilt `#19`)
@@ -51,6 +51,25 @@ are new in `#19` and not yet validated on hardware.
    Register `ps4-trng` as soon as SAMU answers (about 5 s) instead of after a
    fixed 30 s delay, so Android's `prng_seeder` finds the hardware RNG at
    early-init. A real SAMU failure is retried at most five times.
+
+## Patches 10-11 (reboot by kexec)
+
+A PS4 hardware reset only returns to the PS4 system software, so Android
+reboots by kexec into the kernel ps4-abl loads during shutdown
+([reboot path](../../docs/BOOT-INTEGRATION.md#reboot-ps4-abl-on-linux)).
+Both need `CONFIG_KEXEC_FILE=y`.
+
+10. [android-mainline-7.3.0-ps4-kexec-restart.patch](android-mainline-7.3.0-ps4-kexec-restart.patch)
+    (`#20`): on a PS4, `RESTART` and `RESTART2` execute the loaded kernel with
+    `kernel_kexec()`; without one they reset into the PS4 system and say so.
+    Booted on the original PS4; its restart executed the loaded kernel, which
+    then powered the console off.
+11. [android-mainline-7.3.0-ps4-kexec-handoff.patch](android-mainline-7.3.0-ps4-kexec-handoff.patch)
+    (`#21`): hand the hardware over as the PS4 kexec payload does: no amdgpu
+    suspend in its shutdown hook, Aeolia MSIs off, GPU command processors
+    halted and soft-reset just before the jump, and the LED set to blue and
+    white together as a progress marker. Built, not yet tested on hardware;
+    Baikal's MSIs are not handled yet.
 
 The original PS4 (Aeolia) also needs `initcall_blacklist=mwifiex_sdio_init` on the
 kernel command line (set in `device/sony/ps4/BoardConfig.mk`): the built-in

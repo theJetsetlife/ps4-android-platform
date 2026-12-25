@@ -9,6 +9,7 @@ d92075e59f99332b54c0a5a2015c7b5314203da00c56b343dfbed634c57490bf  patches/androi
 ce93bc2bd202f63f1886a286a610bf08de6b012fb865c0a529f207db333f5e31  patches/android17/ps4-terminal-default-enabled.patch
 ac728a0c5d3a0476e39a7dfa96e90c89e7c995faf895a8734eb4a266266d9fa7  patches/android17/audio-aidl-hdmi-external-port.patch
 eb55f257ca7d1f50cac6fc7eb890ad98e628a90a2986e1077a2181931859e11e  patches/android17/bluetooth-mt7668-sniff-subrating.patch
+5867c6f8fc596fec10c8ec0c1cec8bfc7714674ba6d4bd3ef6aab3c4958b2444  patches/android17/sepolicy-kexec-loader.patch
 e0d37a6a93699ddd5199bbbc17ba9618d382bca43c42cd31186e1424920eea8c  patches/kernel/android-mainline-7.3.0-ps4-bridge-atomic-create-state.patch
 0fe15219f147c9e96ff295e832603e1b069c50c5ef3677b91c14dc18e6359e05  patches/kernel/android-mainline-7.3.0-ps4-7.3.4-backports.patch
 8e3453c9138341570ea24b2891cca2470fc59e1508286df539c2fd57e9937a20  patches/kernel/android-mainline-7.3.0-ps4-hdmi-iec958-unmute.patch
@@ -18,3 +19,5 @@ a4cbbfc64eb6b412cdb61a0514e972c32b179457cbc217ab4dc4b060526960ef  patches/kernel
 a7f3d84e54dd79d6b4ea6cecf8394a8f08bf838f53436450f2a16c5c97e7955f  patches/kernel/android-mainline-7.3.0-ps4-sky2-aeolia-phy-irq.patch
 467bf4e28887d7746d19afe43589737e4e3b9d7ea00433f8dc14862f01a0b74b  patches/kernel/android-mainline-7.3.0-ps4-xhci-debugfs-bar-names.patch
 de399d2733826a1946011219bb4db7ec7b870d5ecf01b22ff2d9507ca1eb5a6b  patches/kernel/android-mainline-7.3.0-ps4-trng-early-register.patch
+e62de4aa200841fb499bdcb310899fefd89ff241a31864b0648839d687683926  patches/kernel/android-mainline-7.3.0-ps4-kexec-restart.patch
+7a0be9a91277ecf2df10d33e51eedc31c598646581bad2e74f167e2e84ae1a82  patches/kernel/android-mainline-7.3.0-ps4-kexec-handoff.patch

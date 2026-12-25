@@ -2,66 +2,52 @@
 
 ## Current checkpoint
 
-**December 24, 2026 · Android 17 · `ps4_android-cp2a-eng` · Product 38 · kernel `#19` · ps4-abl**
+**December 25, 2026 · Android 17 · `ps4_android-cp2a-eng` · Product 38 · kernel `#20` · ps4-abl**
 
-This build changes how the console boots. The nexHEN ELF payload now carries
-**ps4-abl**, our own Android bootloader, instead of loading a loose `bzImage`
-from `EFI-SYSTEM`. ps4-abl reads the SSD's GPT, `misc` and the A/B slot
-metadata, verifies the slot with AVB (unmodified AOSP `libavb`), and boots
-`boot` + `init_boot`, or `recovery`, through kexec. The image now includes a
-recovery with `adbd` and `fastbootd` over TCP. See
-[Boot integration: ps4-abl](BOOT-INTEGRATION.md#bootloader-ps4-abl).
+First full boots through ps4-abl on the original PS4 (CUH-1115A, Aeolia,
+9.00): Android reaches the Ruby desktop ("PlayStation 4, Android 17" in About
+device), recovery shows its menu on HDMI, and the payload's bootloader mode
+answers fastboot. Rebooting from Linux is the open problem: a PS4 hardware
+reset only returns to the PS4 system, so reboots go through ps4-abl on Linux
+and kexec. See [Reboot: ps4-abl on Linux](BOOT-INTEGRATION.md#reboot-ps4-abl-on-linux).
 
 | Status | What |
 | --- | --- |
-| Built, image-checked and flashed | Flashed to the development SSD with `tools/flash_ps4_ssd.py` (primary and backup GPT verified; `boot_a`, `init_boot_a`, `recovery_a` and `vbmeta_a` read back identical; `misc` empty). Android images below; `recovery.img` is a v4 image without a kernel, 32 MiB; its ramdisk has `recovery`, `fastbootd`, `adbd`, `init.recovery.android-desktop.rc` and a fstab with `misc`; 65/65 Ruby apps installed |
-| Host-tested | ps4-abl against these images: AVB pass and tamper rejection, A/B tries and fallback, `bootonce-bootloader`, `boot-recovery`, `boot-recovery --fastboot`, lock change with wipe; stock `fastboot` client against the bootloader's fastboot TCP server |
-| Not yet tested on a PS4 | ps4-abl raw SSD access and `misc` writes under Orbis, controller input in the bootloader menu, recovery networking, kernel patches 7-9 |
+| Boot-tested on the original PS4 | ps4-abl in the payload (SSD found, `misc` written, AVB green, slot `_a`); Android with kernel `#20` (`sys.boot_completed=1` at 38.8 s); recovery UI and adbd; bootloader mode with fastboot `getvar all`, locked `flashing unlock` refused, `fastboot reboot` to Android; `ps4-abl-kexec` loading slot `_a` by hand in recovery; the restart executing the loaded kernel |
+| Fixed, not yet boot-tested | The kexec jump powered the console off: kernel patch 11 (`#21`) hands the hardware over as the payload does. The rc used `${sys.powerctl}`, which init never stores, so nothing was loaded: it now passes `sys.shutdown.requested`. Recovery and fastbootd now carry `ps4-abl-kexec` too. The slot's tries ran down (3 of 7 left): Android now marks the slot successful at boot completion. Bootloader mode hung loading the controller library: it now uses fastboot alone |
+| Host-tested | ps4-abl's five suites (conformance, host, e2e, fastboot client, Linux reboot path) against the product images |
 
-| Artifact (development image; not a public release) | SHA-256 |
+| Artifact (development image with netconsole; not a public release) | SHA-256 |
 | --- | --- |
-| `ps4-android17-cp2a-eng.raw` | `d929455193637b872d913556b347ad6b9f473e1e1a1dc355dddf0fdaf5e80f67` |
-| `boot_a` (`boot.img`) | `7d7843b4cfe6cdc32ef0e42d070d0b4f73273924298bbb92f34d84b1baa45ccf` |
-| `init_boot_a` (`init_boot.img`) | `81540611672596d56a6a0acd8ef90ee86717f7040210abe1f0e7b0dadfa2c4a5` |
-| `recovery_a` (`recovery.img`) | `232ba1a6e46ab083dcee98a38b7cfcaac0c4b1a6ebe0d388ed910c75597059e5` |
-| `vbmeta_a` (8 MiB padded) | `569bb5c273182f66950cdbd8f593e1dba9a61167fac4b12fce1dbe3a01539514` |
-| `super` | `a78fee59bb14c1d0ff35e50250eebb6cb7e87e897ef04df1d29b3ce6ffe7455f` |
-| Linux `7.3.0-ps4-boot-test+` `#19` `bzImage` (patches 1-9) | `937269de30b1a3e5b37f277fa3d84c13944ee620720603962a2b9330d34c823e` |
+| `ps4-android17-cp2a-eng.raw` (flashed December 25, kernel `#20`) | `19ac2468634fb9ab00d640f414ed142a897e73a89621e1e05ed88090ed3628b3` |
+| `boot_a` | `a1c1aaffd2efb4e7b77e570d497d5ba7ef7639027d705365ba025f22c800c89e` |
+| `init_boot_a` | `3342ddbd4dceee194bda450369db557549e98b824e14417b27263f5668f9ddbc` |
+| `recovery_a` | `5e3ea1d19910e299ff7fb0bc2edbe0d58e1816fe294758e2f1f6dc9edde3292a` |
+| `vbmeta_a` | `cf72bca2e7d0edc6c0854222cd083d6c5db26c66393ac0f9ac18589b71262703` |
+| `super` | `03357492c953e7358c03ada1633b56424dd4c4c2b384c7db54f006983109deba` |
+| Linux `7.3.0-ps4-boot-test+` `#20` `bzImage` (patches 1-10) | `1cdd2b1f4fe19d7f5e082dc90ea061658b6ddb9bda3be198e25edd470dc2253c` |
 
-### Changes since the December 23 checkpoint
+### Changes since the December 24 checkpoint
 
-- **Bootloader and recovery**: `PRODUCT_BUILD_RECOVERY_IMAGE := true` with the
-  recovery module set, `BOARD_EXCLUDE_KERNEL_FROM_RECOVERY_IMAGE` (the 32 MiB
-  `recovery_a/b` partitions cannot hold the 19 MB kernel),
-  [init.recovery.ps4.rc](../device/sony/ps4/init.recovery.ps4.rc) (adbd on 5555,
-  `fastbootd.protocol=tcp`), `misc` in `fstab.android-desktop` and
-  `file_contexts`, and `recovery_a` (partition 27) in
-  [package_ps4.py](../tools/package_ps4.py).
-- **Kernel `#19`**: patches 7-9 (Aeolia sky2 PHY interrupt storm, xHCI debugfs
-  names, early `ps4-trng` registration). See [kernel patches](../patches/kernel/README.md).
-- **Setup low-battery warning**: the health HAL now answers `getCapacity()` the
-  same way as `getHealthInfo()` on a console with no battery.
-- **Browser video**: software AV1 decoders are disabled
-  ([media_codecs.xml](../device/sony/ps4/media_codecs.xml)) and Chrome/WebView get
-  a GPU memory budget ([init.ps4-browser-flags.rc](../device/sony/ps4/init.ps4-browser-flags.rc)),
-  so YouTube serves VP9 that the Jaguar CPU decodes without dropping frames.
-- **Ruby preinstalled apps**: [stage_ruby_apps.py](../tools/stage_ruby_apps.py)
-  stages Ruby 17068098's preinstalled apps and features from a SHA-256 lock
-  (`device/sony/ps4/ruby/apps/`); APKs are installed as prebuilt modules. AOSP
-  builds `computercontrol` from source, so Ruby's copies are left out.
-- **SELinux**: AOSP's `recovery` domain is exempt from the PS4 identity-partition
-  guard in [ps4_vold.te](../device/sony/ps4/sepolicy/ps4_vold.te); the recovery
-  policy grants it every block device, and the guard must not contradict it.
+- **Boot loop fixed**: Ruby's `DisplayCaptureService` shares `android.uid.system`
+  and must carry the platform signature;
+  [stage_ruby_apps.py](../tools/stage_ruby_apps.py) re-signs apps in a platform
+  shared user with the platform key.
+- **Reboot path**: `ps4-abl-kexec` ([device/sony/ps4/ps4-abl](../device/sony/ps4/ps4-abl),
+  synced by [sync_ps4_abl.py](../tools/sync_ps4_abl.py)), its SELinux domain
+  [ps4_abl.te](../device/sony/ps4/sepolicy_private/ps4_abl.te), the
+  `kexec_loader` platform patch, and kernel patches 10-11 with
+  `CONFIG_KEXEC_FILE=y`.
 
 ### Next physical checks
 
-1. Fat (CUH-1115A, Aeolia) with the new payload: ps4-abl finds the SSD and proves
-   `misc` writable, then boots slot `_a` with `verifiedbootstate=green`.
-2. `adb reboot bootloader` → bootloader menu and `fastboot -s tcp:<console ip> getvar all`.
-3. `adb reboot recovery` and `adb reboot fastboot` → recovery with adbd on 5555
-   and fastbootd on 5554.
-4. eth0 interrupt rate near zero on Aeolia; `ps4-trng` registered before
-   `prng_seeder`; no xHCI debugfs collisions.
+1. Flash the kernel `#21` image (the SSD must be at the laptop: locked fastboot
+   cannot flash).
+2. `adb reboot`: the LED turns blue and white at the jump, then white, and
+   Android boots again without the PS4 system.
+3. `adb reboot recovery`, recovery's "Reboot to bootloader" (fastbootd) and
+   fastbootd's `fastboot reboot`.
+4. After a boot, `fastboot getvar slot-successful:a` in bootloader mode is `yes`.
 
 ## Universal SSD flashing
 

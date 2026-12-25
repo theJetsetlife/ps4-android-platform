@@ -33,5 +33,6 @@ apply_patch external/mesa3d                       "$android/mesa3d-ps4-liverpool
 apply_patch packages/modules/Virtualization       "$android/ps4-terminal-default-enabled.patch"
 apply_patch hardware/interfaces                   "$android/audio-aidl-hdmi-external-port.patch"
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-mt7668-sniff-subrating.patch"
+apply_patch system/sepolicy                     "$android/sepolicy-kexec-loader.patch"
 
 echo "Verified Product 38 Android patch stack"

@@ -34,6 +34,7 @@ All patch checksums are locked in [patches.sha256](patches.sha256) and checked b
 | `packages/modules/Virtualization` | `ps4-terminal-default-enabled.patch` | Default-enable `VmTerminalApp` (`com.android.virtualization.terminal`) |
 | `hardware/interfaces` | `audio-aidl-hdmi-external-port.patch` | Support dynamic external `AUDIO_DEVICE_OUT_HDMI` port in `ModulePrimary` and ALSA `{0, 3}` routing in `StreamPrimary` |
 | `packages/modules/Bluetooth` | `bluetooth-mt7668-sniff-subrating.patch` | Handle MT7668 `CommandStatus` on `HCI_Sniff_Subrating` without aborting GD HCI |
+| `system/sepolicy` | `sepolicy-kexec-loader.patch` | Private attribute `kexec_loader`: the one domain allowed `kexec_image_load`/`kexec_initramfs_load` and `misc` access (only PS4 `ps4_abl` carries it) |
 
 ## Device tree additions (`device/sony/ps4`)
 
@@ -53,7 +54,8 @@ All patch checksums are locked in [patches.sha256](patches.sha256) and checked b
 - `permissions/ps4_core_hardware.xml`: Vulkan 1.3 / Level 1 / Compute 0, OpenGL ES AEP,
   touchscreen/game_controls/verified_boot, microphone, and network location features for Play Store compatibility.
 - `kernel/ps4-mainline-virt.config`, `kernel/ps4-mainline-7.3.config`, and
-  `kernel/prebuilt-7.3/bzImage`: Linux 7.3.0 kernel configuration (`CONFIG_EXTCON=y`) and prebuilt (`#19`, patches 1-9).
+  `kernel/prebuilt-7.3/bzImage`: Linux 7.3.0 kernel configuration (`CONFIG_EXTCON=y`,
+  `CONFIG_KEXEC_FILE=y`) and prebuilt (see `kernel/prebuilt-7.3/README.md`).
 - `init.recovery.ps4.rc`, `BoardConfig.mk` and `ps4_android.mk`: kernel-less 32 MiB
   recovery with `adbd` (5555) and `fastbootd` over TCP (5554), booted by ps4-abl;
   `misc` in `fstab.android-desktop` and `sepolicy/file_contexts`.
@@ -63,6 +65,12 @@ All patch checksums are locked in [patches.sha256](patches.sha256) and checked b
   Chrome/WebView GPU memory budget, so browser video plays as VP9 without drops.
 - `ruby/apps/` and `tools/stage_ruby_apps.py`: Ruby 17068098 preinstalled apps
   and features, staged from a SHA-256 lock (inputs stay outside Git).
+- `ps4-abl/`, `sepolicy_private/ps4_abl.te` and `tools/sync_ps4_abl.py`:
+  ps4-abl's reboot path. A PS4 hardware reset only returns to the PS4 system,
+  so `ps4-abl-kexec` (Android and recovery) loads the kernel ps4-abl chooses
+  during init's shutdown trigger and the kernel executes it at the restart;
+  it also marks the slot successful at `sys.boot_completed=1`. Sources are
+  copied from the ps4-abl tree with their commit in `ps4-abl/SOURCE.txt`.
 
 ## Linux 7.3.0 kernel patch series
 
@@ -77,3 +85,5 @@ Applied in order on top of PS4 Linux 7.3.0 base commit `d43da64c7ce678a14384409d
 7. `patches/kernel/android-mainline-7.3.0-ps4-sky2-aeolia-phy-irq.patch`
 8. `patches/kernel/android-mainline-7.3.0-ps4-xhci-debugfs-bar-names.patch`
 9. `patches/kernel/android-mainline-7.3.0-ps4-trng-early-register.patch`
+10. `patches/kernel/android-mainline-7.3.0-ps4-kexec-restart.patch`
+11. `patches/kernel/android-mainline-7.3.0-ps4-kexec-handoff.patch`

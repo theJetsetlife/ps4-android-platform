@@ -1,0 +1,47 @@
+sepolicy: kexec_loader, the one domain allowed to load a kernel for kexec
+
+A PS4 hardware reset only returns to the PS4 system software, so an
+Android reboot on a PS4 kexecs into the kernel ps4-abl chooses
+(device/sony/ps4/ps4-abl). The private attribute kexec_loader is the one
+exception to the kexec neverallow, and it is also allowed to open misc
+(ps4-abl reads the reboot request and keeps the A/B state there). Only the
+PS4 ps4_abl domain carries it; no other domain changes.
+
+diff --git a/private/attributes b/private/attributes
+index d0c07e0e5..b4506c126 100644
+--- a/private/attributes
++++ b/private/attributes
+@@ -27,3 +27,8 @@ expandattribute update_provider false;
+ # of the OMAPI services. Remove once the RELEASE_NATIVE_OMAPI flag is cleaned
+ # up and the app-based implementation is removed.
+ attribute omapi_server;
++
++# A device's bootloader stage running as an Android process, the only domain
++# allowed to load a kernel with kexec (see domain.te). Assigned by system_ext
++# private policy of devices whose hardware reset cannot reach their bootloader.
++attribute kexec_loader;
+diff --git a/private/domain.te b/private/domain.te
+index 248a42f62..3a8af50e4 100644
+--- a/private/domain.te
++++ b/private/domain.te
+@@ -1717,6 +1717,7 @@ neverallow {
+   -mtectrl
+   -misctrl
+   -kcmdlinectrl
++  -kexec_loader
+ } misc_block_device:blk_file { append link relabelfrom rename write open read ioctl lock };
+ 
+ # Limit ability to ptrace or read sensitive /proc/pid files of processes
+@@ -2405,8 +2406,10 @@ neverallow {
+     -vmlauncher_app     # TODO: get connections from virtmanager
+ } *:vsock_socket { connect create accept bind };
+ 
+-# kexec is not available on Android.
+-neverallow domain *:system { kexec_image_load kexec_initramfs_load };
++# kexec is not available on Android, except to a device's own bootloader
++# stage that runs as an Android process (kexec_loader): on hardware whose reset
++# cannot return to an Android bootloader, it loads the next kernel at reboot.
++neverallow { domain -kexec_loader } *:system { kexec_image_load kexec_initramfs_load };
+ 
+ # READING_X509_CERTIFICATE is not used.
+ neverallow domain *:system x509_certificate_load;

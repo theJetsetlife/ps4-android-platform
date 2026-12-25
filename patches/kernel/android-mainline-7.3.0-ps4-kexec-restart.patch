@@ -1,0 +1,67 @@
+ps4: restart into the kernel ps4-abl loaded
+
+A PS4 hardware reset only returns to the PS4 system software, never to an
+Android bootloader. ps4-abl's reboot path (ps4-abl-kexec, run from Android
+init's shutdown trigger) loads the next kernel with kexec_file_load. On a PS4,
+LINUX_REBOOT_CMD_RESTART and RESTART2 now execute that kernel with
+kernel_kexec(); without one they reset into the PS4 system as before and say
+so. Needs CONFIG_KEXEC_FILE=y.
+
+diff --git a/kernel/reboot.c b/kernel/reboot.c
+index b78bf17b2..dfd0208e6 100644
+--- a/kernel/reboot.c
++++ b/kernel/reboot.c
+@@ -730,6 +730,31 @@ EXPORT_SYMBOL_GPL(kernel_power_off);
+ 
+ DEFINE_MUTEX(system_transition_mutex);
+ 
++#ifdef CONFIG_X86_PS4
++#include <asm/setup.h>
++#endif
++
++/*
++ * PS4: a hardware reset only ever returns to the PS4 system software, never
++ * to Android's bootloader. ps4-abl therefore loads the next kernel during
++ * Android's shutdown (kexec_file_load), and a restart executes it.
++ */
++static bool ps4_restart_via_kexec(void)
++{
++#if defined(CONFIG_X86_PS4) && defined(CONFIG_KEXEC_CORE)
++	if (boot_params.hdr.hardware_subarch != X86_SUBARCH_PS4)
++		return false;
++	if (!kexec_image) {
++		pr_emerg("ps4: restart: no kernel loaded by ps4-abl; resetting into the PS4 system\n");
++		return false;
++	}
++	pr_emerg("ps4: restart: executing the kernel ps4-abl loaded\n");
++	return true;
++#else
++	return false;
++#endif
++}
++
+ /*
+  * Reboot system call: for obvious reasons only root may call it,
+  * and even root needs to set up some magic numbers in the registers
+@@ -777,6 +802,10 @@ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
+ 	mutex_lock(&system_transition_mutex);
+ 	switch (cmd) {
+ 	case LINUX_REBOOT_CMD_RESTART:
++		if (ps4_restart_via_kexec()) {
++			ret = kernel_kexec();
++			pr_emerg("ps4: restart: kexec failed: %d\n", ret);
++		}
+ 		kernel_restart(NULL);
+ 		break;
+ 
+@@ -805,6 +834,10 @@ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
+ 		}
+ 		buffer[sizeof(buffer) - 1] = '\0';
+ 
++		if (ps4_restart_via_kexec()) {
++			ret = kernel_kexec();
++			pr_emerg("ps4: restart: kexec failed: %d\n", ret);
++		}
+ 		kernel_restart(buffer);
+ 		break;
+ 

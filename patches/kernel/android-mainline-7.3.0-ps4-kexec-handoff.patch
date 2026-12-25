@@ -1,0 +1,304 @@
+ps4: hand the hardware to the next kernel in a kexec reboot
+
+An Android reboot on a PS4 executes the kernel ps4-abl loaded (the
+kexec-restart patch). The PS4 kernel expects the hardware as the PS4 kexec
+payload leaves it when it starts Linux from the PS4 system; a plain
+Linux-to-Linux kexec left it otherwise, and the first test (Fat, CUH-1115A)
+powered the console off at the jump. Now, for a kexec on a PS4:
+
+- amdgpu does not suspend the GPU in its shutdown hook (that also sends the
+  power-management firmware an unload state);
+- Aeolia's shutdown hook disables every southbridge MSI;
+- the last step before the jump, with interrupts off, halts the RLC, CP,
+  MEC and both SDMA engines and soft-resets GFX/CP/RLC and SDMA/GRBM, as the
+  payload does, then sets the LED to blue and white together: the next
+  kernel sets white when its ICC driver starts, so a console that stops
+  with both lit died between the jump and that point.
+
+The GPU's register BAR comes from the PCI device (BAR 5), not a fixed
+address. Baikal's MSIs are not handled yet (its MSI registers differ).
+
+diff --git a/arch/x86/platform/ps4/kexec.c b/arch/x86/platform/ps4/kexec.c
+new file mode 100644
+--- /dev/null
++++ b/arch/x86/platform/ps4/kexec.c
+@@ -0,0 +1,99 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * PS4: hand the hardware to the next kernel in a kexec.
++ *
++ * A PS4 hardware reset only returns to the PS4 system software, so an Android
++ * reboot executes the kernel ps4-abl loaded (kernel/reboot.c). The PS4 kernel
++ * expects the hardware as the PS4 kexec payload leaves it when it starts Linux
++ * from the PS4 system: GPU command processors halted and soft-reset, and no
++ * southbridge MSIs. This does the same just before the jump, after every
++ * driver has shut down and the other CPUs have stopped.
++ *
++ * The LED is set to blue and white together right before the jump: the next
++ * kernel sets it to white when its ICC driver starts. A console that stops
++ * with both lit died between the jump and that point.
++ */
++#define pr_fmt(fmt) "ps4: kexec: " fmt
++
++#include <linux/delay.h>
++#include <linux/io.h>
++#include <linux/pci.h>
++#include <asm/ps4.h>
++#include <asm/setup.h>
++
++/* Liverpool/Gladius register offsets in the MMIO BAR (CIK layout). */
++#define GPU_RLC_CNTL		0xc300	/* halt RLC */
++#define GPU_CP_ME_CNTL		0x86d8	/* halt CP blocks */
++#define GPU_CP_MEC_CNTL		0x8234	/* halt MEC */
++#define GPU_SDMA0_ME_CNTL	0xd048	/* halt SDMA0 */
++#define GPU_SDMA1_ME_CNTL	0xd848	/* halt SDMA1 */
++#define GPU_GRBM_SOFT_RESET	0x8020
++#define GPU_SRBM_SOFT_RESET	0x0e60
++#define GPU_MMIO_SIZE		0x10000
++#define GPU_MMIO_BAR		5
++
++static void __iomem *gpu_mmio;
++
++static bool is_ps4(void)
++{
++	return boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4;
++}
++
++/* Sleepable: called from the reboot system call before kernel_kexec(). */
++void ps4_kexec_prepare(void)
++{
++	struct pci_dev *gpu = NULL;
++	resource_size_t start;
++
++	if (!is_ps4() || gpu_mmio)
++		return;
++	while ((gpu = pci_get_class(PCI_CLASS_DISPLAY_VGA << 8, gpu))) {
++		if (gpu->vendor == PCI_VENDOR_ID_ATI && gpu->bus->number == 0)
++			break;
++	}
++	if (!gpu) {
++		pr_emerg("no GPU found; the GPU is not reset\n");
++		return;
++	}
++	start = pci_resource_start(gpu, GPU_MMIO_BAR);
++	if (!start || pci_resource_len(gpu, GPU_MMIO_BAR) < GPU_MMIO_SIZE) {
++		pr_emerg("%s: no register BAR; the GPU is not reset\n", pci_name(gpu));
++	} else {
++		gpu_mmio = ioremap(start, GPU_MMIO_SIZE);
++		pr_emerg("%s: registers at %pa%s\n", pci_name(gpu), &start,
++			 gpu_mmio ? "" : " (map failed; the GPU is not reset)");
++	}
++	pci_dev_put(gpu);
++}
++
++static void gpu_halt_and_reset(void)
++{
++	writel(0, gpu_mmio + GPU_RLC_CNTL);
++	writel(0x15000000, gpu_mmio + GPU_CP_ME_CNTL);
++	writel(0x50000000, gpu_mmio + GPU_CP_MEC_CNTL);
++	writel(1, gpu_mmio + GPU_SDMA0_ME_CNTL);
++	writel(1, gpu_mmio + GPU_SDMA1_ME_CNTL);
++
++	writel(readl(gpu_mmio + GPU_GRBM_SOFT_RESET) | 0x10003,
++	       gpu_mmio + GPU_GRBM_SOFT_RESET);
++	udelay(50);
++	writel(readl(gpu_mmio + GPU_GRBM_SOFT_RESET) & ~0x10003,
++	       gpu_mmio + GPU_GRBM_SOFT_RESET);
++	udelay(50);
++	writel(readl(gpu_mmio + GPU_SRBM_SOFT_RESET) | 0x00100140,
++	       gpu_mmio + GPU_SRBM_SOFT_RESET);
++	udelay(50);
++	writel(readl(gpu_mmio + GPU_SRBM_SOFT_RESET) & ~0x00100140,
++	       gpu_mmio + GPU_SRBM_SOFT_RESET);
++	udelay(50);
++}
++
++/* Atomic: called from machine_kexec() with interrupts off, before the jump. */
++void ps4_kexec_quiesce(void)
++{
++	if (!is_ps4())
++		return;
++	if (gpu_mmio)
++		gpu_halt_and_reset();
++	ps4sb_icc_led_atomic(0xff, 0xff);
++}
+diff --git a/arch/x86/platform/ps4/Makefile b/arch/x86/platform/ps4/Makefile
+--- a/arch/x86/platform/ps4/Makefile
++++ b/arch/x86/platform/ps4/Makefile
+@@ -1 +1,2 @@
+ obj-$(CONFIG_X86_PS4) += ps4.o calibrate.o
++obj-$(CONFIG_X86_PS4) += kexec.o
+diff --git a/arch/x86/include/asm/ps4.h b/arch/x86/include/asm/ps4.h
+--- a/arch/x86/include/asm/ps4.h
++++ b/arch/x86/include/asm/ps4.h
+@@ -60,6 +60,9 @@
+ extern int ps4sb_icc_register_event_handler(u8 major, ps4sb_icc_event_fn fn,
+ 					    void *ctx);
+ extern void ps4sb_icc_unregister_event_handler(u8 major);
++extern void ps4sb_icc_led_atomic(u8 blue, u8 white);
++extern void ps4_kexec_prepare(void);
++extern void ps4_kexec_quiesce(void);
+ 
+ 
+ #else
+diff --git a/arch/x86/kernel/machine_kexec_64.c b/arch/x86/kernel/machine_kexec_64.c
+--- a/arch/x86/kernel/machine_kexec_64.c
++++ b/arch/x86/kernel/machine_kexec_64.c
+@@ -26,6 +26,7 @@
+ #include <asm/debugreg.h>
+ #include <asm/kexec-bzimage64.h>
+ #include <asm/setup.h>
++#include <asm/ps4.h>
+ #include <asm/set_memory.h>
+ #include <asm/cpu.h>
+ #include <asm/efi.h>
+@@ -398,6 +399,9 @@
+ 
+ 	/* Interrupts aren't acceptable while we reboot */
+ 	local_irq_disable();
++#ifdef CONFIG_X86_PS4
++	ps4_kexec_quiesce();
++#endif
+ 	hw_breakpoint_disable();
+ 	cet_disable();
+ 
+diff --git a/kernel/reboot.c b/kernel/reboot.c
+--- a/kernel/reboot.c
++++ b/kernel/reboot.c
+@@ -732,6 +732,7 @@
+ 
+ #ifdef CONFIG_X86_PS4
+ #include <asm/setup.h>
++#include <asm/ps4.h>
+ #endif
+ 
+ /*
+@@ -749,6 +750,7 @@
+ 		return false;
+ 	}
+ 	pr_emerg("ps4: restart: executing the kernel ps4-abl loaded\n");
++	ps4_kexec_prepare();
+ 	return true;
+ #else
+ 	return false;
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -56,6 +56,8 @@
+ #include "../amdxcp/amdgpu_xcp_drv.h"
+ #ifdef CONFIG_X86_PS4
+ #include <asm/ps4.h>
++#include <asm/setup.h>
++#include <linux/kexec.h>
+ #endif
+ 
+ /*
+@@ -2602,6 +2604,20 @@
+ 	if (amdgpu_ras_intr_triggered())
+ 		return;
+ 
++#ifdef CONFIG_X86_PS4
++	/*
++	 * PS4 kexec (an Android reboot): leave the GPU running as the PS4
++	 * system does when the PS4 kexec payload starts Linux; the last step
++	 * before the jump halts and soft-resets it the same way
++	 * (arch/x86/platform/ps4/kexec.c). A suspend here would also send the
++	 * power-management firmware an unload state the next kernel never sees
++	 * from the PS4 system.
++	 */
++	if (kexec_in_progress &&
++	    boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4)
++		return;
++#endif
++
+ 	/* device maybe not resumed here, return immediately in this case */
+ 	if (adev->in_s4 && adev->in_suspend)
+ 		return;
+diff --git a/drivers/ps4/sb-aeolia.c b/drivers/ps4/sb-aeolia.c
+--- a/drivers/ps4/sb-aeolia.c
++++ b/drivers/ps4/sb-aeolia.c
+@@ -6,6 +6,7 @@
+ #include <linux/irqchip.h>
+ #include <linux/irqdomain.h>
+ #include <linux/msi.h>
++#include <linux/kexec.h>
+ #include <asm/apic.h>
+ #include <asm/irqdomain.h>
+ #include <asm/irq_remapping.h>
+@@ -663,6 +664,22 @@
+ 	pci_disable_device(dev);
+ }
+ 
++/*
++ * For a kexec, leave no southbridge MSI enabled, as the PS4 kexec payload does
++ * when it starts Linux: the next kernel programs them again.
++ */
++static void aeolia_shutdown(struct pci_dev *dev)
++{
++	struct ps4sb_dev *sc = pci_get_drvdata(dev);
++	u32 func;
++
++	if (!kexec_in_progress || !sc || !sc->bar4)
++		return;
++	for (func = 0; func < 8; func++)
++		glue_write32(sc, AEOLIA_REG_MSI_MASK(func), 0);
++	glue_clear_mask(sc, AEOLIA_REG_MSI_CONTROL, AEOLIA_REG_MSI_CONTROL_ENABLE);
++}
++
+ #ifdef CONFIG_PM
+ static int aeolia_suspend(struct pci_dev *dev, pm_message_t state) {
+ 	struct ps4sb_dev *sc;
+@@ -697,6 +714,7 @@
+ 	.id_table	= aeolia_pci_tbl,
+ 	.probe		= aeolia_probe,
+ 	.remove		= aeolia_remove,
++	.shutdown	= aeolia_shutdown,
+ #ifdef CONFIG_PM
+ 	.suspend	= aeolia_suspend,
+ 	.resume		= aeolia_resume,
+diff --git a/drivers/ps4/sb-icc.c b/drivers/ps4/sb-icc.c
+--- a/drivers/ps4/sb-icc.c
++++ b/drivers/ps4/sb-icc.c
+@@ -451,15 +451,17 @@
+ 		pr_err("icc: BT/WLAN enable failed: %d\n", ret);
+ }
+ 
++#define ICC_LED_CONFIG(blue, white) {		\
++		2, 1, 0, 0,			\
++			0x10, 1,		\
++				2, blue, 2, 1, 0x00,	\
++			0x11, 1,		\
++				2, white, 2, 1, 0x00,	\
++	}
++
+ static void icc_set_led(u8 blue, u8 white)
+ {
+-	const u8 led_config[] = {
+-		2, 1, 0, 0,
+-			0x10, 1,
+-				2, blue, 2, 1, 0x00,
+-			0x11, 1,
+-				2, white, 2, 1, 0x00,
+-	};
++	const u8 led_config[] = ICC_LED_CONFIG(blue, white);
+ 	u8 reply[0x30];
+ 	int ret;
+ 
+@@ -468,6 +470,17 @@
+ 		pr_err("icc: LED set failed: %d\n", ret);
+ }
+ 
++/*
++ * Set the LED without waiting for the reply, with interrupts off: the kexec
++ * path's last sign of progress before the jump (arch/x86/platform/ps4/kexec.c).
++ */
++void ps4sb_icc_led_atomic(u8 blue, u8 white)
++{
++	const u8 led_config[] = ICC_LED_CONFIG(blue, white);
++
++	ps4sb_icc_post_atomic(9, 0x20, led_config, ARRAY_SIZE(led_config));
++}
++
+ static void do_icc_init(void)
+ {
+ 	u8 svc = 0x10;
