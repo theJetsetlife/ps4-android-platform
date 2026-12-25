@@ -56,6 +56,15 @@ Follow the authoritative gates in [requests.md §7](requests.md#7-kernel-boot-an
 - Gate 1 covers independent native Kbuild. Validate the resolved configuration with the existing fragment checker before compiling. Ruby Desktop and the PS4 boot contract do not gate kernel work.
 - Gate 2 uses actual Android product builds for verification during integration. Verify Ruby integration, kernel handoff and the PS4 packaging contract before accepting the product. Physical deployment requires separate explicit authorization.
 
+## PS4 reboots
+
+A PS4 hardware reset only returns to the PS4 system software. Every Android
+reboot must be a kexec hand-off through `ps4-abl-kexec`; never cause a
+hardware reset. Before sending any reboot to a console, prove the kernel is
+loaded (`/sys/kernel/kexec_loaded` is `1`, and netconsole shows ps4-abl's
+load line). The current state and next checks are in
+[docs/HANDOFF.md](docs/HANDOFF.md).
+
 ## Boot evidence
 
 For a [physical capture](docs/BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts),

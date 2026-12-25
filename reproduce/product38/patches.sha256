@@ -21,3 +21,4 @@ a7f3d84e54dd79d6b4ea6cecf8394a8f08bf838f53436450f2a16c5c97e7955f  patches/kernel
 de399d2733826a1946011219bb4db7ec7b870d5ecf01b22ff2d9507ca1eb5a6b  patches/kernel/android-mainline-7.3.0-ps4-trng-early-register.patch
 e62de4aa200841fb499bdcb310899fefd89ff241a31864b0648839d687683926  patches/kernel/android-mainline-7.3.0-ps4-kexec-restart.patch
 7a0be9a91277ecf2df10d33e51eedc31c598646581bad2e74f167e2e84ae1a82  patches/kernel/android-mainline-7.3.0-ps4-kexec-handoff.patch
+c648700fc59d79b17f67ba572b8309e753bf9d1eaf1b7bdcbbaa64d0b860d500  patches/kernel/android-mainline-7.3.0-ps4-restart-no-reset.patch

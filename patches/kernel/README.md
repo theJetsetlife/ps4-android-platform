@@ -25,7 +25,7 @@ Applied in order on top of PS4 Linux `7.3.0` base commit
    `WiredAccessoryManager`, and calibrate Liverpool's `DENTIST` effective audio
    DTO VCO (`3,192,374 kHz`) to lock HDA DMA to exact wallclock rate.
 
-Patches 1-11 are locked in [reproduce/product38/patches.sha256](../../reproduce/product38/patches.sha256)
+Patches 1-12 are locked in [reproduce/product38/patches.sha256](../../reproduce/product38/patches.sha256)
 and verified by `python3 -B reproduce/check.py`.
 
 ## Patches 6-9 (prebuilt `#19`)
@@ -52,7 +52,7 @@ are new in `#19` and not yet validated on hardware.
    fixed 30 s delay, so Android's `prng_seeder` finds the hardware RNG at
    early-init. A real SAMU failure is retried at most five times.
 
-## Patches 10-11 (reboot by kexec)
+## Patches 10-12 (reboot by kexec)
 
 A PS4 hardware reset only returns to the PS4 system software, so Android
 reboots by kexec into the kernel ps4-abl loads during shutdown
@@ -68,8 +68,12 @@ Both need `CONFIG_KEXEC_FILE=y`.
     (`#21`): hand the hardware over as the PS4 kexec payload does: no amdgpu
     suspend in its shutdown hook, Aeolia MSIs off, GPU command processors
     halted and soft-reset just before the jump, and the LED set to blue and
-    white together as a progress marker. Built, not yet tested on hardware;
-    Baikal's MSIs are not handled yet.
+    white together as a progress marker. `#21` booted Android on the original
+    PS4; the jump itself is not yet tested. Baikal's MSIs are not handled yet.
+12. [android-mainline-7.3.0-ps4-restart-no-reset.patch](android-mainline-7.3.0-ps4-restart-no-reset.patch)
+    (`#22`): a PS4 restart never falls back to a hardware reset, which would
+    leave Android for the PS4 system. Without a loaded kernel, or if kexec
+    fails, the kernel prints `ps4: restart: STOP: ...` and halts.
 
 The original PS4 (Aeolia) also needs `initcall_blacklist=mwifiex_sdio_init` on the
 kernel command line (set in `device/sony/ps4/BoardConfig.mk`): the built-in

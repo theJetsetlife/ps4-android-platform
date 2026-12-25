@@ -87,3 +87,4 @@ Applied in order on top of PS4 Linux 7.3.0 base commit `d43da64c7ce678a14384409d
 9. `patches/kernel/android-mainline-7.3.0-ps4-trng-early-register.patch`
 10. `patches/kernel/android-mainline-7.3.0-ps4-kexec-restart.patch`
 11. `patches/kernel/android-mainline-7.3.0-ps4-kexec-handoff.patch`
+12. `patches/kernel/android-mainline-7.3.0-ps4-restart-no-reset.patch`

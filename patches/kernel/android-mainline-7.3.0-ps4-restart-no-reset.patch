@@ -1,0 +1,72 @@
+ps4: a restart never falls back to a hardware reset
+
+A PS4 hardware reset only returns to the PS4 system software, so a restart
+that reset the console left Android for the PS4 system without a word on
+screen. On a PS4 a restart is now either the kexec into the kernel ps4-abl
+loaded or a stop that says why: "ps4: restart: STOP: no kernel loaded by
+ps4-abl" or "ps4: restart: STOP: kexec failed: <err>", then halt.
+
+diff --git a/kernel/reboot.c b/kernel/reboot.c
+--- a/kernel/reboot.c
++++ b/kernel/reboot.c
+@@ -740,20 +740,27 @@
+  * to Android's bootloader. ps4-abl therefore loads the next kernel during
+  * Android's shutdown (kexec_file_load), and a restart executes it.
+  */
+-static bool ps4_restart_via_kexec(void)
++static void ps4_restart(void)
+ {
+ #if defined(CONFIG_X86_PS4) && defined(CONFIG_KEXEC_CORE)
++	int ret;
++
+ 	if (boot_params.hdr.hardware_subarch != X86_SUBARCH_PS4)
+-		return false;
++		return;
++	/*
++	 * Never fall back to a hardware reset: it would leave Android for the
++	 * PS4 system. Without a loaded kernel, or if kexec fails, stop here
++	 * and say why.
++	 */
+ 	if (!kexec_image) {
+-		pr_emerg("ps4: restart: no kernel loaded by ps4-abl; resetting into the PS4 system\n");
+-		return false;
++		pr_emerg("ps4: restart: STOP: no kernel loaded by ps4-abl (a reset would only return to the PS4 system)\n");
++	} else {
++		pr_emerg("ps4: restart: executing the kernel ps4-abl loaded\n");
++		ps4_kexec_prepare();
++		ret = kernel_kexec();
++		pr_emerg("ps4: restart: STOP: kexec failed: %d\n", ret);
+ 	}
+-	pr_emerg("ps4: restart: executing the kernel ps4-abl loaded\n");
+-	ps4_kexec_prepare();
+-	return true;
+-#else
+-	return false;
++	kernel_halt();
+ #endif
+ }
+ 
+@@ -804,10 +811,7 @@
+ 	mutex_lock(&system_transition_mutex);
+ 	switch (cmd) {
+ 	case LINUX_REBOOT_CMD_RESTART:
+-		if (ps4_restart_via_kexec()) {
+-			ret = kernel_kexec();
+-			pr_emerg("ps4: restart: kexec failed: %d\n", ret);
+-		}
++		ps4_restart();
+ 		kernel_restart(NULL);
+ 		break;
+ 
+@@ -836,10 +840,7 @@
+ 		}
+ 		buffer[sizeof(buffer) - 1] = '\0';
+ 
+-		if (ps4_restart_via_kexec()) {
+-			ret = kernel_kexec();
+-			pr_emerg("ps4: restart: kexec failed: %d\n", ret);
+-		}
++		ps4_restart();
+ 		kernel_restart(buffer);
+ 		break;
+ 
