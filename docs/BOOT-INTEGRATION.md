@@ -10,12 +10,63 @@ Kernel qualification and Android image packaging have independent checks. The in
 
 | Area | Verified state | Integration consequence |
 | --- | --- | --- |
-| Canonical product (Product 38) | Product 38 uses Linux `7.3.0-ps4-boot-test+` (`#14`, SHA-256 `5e80ee941da60450875a1b8d83c7dfa6fd939269100c954bf1ac9a52f90fb4a1`), v4 boot containers, 14 GiB `super`, 64 MiB `metadata`, 32 GiB installed ext4 `userdata`, `zram0` LZ4 swap (`50%`), AVB (`Flags: 0`), and SELinux `Enforcing`. ACK 6.18.21 remains supported for historical Product 35–37 replays. | Recheck every build against the loader FAT files (`EFI-SYSTEM` `/bzImage` + `bootargs.txt`), both copies of `fstab.android-desktop`, `init.android-desktop.rc`, and AVB descriptors (`vbmeta_a`). |
-| Linux 7.3.0 kernel series | Base commit `d43da64c7ce678a14384409d1625556551df93d1` + 5 ordered patches in `patches/kernel/` (`atomic_create_state`, 7.3.4 GPU backports, HDMI IEC958 unmute, SAMU/JailStation CCP, and MN864729 HDMI line-0 VSYNC resync). Full `.config` is pinned in `device/sony/ps4/kernel/ps4-mainline-7.3.config` with AMD KVM + `vsock` (`ps4-mainline-virt.config`). | Built with Android clang `r596125` (`ARCH=x86_64 LLVM=1 LLVM_IAS=1`). Prior `#13` build physically boot-validated on PS4 Slim (Baikal) with SAMU, HDMI audio, Digitalis ARM64, and `crosvm`; `#14` adds the HDMI line-0 resync. |
-| Existing SSD boot files and loader | The external PS4 loader boots loose `/bzImage`, initramfs, and `bootargs.txt` from `EFI-SYSTEM` (partition 12 on the development SSD) and runs both ACK 6.18.21 and Linux 7.3.0. | Always update `EFI-SYSTEM/bzImage` and `bootargs.txt`'s `androidboot.vbmeta.digest` + `androidboot.vbmeta.size` together with `super` and `vbmeta_a`. Never reuse legacy permissive boot arguments. |
+| Canonical product (Product 38) | Product 38 uses Linux `7.3.0-ps4-boot-test+` (`#19`, SHA-256 `937269de30b1a3e5b37f277fa3d84c13944ee620720603962a2b9330d34c823e`), v4 boot containers, a 32 MiB kernel-less v4 `recovery`, 14 GiB `super`, 64 MiB `metadata`, 32 GiB installed ext4 `userdata`, `zram0` LZ4 swap (`50%`), AVB (`Flags: 0`), and SELinux `Enforcing`. ACK 6.18.21 remains supported for historical Product 35–37 replays. | Recheck every build against the loader FAT files (`EFI-SYSTEM` `/bzImage` + `bootargs.txt`), both copies of `fstab.android-desktop`, `init.android-desktop.rc`, and AVB descriptors (`vbmeta_a`). |
+| Linux 7.3.0 kernel series | Base commit `d43da64c7ce678a14384409d1625556551df93d1` + 9 ordered patches in `patches/kernel/` (`atomic_create_state`, 7.3.4 GPU backports, HDMI IEC958 unmute, SAMU/JailStation CCP, MN864729 HDMI line-0 VSYNC resync, Aeolia HDMI extcon, Aeolia sky2 PHY interrupt, xHCI debugfs names, early `ps4-trng`). Full `.config` is pinned in `device/sony/ps4/kernel/ps4-mainline-7.3.config` with AMD KVM + `vsock` (`ps4-mainline-virt.config`). | `#13`-`#17` were boot-validated on PS4 Slim (Baikal) with SAMU, HDMI audio, Digitalis ARM64, and `crosvm`; `#18` (patch 6) booted on the original PS4 (Aeolia) with HDMI audio; patches 7-9 (`#19`) are not yet validated on hardware. See the [prebuilt README](../device/sony/ps4/kernel/prebuilt-7.3/README.md) for the compiler. |
+| Bootloader (from December 24) | The nexHEN ELF payload carries [ps4-abl](#bootloader-ps4-abl), which boots `boot` + `init_boot` (or `recovery`) from the active A/B slot after AVB verification. It does not read `EFI-SYSTEM`. | ps4-abl computes `androidboot.vbmeta.*` and `verifiedbootstate` itself; `bootargs.txt` no longer feeds the boot. The kernel command line comes from `boot.img` (`BoardConfig.mk`). |
+| Earlier SSD boot files and loader | Before ps4-abl, the payload booted loose `/bzImage`, initramfs, and `bootargs.txt` from `EFI-SYSTEM` (partition 12) and ran both ACK 6.18.21 and Linux 7.3.0. | Applies to builds before December 24 only. Those builds must update `EFI-SYSTEM/bzImage` and `bootargs.txt`'s `androidboot.vbmeta.digest` + `androidboot.vbmeta.size` together with `super` and `vbmeta_a`. |
 | Ruby + OpenBook Desktop | Product 38 fuses OpenBook desktop overlays/aconfig/camera/AVF (`device/sony/ps4/desktop/`) with Ruby 17068098 signed APKs (`SetupWizard`, `Login`, `SetupWizardDesktop`, `NexusLauncherRelease`, GMS, Play Store, Chrome) and `vendor.google.libraries.desktop.serviceability.jar`. | Proprietary Ruby inputs stay outside Git and are SHA-256 verified at stage time. Clean-boot Setup Wizard (`config_isMainUserPermanentAdmin=true`), `knownSigner` Login, `DragEvent.getInputSource()`, and full `IDesktopMode` 13–20 remapping are included in Product 38. |
 | Older Ruby bundle | The legacy candidate016 image lock is separate from recovery build 17068098; its recorded image hashes must not be applied to the newer files. | Never mix assets or hashes between releases. |
 | AOSP image mechanics | Product 38 builds `ps4_android-cp2a-eng` (`CP2A.260605.016`) using `OUT_DIR=out-ps4` bind-mounted to NVMe storage, relative `PS4_ADB_KEYS=vendor/sony/ps4/adb_keys` (outside Git), and `m -j2` whenever `framework`/`metalava` runs. | Preserves SELinux `Enforcing`, `ro.adb.secure=1`, AVB `Flags: 0`, and `dm-verity`. |
+
+## Bootloader: ps4-abl
+
+ps4-abl is the project's own Android bootloader. It runs inside the nexHEN ELF
+payload while Orbis still owns the hardware, so it needs no display, USB or
+storage drivers of its own; the first pixel it hands over belongs to the
+Android kernel. It is built with the payload, outside AOSP. It follows the
+AOSP bootloader contracts; it is not UEFI, GBL or EDK II.
+
+**Boot flow**
+
+1. Find the Android SSD: the first `/dev/daN` (never `da0`) whose GPT has
+   `boot_a` and `vbmeta_a`. Otherwise stop and list every disk seen and why it
+   was rejected.
+2. Prove `misc` is writable (rewrite and read back its first sector), or stop.
+3. Read `misc`: the bootloader message (BCB) and `bootloader_control` (A/B).
+   - `bootonce-bootloader` (`adb reboot bootloader`): clear it, then bootloader mode.
+   - `boot-recovery` (`adb reboot recovery`): boot recovery.
+   - `boot-recovery` + `--fastboot` (`adb reboot fastboot`): boot recovery, which starts fastbootd.
+   - Otherwise the active slot, using AOSP's priority / tries / successful rules.
+4. Verify with AVB (unmodified AOSP `libavb`): `vbmeta`, then `boot`, `init_boot`
+   or `recovery`. Locked: only the embedded key, and a failure marks the slot
+   unbootable and tries the other slot, then recovery. Unlocked: the boot goes
+   ahead with `verifiedbootstate=orange`.
+5. Assemble and kexec: the kernel from `boot` (recovery has none), the ramdisk
+   from `init_boot` or `recovery`, and a bootconfig trailer with
+   `androidboot.slot_suffix`, `force_normal_boot`, `verifiedbootstate`,
+   `vbmeta.*`, `bootloader=ps4-abl` and the `androidboot.ps4.*` model facts.
+   Recovery also gets `ip=<console IPv4>::0.0.0.0:<mask>::eth0:off` so adbd and
+   fastbootd are reachable at the same address.
+
+The payload has no fallback boot path: if ps4-abl cannot boot, the payload
+stops and the PS4 notification says why.
+
+**Bootloader mode** serves fastboot over TCP on port 5554
+(`fastboot -s tcp:<console ip>`): `getvar`, `download`, `flash` (raw and
+sparse), `erase`, `set_active`, `flashing lock|unlock` (confirmed on the
+controller; a lock change wipes `userdata` through recovery), `oem` commands
+(unlocked only), and the `reboot` variants. A locked device refuses every
+write. A notification menu (Start, Restart bootloader, Recovery mode, Fastboot,
+Switch active slot, Exit to the PS4 system) takes DualShock input.
+
+**USB.** Every PS4 USB controller is an xHCI host and the kernel has no USB
+device-mode controller, so adb and fastboot over a USB cable are not possible.
+Both run over the network, in Android, recovery and bootloader mode.
+
+**Partitions used**: `misc` (16 KiB message + A/B metadata + ps4-abl state),
+`boot_a/b`, `init_boot_a/b`, `recovery_a/b` (32 MiB, ramdisk only),
+`vbmeta_a/b`. `package_ps4.py` writes the `_a` slot and leaves `misc` empty,
+which ps4-abl initializes on first boot.
 
 ## Applying the two gates
 

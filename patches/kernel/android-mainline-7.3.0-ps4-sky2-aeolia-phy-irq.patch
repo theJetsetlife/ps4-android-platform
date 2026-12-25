@@ -1,0 +1,112 @@
+sky2: poll the link on Aeolia instead of using the PHY interrupt
+
+On the PS4 Aeolia southbridge the GbE PHY interrupt stays asserted while
+PHY_MARV_INT_STAT reads 0x0 and PHY_MARV_PHY_STAT reports a stable link
+(0xaf08, 1000 Mb/s full duplex). With Y2_IS_IRQ_PHY1 enabled, sky2_intr,
+sky2_poll and sky2_phy_intr run about 3,700 times a second, and each pass
+spends two SMI reads in udelay(): close to one CPU in softirq, which shows
+up as input and UI stalls on whatever thread the interrupt lands on.
+
+Leave the PHY interrupt masked on Aeolia, start the watchdog when the port
+opens, and follow link up/down from the one-second watchdog.
+
+diff --git a/drivers/net/ethernet/marvell/sky2.c b/drivers/net/ethernet/marvell/sky2.c
+index 0bd4afaaa..2b52523ed 100644
+--- a/drivers/net/ethernet/marvell/sky2.c
++++ b/drivers/net/ethernet/marvell/sky2.c
+@@ -153,6 +153,34 @@ static const unsigned txqaddr[] = { Q_XA1, Q_XA2 };
+ static const unsigned rxqaddr[] = { Q_R1, Q_R2 };
+ static const u32 portirq_msk[] = { Y2_IS_PORT_1, Y2_IS_PORT_2 };
+ 
++#ifdef CONFIG_X86_PS4
++static bool sky2_is_aeolia(const struct sky2_hw *hw)
++{
++	return hw->pdev->vendor == PCI_VENDOR_ID_SONY &&
++	       hw->pdev->device == PCI_DEVICE_ID_SONY_AEOLIA_GBE;
++}
++#else
++static inline bool sky2_is_aeolia(const struct sky2_hw *hw)
++{
++	return false;
++}
++#endif
++
++/*
++ * Aeolia keeps the PHY interrupt asserted while the PHY interrupt status
++ * register reads zero, so an enabled PHY interrupt refires thousands of
++ * times a second and each pass costs two slow SMI reads. Leave it masked
++ * there and follow the link from the watchdog instead.
++ */
++static u32 sky2_port_irq_mask(const struct sky2_hw *hw, unsigned port)
++{
++	u32 mask = portirq_msk[port];
++
++	if (sky2_is_aeolia(hw))
++		mask &= ~(port ? Y2_IS_IRQ_PHY2 : Y2_IS_IRQ_PHY1);
++	return mask;
++}
++
+ static void sky2_set_multicast(struct net_device *dev);
+ static irqreturn_t sky2_intr(int irq, void *dev_id);
+ 
+@@ -1768,10 +1796,14 @@ static int sky2_open(struct net_device *dev)
+ 	    hw->chip_id == CHIP_ID_YUKON_OP_2)
+ 		imask |= Y2_IS_PHY_QLNK;	/* enable PHY Quick Link */
+ 
+-	imask |= portirq_msk[port];
++	imask |= sky2_port_irq_mask(hw, port);
+ 	sky2_write32(hw, B0_IMSK, imask);
+ 	sky2_read32(hw, B0_IMSK);
+ 
++	/* Without the PHY interrupt the watchdog has to find the first link up. */
++	if (sky2_is_aeolia(hw))
++		mod_timer(&hw->watchdog_timer, jiffies + HZ / 4);
++
+ 	netif_info(sky2, ifup, dev, "enabling interface\n");
+ 
+ 	return 0;
+@@ -2342,6 +2374,34 @@ static void sky2_phy_intr(struct sky2_hw *hw, unsigned port)
+ 	spin_unlock(&sky2->phy_lock);
+ }
+ 
++/* Link polling for chips whose PHY interrupt cannot be used */
++static void sky2_poll_link(struct sky2_hw *hw)
++{
++	int i;
++
++	for (i = 0; i < hw->ports; i++) {
++		struct net_device *dev = hw->dev[i];
++		struct sky2_port *sky2;
++		u16 phystat;
++
++		if (!netif_running(dev))
++			continue;
++		sky2 = netdev_priv(dev);
++
++		spin_lock(&sky2->phy_lock);
++		phystat = gm_phy_read(hw, i, PHY_MARV_PHY_STAT);
++		if (phystat & PHY_M_PS_LINK_UP) {
++			if (!netif_carrier_ok(dev) &&
++			    (!(sky2->flags & SKY2_FLAG_AUTO_SPEED) ||
++			     sky2_autoneg_done(sky2, phystat) == 0))
++				sky2_link_up(sky2);
++		} else if (netif_carrier_ok(dev)) {
++			sky2_link_down(sky2);
++		}
++		spin_unlock(&sky2->phy_lock);
++	}
++}
++
+ /* Special quick link interrupt (Yukon-2 Optima only) */
+ static void sky2_qlink_intr(struct sky2_hw *hw)
+ {
+@@ -2970,6 +3030,9 @@ static void sky2_watchdog(struct timer_list *t)
+ {
+ 	struct sky2_hw *hw = timer_container_of(hw, t, watchdog_timer);
+ 
++	if (sky2_is_aeolia(hw))
++		sky2_poll_link(hw);
++
+ 	/* Check for lost IRQ once a second */
+ 	if (sky2_read32(hw, B0_ISRC)) {
+ 		napi_schedule(&hw->napi);

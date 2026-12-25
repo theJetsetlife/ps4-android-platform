@@ -17,6 +17,20 @@ class ConsoleHealth final : public Health {
             info->batteryLevel = 100;
         }
     }
+
+    // BatteryManager.getIntProperty(BATTERY_PROPERTY_CAPACITY) reaches this
+    // method directly and skips UpdateHealthInfo. With no battery the kernel
+    // exposes no capacity node, so the default implementation reports 0 and
+    // setup shows a low-battery warning on every boot. Report the same level
+    // as getHealthInfo.
+    ndk::ScopedAStatus getCapacity(int32_t* out) override {
+        HealthInfo info;
+        if (getHealthInfo(&info).isOk() && info.chargerAcOnline && !info.batteryPresent) {
+            *out = info.batteryLevel;
+            return ndk::ScopedAStatus::ok();
+        }
+        return Health::getCapacity(out);
+    }
 };
 
 int main() {

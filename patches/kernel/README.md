@@ -25,16 +25,32 @@ Applied in order on top of PS4 Linux `7.3.0` base commit
    `WiredAccessoryManager`, and calibrate Liverpool's `DENTIST` effective audio
    DTO VCO (`3,192,374 kHz`) to lock HDA DMA to exact wallclock rate.
 
-All five checksums are locked in [reproduce/product38/patches.sha256](../../reproduce/product38/patches.sha256)
+Patches 1-9 (including the four below) are locked in [reproduce/product38/patches.sha256](../../reproduce/product38/patches.sha256)
 and verified by `python3 -B reproduce/check.py`.
 
-## Patch 6 (in the `#18` prebuilt, not yet validated on hardware)
+## Patches 6-9 (prebuilt `#19`)
+
+The current prebuilt, `#19`, applies patches 1-9. Patch 6 first shipped in `#18`,
+which booted on the original PS4 (CUH-1115A, Aeolia) with HDMI audio. Patches 7-9
+are new in `#19` and not yet validated on hardware.
 
 6. [android-mainline-7.3.0-ps4-bridge-aeolia-extcon-hdmi.patch](android-mainline-7.3.0-ps4-bridge-aeolia-extcon-hdmi.patch):
    Set `EXTCON_DISP_HDMI` after every successful `ps4_bridge` enable instead of
    only in the MN864729 branch, so Aeolia (MN86471A) reports an HDMI sink and
-   Android routes audio to the TV. Applies on top of patch 5. Included in prebuilt `#18`; the validated
-   Product 38 kernel `#17` has patches 1-5 only.
+   Android routes audio to the TV. Applies on top of patch 5.
+7. [android-mainline-7.3.0-ps4-sky2-aeolia-phy-irq.patch](android-mainline-7.3.0-ps4-sky2-aeolia-phy-irq.patch):
+   On Aeolia the sky2 GbE PHY interrupt stays asserted with nothing pending, so
+   `sky2_intr`/`sky2_phy_intr` ran about 3,700 times a second and cost close to
+   one CPU in softirq (input and UI stalls). Keep the PHY interrupt masked on
+   Aeolia and follow the link from the one-second watchdog.
+8. [android-mainline-7.3.0-ps4-xhci-debugfs-bar-names.patch](android-mainline-7.3.0-ps4-xhci-debugfs-bar-names.patch):
+   Name the BAR2 and BAR4 xHCI controllers' debugfs directories by BAR on all
+   three southbridges, so Aeolia's second and third controllers no longer fail
+   with "debugfs: ... already exists".
+9. [android-mainline-7.3.0-ps4-trng-early-register.patch](android-mainline-7.3.0-ps4-trng-early-register.patch):
+   Register `ps4-trng` as soon as SAMU answers (about 5 s) instead of after a
+   fixed 30 s delay, so Android's `prng_seeder` finds the hardware RNG at
+   early-init. A real SAMU failure is retried at most five times.
 
 The original PS4 (Aeolia) also needs `initcall_blacklist=mwifiex_sdio_init` on the
 kernel command line (set in `device/sony/ps4/BoardConfig.mk`): the built-in

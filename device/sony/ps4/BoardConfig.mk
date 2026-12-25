@@ -34,6 +34,14 @@ BOARD_MKBOOTIMG_INIT_ARGS += --header_version $(BOARD_INIT_BOOT_HEADER_VERSION)
 # and 8 MiB vbmeta slots. The installed userdata partition holds 32 GiB.
 BOARD_BOOTIMAGE_PARTITION_SIZE := 134217728
 BOARD_INIT_BOOT_IMAGE_PARTITION_SIZE := 16777216
+
+# Recovery (adb reboot recovery / adb reboot fastboot -> fastbootd). The
+# recovery_a/b partitions are 32 MiB, too small for the 19 MB kernel plus a
+# ramdisk, so recovery.img carries only the recovery ramdisk; ps4-abl boots it
+# with the same slot's AVB-verified boot kernel and command line.
+BOARD_RECOVERYIMAGE_PARTITION_SIZE := 33554432
+BOARD_EXCLUDE_KERNEL_FROM_RECOVERY_IMAGE := true
+TARGET_RECOVERY_FSTAB := device/sony/ps4/fstab.android-desktop
 BOARD_SUPER_PARTITION_SIZE := 15032385536
 BOARD_SUPER_PARTITION_ALIGNMENT := 1048576
 BOARD_SUPER_PARTITION_GROUPS := ps4_dynamic_partitions

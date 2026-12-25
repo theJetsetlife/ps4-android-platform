@@ -1,0 +1,48 @@
+usb: xhci: name every PS4 southbridge xHCI debugfs directory by BAR
+
+Aeolia and Belize expose three xHCI controllers on one PCI function, at
+BARs 0, 2 and 4; Baikal exposes two, at BARs 0 and 4. Only Baikal's BAR4
+controller got a distinct debugfs name, so on Aeolia the second and third
+controllers failed with "debugfs: '0000:00:14.7' already exists in 'xhci'"
+and had no debugfs directory. Name the BAR2 and BAR4 controllers
+"<device>-bar2" and "<device>-bar4" on all three southbridges.
+
+diff --git a/drivers/usb/host/xhci-debugfs.c b/drivers/usb/host/xhci-debugfs.c
+index d8b1e482b..ba9548d6e 100644
+--- a/drivers/usb/host/xhci-debugfs.c
++++ b/drivers/usb/host/xhci-debugfs.c
+@@ -788,13 +788,28 @@ void xhci_debugfs_init(struct xhci_hcd *xhci)
+ 	if (dev_is_pci(dev)) {
+ 		struct pci_dev *pdev = to_pci_dev(dev);
+ 
++		/*
++		 * The PS4 southbridges put several xHCI controllers on one PCI
++		 * function: Aeolia and Belize at BARs 0, 2 and 4, Baikal at 0
++		 * and 4. Name the later ones by BAR so their directories do not
++		 * collide with the first.
++		 */
+ 		if (pdev->vendor == PCI_VENDOR_ID_SONY &&
+-		    pdev->device == PCI_DEVICE_ID_SONY_BAIKAL_XHCI &&
+-		    pci_resource_len(pdev, 4) &&
+-		    hcd->rsrc_start == pci_resource_start(pdev, 4)) {
+-			snprintf(secondary_name, sizeof(secondary_name),
+-				 "%s-bar4", name);
+-			name = secondary_name;
++		    (pdev->device == PCI_DEVICE_ID_SONY_AEOLIA_XHCI ||
++		     pdev->device == PCI_DEVICE_ID_SONY_BELIZE_XHCI ||
++		     pdev->device == PCI_DEVICE_ID_SONY_BAIKAL_XHCI)) {
++			int bar;
++
++			for (bar = 2; bar <= 4; bar += 2) {
++				if (pci_resource_len(pdev, bar) &&
++				    hcd->rsrc_start == pci_resource_start(pdev, bar)) {
++					snprintf(secondary_name,
++						 sizeof(secondary_name),
++						 "%s-bar%d", name, bar);
++					name = secondary_name;
++					break;
++				}
++			}
+ 		}
+ 	}
+ 	xhci->debugfs_root = debugfs_create_dir(name, xhci_debugfs_root);

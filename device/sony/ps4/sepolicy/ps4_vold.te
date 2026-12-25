@@ -11,4 +11,7 @@ type ps4_identity_block_device, dev_type;
 allow vold ps4_identity_block_device:blk_file getattr;
 
 # Nothing else on the device has any business touching these partitions.
-neverallow { domain -vold -init -ueventd } ps4_identity_block_device:blk_file ~getattr;
+# AOSP's recovery domain is exempt: in the recovery policy it may read and
+# write every dev_type block device (system/sepolicy/private/recovery.te) for
+# wipe, sideload and fastbootd, and this guard must not contradict that.
+neverallow { domain -vold -init -ueventd -recovery } ps4_identity_block_device:blk_file ~getattr;

@@ -14,3 +14,7 @@ e0d37a6a93699ddd5199bbbc17ba9618d382bca43c42cd31186e1424920eea8c  patches/kernel
 8e3453c9138341570ea24b2891cca2470fc59e1508286df539c2fd57e9937a20  patches/kernel/android-mainline-7.3.0-ps4-hdmi-iec958-unmute.patch
 06395b1647ec040603536975ba9f6ed4558da72f18e81baf28410b0a4e97c2a5  patches/kernel/android-mainline-7.3.0-ps4-samu-jailstation.patch
 7cbf3ce805e62edc2bdc76db9440f2457e1b0edbf388ff76580f2f5c9b7e579a  patches/kernel/android-mainline-7.3.0-ps4-bridge-hdmi-line0-resync.patch
+a4cbbfc64eb6b412cdb61a0514e972c32b179457cbc217ab4dc4b060526960ef  patches/kernel/android-mainline-7.3.0-ps4-bridge-aeolia-extcon-hdmi.patch
+a7f3d84e54dd79d6b4ea6cecf8394a8f08bf838f53436450f2a16c5c97e7955f  patches/kernel/android-mainline-7.3.0-ps4-sky2-aeolia-phy-irq.patch
+467bf4e28887d7746d19afe43589737e4e3b9d7ea00433f8dc14862f01a0b74b  patches/kernel/android-mainline-7.3.0-ps4-xhci-debugfs-bar-names.patch
+de399d2733826a1946011219bb4db7ec7b870d5ecf01b22ff2d9507ca1eb5a6b  patches/kernel/android-mainline-7.3.0-ps4-trng-early-register.patch

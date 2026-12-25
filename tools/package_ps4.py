@@ -245,7 +245,9 @@ def main():
     super_raw = unpack_super(stage, product, host)
     files = {1: ("userdata", seed), 3: ("super", super_raw), 12: ("EFI-SYSTEM", efi),
              13: ("boot_a", product / "boot.img"), 15: ("vbmeta_a", padded),
-             17: ("metadata", meta), 18: ("init_boot_a", product / "init_boot.img")}
+             17: ("metadata", meta), 18: ("init_boot_a", product / "init_boot.img"),
+             # ps4-abl boots it for adb reboot recovery / adb reboot fastboot.
+             27: ("recovery_a", product / "recovery.img")}
     raw = stage / "ps4-android17-cp2a-eng.raw"
     partial = raw.with_suffix(".partial")
     assemble(partial, files)

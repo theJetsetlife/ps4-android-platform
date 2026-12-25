@@ -1,15 +1,18 @@
 # PS4 Linux 7.3 kernel prebuilt
 
-`bzImage` is PS4 Linux `7.3.0-ps4-boot-test+` build `#18`, built with
+`bzImage` is PS4 Linux `7.3.0-ps4-boot-test+` build `#19`, built with
 clang 23.1.7 / LLD 23.1.7 (`LLVM=1`), as recorded in the kernel's version string.
 
-- **SHA-256**: `04332607c5cdf3133fa295958e5c0fea76147773d79695329fc4d3baff4a06fb`
+- **SHA-256**: `937269de30b1a3e5b37f277fa3d84c13944ee620720603962a2b9330d34c823e`
 - **Base commit**: `d43da64c7ce678a14384409d1625556551df93d1`
 - **Kernel config**: `../ps4-mainline-7.3.config` (with `../ps4-mainline-virt.config`
   enabling AMD KVM, `vsock`, and `vhost-vsock`; no embedded initramfs).
-- **Previous prebuilt**: build `#17`, SHA-256
+- **Previous prebuilts**: build `#18`, SHA-256
+  `04332607c5cdf3133fa295958e5c0fea76147773d79695329fc4d3baff4a06fb`
+  (patches 1-6; booted on the original PS4, CUH-1115A Aeolia, with HDMI audio),
+  and build `#17`, SHA-256
   `1dc52bdef43e91bd714b8dfa3368b5b531aa04d9ef34c7a62644c3aee7ce0d62`
-  (patches 1-5 only; the kernel validated on the PS4 Slim in Product 38).
+  (patches 1-5; the kernel validated on the PS4 Slim in Product 38).
 
 ## Patch series applied
 
@@ -19,7 +22,12 @@ clang 23.1.7 / LLD 23.1.7 (`LLVM=1`), as recorded in the kernel's version string
 4. `patches/kernel/android-mainline-7.3.0-ps4-samu-jailstation.patch`
 5. `patches/kernel/android-mainline-7.3.0-ps4-bridge-hdmi-line0-resync.patch`
 6. `patches/kernel/android-mainline-7.3.0-ps4-bridge-aeolia-extcon-hdmi.patch`
-   (`#18` only; not yet validated on hardware)
+   (from `#18`)
+7. `patches/kernel/android-mainline-7.3.0-ps4-sky2-aeolia-phy-irq.patch` (`#19`)
+8. `patches/kernel/android-mainline-7.3.0-ps4-xhci-debugfs-bar-names.patch` (`#19`)
+9. `patches/kernel/android-mainline-7.3.0-ps4-trng-early-register.patch` (`#19`)
+
+Patches 7-9 are not yet validated on hardware.
 
 Android's AOSP boot image supplies the Android ramdisk and the PS4 `BoardConfig.mk`
 command line. Rebuild from the PS4 kernel tree and update both `bzImage` and this

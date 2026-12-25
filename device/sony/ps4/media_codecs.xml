@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+     The PS4 has no hardware video decoders, so every codec runs on the Jaguar
+     CPU. Software AV1 decoding at 1080p saturates it and drops frames, while
+     VP9 plays smoothly. Disable the software AV1 decoders so that players
+     (and streaming services) select VP9 or H.264 instead.
+-->
+<MediaCodecs>
+    <Decoders>
+        <MediaCodec name="c2.android.av1-dav1d.decoder" update="true" enabled="false" />
+        <MediaCodec name="c2.android.av1.decoder" update="true" enabled="false" />
+    </Decoders>
+</MediaCodecs>

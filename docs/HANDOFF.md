@@ -2,44 +2,66 @@
 
 ## Current checkpoint
 
-**December 23, 2026 · PS4 Slim (Baikal) · Android 17 · `ps4_android-cp2a-eng` · Product 38**
+**December 24, 2026 · Android 17 · `ps4_android-cp2a-eng` · Product 38 · kernel `#19` · ps4-abl**
 
-Product 38 is physically boot- and audio/BT/desktop-validated on PS4 Slim (`Baikal`)
-with SELinux `Enforcing`, AVB `Flags: 0` (dm-verity active), all `sepolicy_neverallows` /
-`apex_sepolicy_tests` passing, and a clean public pre-signed shareable disk image
-(`ps4-android17-cp2a-eng.raw`) paired with the universal cross-platform SSD flasher
-([tools/flash_ps4_ssd.py](../tools/flash_ps4_ssd.py)).
+This build changes how the console boots. The nexHEN ELF payload now carries
+**ps4-abl**, our own Android bootloader, instead of loading a loose `bzImage`
+from `EFI-SYSTEM`. ps4-abl reads the SSD's GPT, `misc` and the A/B slot
+metadata, verifies the slot with AVB (unmodified AOSP `libavb`), and boots
+`boot` + `init_boot`, or `recovery`, through kexec. The image now includes a
+recovery with `adbd` and `fastbootd` over TCP. See
+[Boot integration: ps4-abl](BOOT-INTEGRATION.md#bootloader-ps4-abl).
 
-| Artifact | SHA-256 / Digest |
+| Status | What |
 | --- | --- |
-| Shareable `ps4-android17-cp2a-eng.raw` (`18.50 GiB` virtual, key-free) | `83f6e31404585850744e55116d289ad7ba54404d1af22c0e94ecebf8b7c52ecb` |
-| Public `vbmeta_a` (`8 MiB` padded) SHA-256 | `848faa9aa645dcaa566f763867b17ce2129c834fcd990ef518d520230aaf613c` |
-| Public `system.img` SHA-256 | `ba0b5af4b9394268efa3876410300cddfb5cdb2b3c1364d7c67028b1efdd1615` |
-| Public `boot_a` (`boot.img`) SHA-256 | `60a170f007a75cacc2736cea94d664ce7d2dc604a45ee04f8ea4910c934123a6` |
-| Public `init_boot_a` (`init_boot.img`) SHA-256 | `59d963fc526f321b301bf75c457a585cd7a33a3348f733fa9c27ed1a479ff0cf` |
-| Linux `7.3.0-ps4-boot-test+` (`#17`) `bzImage` SHA-256 | `1dc52bdef43e91bd714b8dfa3368b5b531aa04d9ef34c7a62644c3aee7ce0d62` |
-| Current prebuilt `#18` (`#17` + Aeolia extcon patch, not yet validated) SHA-256 | `04332607c5cdf3133fa295958e5c0fea76147773d79695329fc4d3baff4a06fb` |
+| Built, image-checked and flashed | Flashed to the development SSD with `tools/flash_ps4_ssd.py` (primary and backup GPT verified; `boot_a`, `init_boot_a`, `recovery_a` and `vbmeta_a` read back identical; `misc` empty). Android images below; `recovery.img` is a v4 image without a kernel, 32 MiB; its ramdisk has `recovery`, `fastbootd`, `adbd`, `init.recovery.android-desktop.rc` and a fstab with `misc`; 65/65 Ruby apps installed |
+| Host-tested | ps4-abl against these images: AVB pass and tamper rejection, A/B tries and fallback, `bootonce-bootloader`, `boot-recovery`, `boot-recovery --fastboot`, lock change with wipe; stock `fastboot` client against the bootloader's fastboot TCP server |
+| Not yet tested on a PS4 | ps4-abl raw SSD access and `misc` writes under Orbis, controller input in the bootloader menu, recovery networking, kernel patches 7-9 |
 
-### Physically validated on PS4 Slim (State B, SELinux Enforcing)
+| Artifact (development image; not a public release) | SHA-256 |
+| --- | --- |
+| `ps4-android17-cp2a-eng.raw` | `d929455193637b872d913556b347ad6b9f473e1e1a1dc355dddf0fdaf5e80f67` |
+| `boot_a` (`boot.img`) | `7d7843b4cfe6cdc32ef0e42d070d0b4f73273924298bbb92f34d84b1baa45ccf` |
+| `init_boot_a` (`init_boot.img`) | `81540611672596d56a6a0acd8ef90ee86717f7040210abe1f0e7b0dadfa2c4a5` |
+| `recovery_a` (`recovery.img`) | `232ba1a6e46ab083dcee98a38b7cfcaac0c4b1a6ebe0d388ed910c75597059e5` |
+| `vbmeta_a` (8 MiB padded) | `569bb5c273182f66950cdbd8f593e1dba9a61167fac4b12fce1dbe3a01539514` |
+| `super` | `a78fee59bb14c1d0ff35e50250eebb6cb7e87e897ef04df1d29b3ce6ffe7455f` |
+| Linux `7.3.0-ps4-boot-test+` `#19` `bzImage` (patches 1-9) | `937269de30b1a3e5b37f277fa3d84c13944ee620720603962a2b9330d34c823e` |
 
-- **Clean External HDMI Audio (`AUDIO_DEVICE_OUT_HDMI` @ `44100 Hz`)**: Kernel `ps4_bridge.c`
-  registers `EXTCON_DISP_HDMI` (`sysfs_extcon` on `/devices/pci0000:00/0000:00:01.0/extcon`),
-  exposing HDMI properly as `ROUTE_ID_HDMI` (`External Device`) rather than internal `"Phone"`.
-  Using the `44100 Hz` base clock and calibrated Liverpool `DENTIST` effective VCO
-  (`3,192,374 kHz` in `dce_v8_0.c`) eliminated MN864729 48 kHz-base dropouts and 36 s HAL
-  ring-buffer drops, producing crystal-clear audio on both TV speakers and HDMI capture cards.
-- **Bluetooth (`MT7668` / `btmtksdio`)**: `rfkill`/`hci*` permissions, `ps4_bluetooth.te`,
-  full desktop BT profile properties, and GD `hci_layer.cc` `SNIFF_SUBRATING` `CommandStatus`
-  handling verified live (`State: ON`, `Bluetooth crashed 0 times`).
-- **Composer3 `INTERNAL` Display & Top-Line Fix**: `DisplayConnectionType::INTERNAL` with
-  headless HDMI unplug standby, synthetic 60 Hz vsync while unplugged, and MN864729 VSYNC
-  FIFO resync (`y=0` verified clean `(0,0,0)`).
-- **Ruby Desktop, Stay-Awake & 32-bit Binder**: `DragEvent.getInputSource()`/`getMetaState()`,
-  `ClipData.containsContentUri()`, `UserProperties.getShowInUserSwitcher()`, `IDesktopMode`
-  13–20, `SettingsProvider` stay-awake timeout (`2147483647`), `ia32_emulation=true`, and
-  ARM32 `libbinder_ndk` trampolines.
-- **Digitalis ARM64 + Mesa3D GCN2 + AVF Linux Terminal**: Hardware-accelerated 3D (Minecraft
-  Bedrock) and Ferrochrome `crosvm` Linux Terminal VM (with Codex running inside the VM).
+### Changes since the December 23 checkpoint
+
+- **Bootloader and recovery**: `PRODUCT_BUILD_RECOVERY_IMAGE := true` with the
+  recovery module set, `BOARD_EXCLUDE_KERNEL_FROM_RECOVERY_IMAGE` (the 32 MiB
+  `recovery_a/b` partitions cannot hold the 19 MB kernel),
+  [init.recovery.ps4.rc](../device/sony/ps4/init.recovery.ps4.rc) (adbd on 5555,
+  `fastbootd.protocol=tcp`), `misc` in `fstab.android-desktop` and
+  `file_contexts`, and `recovery_a` (partition 27) in
+  [package_ps4.py](../tools/package_ps4.py).
+- **Kernel `#19`**: patches 7-9 (Aeolia sky2 PHY interrupt storm, xHCI debugfs
+  names, early `ps4-trng` registration). See [kernel patches](../patches/kernel/README.md).
+- **Setup low-battery warning**: the health HAL now answers `getCapacity()` the
+  same way as `getHealthInfo()` on a console with no battery.
+- **Browser video**: software AV1 decoders are disabled
+  ([media_codecs.xml](../device/sony/ps4/media_codecs.xml)) and Chrome/WebView get
+  a GPU memory budget ([init.ps4-browser-flags.rc](../device/sony/ps4/init.ps4-browser-flags.rc)),
+  so YouTube serves VP9 that the Jaguar CPU decodes without dropping frames.
+- **Ruby preinstalled apps**: [stage_ruby_apps.py](../tools/stage_ruby_apps.py)
+  stages Ruby 17068098's preinstalled apps and features from a SHA-256 lock
+  (`device/sony/ps4/ruby/apps/`); APKs are installed as prebuilt modules. AOSP
+  builds `computercontrol` from source, so Ruby's copies are left out.
+- **SELinux**: AOSP's `recovery` domain is exempt from the PS4 identity-partition
+  guard in [ps4_vold.te](../device/sony/ps4/sepolicy/ps4_vold.te); the recovery
+  policy grants it every block device, and the guard must not contradict it.
+
+### Next physical checks
+
+1. Fat (CUH-1115A, Aeolia) with the new payload: ps4-abl finds the SSD and proves
+   `misc` writable, then boots slot `_a` with `verifiedbootstate=green`.
+2. `adb reboot bootloader` → bootloader menu and `fastboot -s tcp:<console ip> getvar all`.
+3. `adb reboot recovery` and `adb reboot fastboot` → recovery with adbd on 5555
+   and fastbootd on 5554.
+4. eth0 interrupt rate near zero on Aeolia; `ps4-trng` registered before
+   `prng_seeder`; no xHCI debugfs collisions.
 
 ## Universal SSD flashing
 

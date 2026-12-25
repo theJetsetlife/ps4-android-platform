@@ -9,22 +9,34 @@ Android over HDMI with SELinux Enforcing and AVB/dm-verity active.[^hardware]
 
 ## What works today
 
-**Product 38 (OpenBook + Linux 7.3 + Digitalis ARM64) is boot-validated on the PS4 Slim.**
-The latest build (`bzImage #17` + pre-signed `ps4-android17-cp2a-eng.raw`) includes
-clean external HDMI audio (`AUDIO_DEVICE_OUT_HDMI` driven by `EXTCON_DISP_HDMI` at
-`44100 Hz` with calibrated Liverpool `DENTIST` VCO), MT7668 Bluetooth bring-up,
-Composer3 `INTERNAL` display with headless HDMI unplug standby, 32-bit native bridge
-binder trampolines, HDMI line-0 VSYNC resync, Ruby Desktop drag-and-drop/`ClipData`/user
-switcher fixes, stay-awake power defaults, and the universal Python SSD flasher
+**Product 38 (OpenBook + Linux 7.3 + Digitalis ARM64) is boot-validated on the PS4 Slim**,
+and kernel `#18` booted on the original PS4 (CUH-1115A, Aeolia) with HDMI audio.
+It includes clean external HDMI audio (`AUDIO_DEVICE_OUT_HDMI` driven by
+`EXTCON_DISP_HDMI` at `44100 Hz` with calibrated Liverpool `DENTIST` VCO),
+MT7668 Bluetooth, Composer3 `INTERNAL` display with headless HDMI unplug standby,
+32-bit native bridge binder trampolines, HDMI line-0 VSYNC resync, Ruby Desktop
+fixes, stay-awake power defaults, and the universal Python SSD flasher
 ([tools/flash_ps4_ssd.py](tools/flash_ps4_ssd.py)).[^product38]
 
-| Area | Physically validated on PS4 Slim | Notes |
+**New in the current build (built and host-tested, not yet tested on a PS4):**
+the console boots through **ps4-abl**, the project's own Android bootloader, with
+A/B slots, AVB verification, `adb reboot bootloader` (fastboot over TCP with a
+menu), and a recovery with adbd and fastbootd for `adb reboot recovery` and
+`adb reboot fastboot`. Kernel `#19` adds Aeolia Ethernet, xHCI and hardware-RNG
+fixes. See the [current checkpoint](docs/HANDOFF.md#current-checkpoint) and
+[ps4-abl](docs/BOOT-INTEGRATION.md#bootloader-ps4-abl).
+
+| Area | Physically validated on PS4 | Notes |
 | --- | --- | --- |
-| Kernel | Linux `7.3.0` (`#17`) with SAMU/JailStation CCP, 7.3.4 GPU backports, `EXTCON_DISP_HDMI`, calibrated Liverpool audio DTO (`3,192,374 kHz`), HDMI line-0 VSYNC resync, `ia32_emulation=true`, KVM/vsock | `sha256: 1dc52bde...` |
+| Boot | Earlier builds: nexHEN ELF payload loading a kernel from `EFI-SYSTEM` | Current build: ps4-abl (A/B, AVB, bootloader mode, recovery, fastbootd), host-tested |
+| Kernel | Linux `7.3.0` (`#17` on Slim, `#18` on Aeolia) with SAMU/JailStation CCP, 7.3.4 GPU backports, `EXTCON_DISP_HDMI`, calibrated Liverpool audio DTO (`3,192,374 kHz`), HDMI line-0 VSYNC resync, `ia32_emulation=true`, KVM/vsock | Current prebuilt `#19`: `sha256: 937269de...` |
 | Graphics & Display | Hardware-accelerated RADV Vulkan 1.3 + RadeonSI GLES with Liverpool GCN2 fixes (smooth 3D Minecraft Bedrock); Composer3 `INTERNAL` display with headless HDMI unplug standby & zero top-line wrap | 0 SurfaceFlinger crashes |
 | Apps & ABI | x86-64 + Digitalis `arm64-v8a` native bridge (+ ARM32 `libbinder_ndk` trampolines & opt-in 32-bit native bridge config); default-enabled AVF Linux Terminal (`crosvm`) | Full Play Store feature set |
-| Desktop | OpenBook + Ruby Home, taskbar, app drawer, `IDesktopMode` 13-20, drag-and-drop (`DragEvent.getInputSource`/`getMetaState`, `ClipData.containsContentUri`), `UserProperties` switcher, Login `knownSigner`, stay-awake timeout | Zero Launcher / Login crashes |
-| Audio, BT & SELinux | Crystal-clear external HDMI audio (`ROUTE_ID_HDMI` / `External Device` @ `44100 Hz` on TV & capture card), Bluetooth (`hci0` UP, `0` `SNIFF_SUBRATING` crashes, A2DP/HID/GATT/BLE), SELinux `Enforcing` + AVB `Flags: 0` | `sysfs_extcon` + `ps4_bluetooth.te` |
+| Desktop | OpenBook + Ruby Home, taskbar, app drawer, `IDesktopMode` 13-20, drag-and-drop, `UserProperties` switcher, Login `knownSigner`, stay-awake timeout | Ruby preinstalled apps staged from a SHA-256 lock |
+| Audio, BT & SELinux | External HDMI audio (`ROUTE_ID_HDMI` / `External Device` @ `44100 Hz` on TV & capture card), Bluetooth (`hci0` UP, A2DP/HID/GATT/BLE), SELinux `Enforcing` + AVB `Flags: 0` | `sysfs_extcon` + `ps4_bluetooth.te` |
+
+**USB:** the PS4's USB controllers are host-only, so adb and fastboot run over
+the network, not a USB cable.
 
 **Development only.** This is an engineering build with private inputs (Ruby
 17068098 signed APKs, firmware blobs, and optional operator ADB public key).

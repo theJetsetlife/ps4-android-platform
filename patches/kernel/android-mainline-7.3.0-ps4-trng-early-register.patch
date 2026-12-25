@@ -1,0 +1,76 @@
+ps4-trng: register as soon as SAMU answers
+
+The driver waited a fixed 30 s before its first SAMU request, so the hwrng
+appeared at about 32 s. Android's prng_seeder reads the hwrng once at
+early-init (about 7.7 s) and stops for good when none is registered
+("HWRNG read failed ... No such device"). AMDGPU sets up the SAMU VMID at
+about 5 s. Retry every 100 ms while SAMU defers (up to 60 s), and retry a
+real failure at most five times, 2 s apart, because each failed SAMU probe
+faults VMID 15 by design.
+
+diff --git a/drivers/ps4/ps4-trng.c b/drivers/ps4/ps4-trng.c
+index 84277d283..d746ebd45 100644
+--- a/drivers/ps4/ps4-trng.c
++++ b/drivers/ps4/ps4-trng.c
+@@ -9,7 +9,17 @@
+ #include <asm/ps4.h>
+ 
+ #define PS4_TRNG_CHUNK		16
+-#define PS4_TRNG_DELAY_SEC	30
++/*
++ * SAMU answers once AMDGPU has set up its VMID (about 5 s into boot).
++ * Android's prng_seeder reads the hwrng once at early-init (about 7 s) and
++ * gives up for good if none is registered, so poll for SAMU instead of
++ * waiting a fixed time. Each failed SAMU probe faults VMID 15 on purpose,
++ * so real failures are retried only a few times.
++ */
++#define PS4_TRNG_DEFER_MS	100
++#define PS4_TRNG_DEFER_MAX	600	/* 60 s for AMDGPU to come up */
++#define PS4_TRNG_RETRY_MS	2000
++#define PS4_TRNG_RETRY_MAX	5
+ 
+ static int ps4_trng_read(struct hwrng *rng, void *data, size_t max, bool wait)
+ {
+@@ -26,12 +36,29 @@ static struct hwrng ps4_trng = {
+ 	.quality = 900,
+ };
+ 
++static unsigned int ps4_trng_defers, ps4_trng_retries;
++
++static void ps4_trng_register(struct work_struct *work);
++static DECLARE_DELAYED_WORK(ps4_trng_work, ps4_trng_register);
++
+ static void ps4_trng_register(struct work_struct *work)
+ {
+ 	u8 probe[PS4_TRNG_CHUNK];
+ 	int ret;
+ 
+ 	ret = ps4_samu_rng(probe, sizeof(probe));
++	if (ret == -EPROBE_DEFER && ++ps4_trng_defers < PS4_TRNG_DEFER_MAX) {
++		schedule_delayed_work(&ps4_trng_work,
++				      msecs_to_jiffies(PS4_TRNG_DEFER_MS));
++		return;
++	}
++	if (ret && ret != -EPROBE_DEFER &&
++	    ++ps4_trng_retries < PS4_TRNG_RETRY_MAX) {
++		pr_warn("samu rng request failed: %d, retrying\n", ret);
++		schedule_delayed_work(&ps4_trng_work,
++				      msecs_to_jiffies(PS4_TRNG_RETRY_MS));
++		return;
++	}
+ 	if (ret) {
+ 		pr_err("samu rng request failed: %d\n", ret);
+ 		return;
+@@ -44,11 +71,9 @@ static void ps4_trng_register(struct work_struct *work)
+ 		pr_info("registered with the hwrng core\n");
+ }
+ 
+-static DECLARE_DELAYED_WORK(ps4_trng_work, ps4_trng_register);
+-
+ static int __init ps4_trng_init(void)
+ {
+-	schedule_delayed_work(&ps4_trng_work, PS4_TRNG_DELAY_SEC * HZ);
++	schedule_delayed_work(&ps4_trng_work, 0);
+ 	return 0;
+ }
+ late_initcall(ps4_trng_init);

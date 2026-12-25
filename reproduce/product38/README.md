@@ -53,7 +53,16 @@ All patch checksums are locked in [patches.sha256](patches.sha256) and checked b
 - `permissions/ps4_core_hardware.xml`: Vulkan 1.3 / Level 1 / Compute 0, OpenGL ES AEP,
   touchscreen/game_controls/verified_boot, microphone, and network location features for Play Store compatibility.
 - `kernel/ps4-mainline-virt.config`, `kernel/ps4-mainline-7.3.config`, and
-  `kernel/prebuilt-7.3/bzImage`: Linux 7.3.0 kernel configuration (`CONFIG_EXTCON=y`) and prebuilt (`#17`).
+  `kernel/prebuilt-7.3/bzImage`: Linux 7.3.0 kernel configuration (`CONFIG_EXTCON=y`) and prebuilt (`#19`, patches 1-9).
+- `init.recovery.ps4.rc`, `BoardConfig.mk` and `ps4_android.mk`: kernel-less 32 MiB
+  recovery with `adbd` (5555) and `fastbootd` over TCP (5554), booted by ps4-abl;
+  `misc` in `fstab.android-desktop` and `sepolicy/file_contexts`.
+- `health/main.cpp`: battery capacity 100 on a console without a battery
+  (no low-battery warning in Setup).
+- `media_codecs.xml` and `init.ps4-browser-flags.rc`: software AV1 off and a
+  Chrome/WebView GPU memory budget, so browser video plays as VP9 without drops.
+- `ruby/apps/` and `tools/stage_ruby_apps.py`: Ruby 17068098 preinstalled apps
+  and features, staged from a SHA-256 lock (inputs stay outside Git).
 
 ## Linux 7.3.0 kernel patch series
 
@@ -64,3 +73,7 @@ Applied in order on top of PS4 Linux 7.3.0 base commit `d43da64c7ce678a14384409d
 3. `patches/kernel/android-mainline-7.3.0-ps4-hdmi-iec958-unmute.patch`
 4. `patches/kernel/android-mainline-7.3.0-ps4-samu-jailstation.patch`
 5. `patches/kernel/android-mainline-7.3.0-ps4-bridge-hdmi-line0-resync.patch`
+6. `patches/kernel/android-mainline-7.3.0-ps4-bridge-aeolia-extcon-hdmi.patch`
+7. `patches/kernel/android-mainline-7.3.0-ps4-sky2-aeolia-phy-irq.patch`
+8. `patches/kernel/android-mainline-7.3.0-ps4-xhci-debugfs-bar-names.patch`
+9. `patches/kernel/android-mainline-7.3.0-ps4-trng-early-register.patch`

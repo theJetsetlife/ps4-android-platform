@@ -235,7 +235,28 @@ PRODUCT_BUILD_USERDATA_IMAGE := true
 PRODUCT_BUILD_BOOT_IMAGE := true
 PRODUCT_BUILD_INIT_BOOT_IMAGE := true
 PRODUCT_BUILD_VENDOR_BOOT_IMAGE := false
-PRODUCT_BUILD_RECOVERY_IMAGE := false
+PRODUCT_BUILD_RECOVERY_IMAGE := true
+
+# Recovery modules (base_vendor.mk, which normally lists them, is not
+# inherited; see above). fastbootd and the fastboot HAL serve
+# adb reboot fastboot. The PS4 has no USB device mode, so recovery runs adbd
+# and fastbootd over TCP (init.recovery.ps4.rc); ps4-abl hands recovery the
+# console's IPv4 address on the kernel command line.
+PRODUCT_PACKAGES += \
+    adbd.recovery \
+    cgroups.recovery.json \
+    init_second_stage.recovery \
+    ld.config.recovery.txt \
+    linker.recovery \
+    otacerts.recovery \
+    recovery \
+    servicemanager.recovery \
+    shell_and_utilities_recovery \
+    watchdogd.recovery \
+    fastbootd \
+    android.hardware.fastboot-service.example_recovery
+PRODUCT_COPY_FILES += \
+    device/sony/ps4/init.recovery.ps4.rc:$(TARGET_COPY_OUT_RECOVERY)/root/init.recovery.android-desktop.rc
 
 # Engineering bring-up only. Both services run in software, without a TEE.
 ifeq ($(TARGET_BUILD_VARIANT),eng)
@@ -250,7 +271,9 @@ PRODUCT_COPY_FILES += \
     device/sony/ps4/init.android-desktop.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.android-desktop.rc \
     device/sony/ps4/fstab.android-desktop:$(TARGET_COPY_OUT_RAMDISK)/first_stage_ramdisk/system/etc/fstab.android-desktop \
     device/sony/ps4/fstab.android-desktop:$(TARGET_COPY_OUT_SYSTEM)/etc/fstab.android-desktop \
-    device/sony/ps4/init.ps4-data-resize.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.ps4-data-resize.rc
+    device/sony/ps4/init.ps4-data-resize.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.ps4-data-resize.rc \
+    device/sony/ps4/init.ps4-browser-flags.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.ps4-browser-flags.rc \
+    device/sony/ps4/media_codecs.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs.xml
 
 # Mount only a verified private Ruby desktop input tree. A partial tree must
 # fail on the missing APKs instead of silently selecting a different launcher.
@@ -287,4 +310,13 @@ $(error Missing or altered Ruby 17068098 Google services)
 endif
 $(call inherit-product, vendor/sony/ps4/ruby-services/services.mk)
 endif
+endif
+
+# tools/stage_ruby_apps.py installs Ruby's preinstalled apps, features and
+# their permission files.
+ifneq ($(wildcard vendor/sony/ps4/ruby-apps/Android.bp),)
+ifneq ($(shell cd vendor/sony/ps4/ruby-apps && sha256sum -c 17068098-apps.sha256 >/dev/null && echo verified),verified)
+$(error Missing or altered Ruby 17068098 apps)
+endif
+$(call inherit-product, vendor/sony/ps4/ruby-apps/apps.mk)
 endif

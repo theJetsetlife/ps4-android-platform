@@ -1,0 +1,16 @@
+# Chrome and WebView read extra flags from /data/local/tmp on debuggable builds.
+# - Dav1dVideoDecoder off: Chrome stops advertising AV1, so sites such as
+#   YouTube serve VP9, which the Jaguar CPU decodes without dropping frames.
+# - force-gpu-mem-available-mb: Chrome cannot query GPU memory on this GPU and
+#   falls back to a small tile budget ("tile memory limits exceeded").
+# init may not create files in /data/local/tmp, so a shell-domain one-shot
+# service writes them, as the console service in init.rc runs in that domain.
+on post-fs-data && property:ro.debuggable=1
+    start ps4_browser_flags
+
+service ps4_browser_flags /system/bin/sh -c "echo '_ --disable-features=Dav1dVideoDecoder --force-gpu-mem-available-mb=1024' > /data/local/tmp/chrome-command-line && echo '_ --force-gpu-mem-available-mb=1024' > /data/local/tmp/webview-command-line"
+    user shell
+    group shell
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
