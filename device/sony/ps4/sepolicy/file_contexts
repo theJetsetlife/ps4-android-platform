@@ -31,9 +31,10 @@
 /dev/block/by-name/frp_persist u:object_r:frp_block_device:s0
 /dev/block/by-name/desktop_security_persist u:object_r:ps4_oemlock_block_device:s0
 # Read by ps4-abl-kexec, the reboot path (sepolicy_private/ps4_abl.te),
-# and written by update_engine during A/B OTA updates.
-/dev/block/by-name/(boot|init_boot|vendor_boot|vbmeta)_[ab] u:object_r:boot_block_device:s0
-/dev/block/by-name/recovery_[ab] u:object_r:recovery_block_device:s0
+# and written by update_engine during A/B OTA updates. Use -b (block device
+# only) so first-stage init does not attempt to relabel by-name tmpfs symlinks.
+/dev/block/by-name/(boot|init_boot|vendor_boot|vbmeta)_[ab] -b u:object_r:boot_block_device:s0
+/dev/block/by-name/recovery_[ab] -b u:object_r:recovery_block_device:s0
 /dev/block/zram0 u:object_r:swap_block_device:s0
 /(vendor|system/vendor)/bin/hw/android\.hardware\.security\.keymint-service\.nonsecure u:object_r:hal_keymint_default_exec:s0
 /(vendor|system/vendor)/bin/hw/android\.hardware\.oemlock-service\.ps4 u:object_r:hal_oemlock_ps4_exec:s0

@@ -88,6 +88,7 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.camera.external.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.external.xml
 PRODUCT_COPY_FILES += \
     device/sony/ps4/display_settings.xml:$(TARGET_COPY_OUT_VENDOR)/etc/display_settings.xml \
+    device/sony/ps4/fstab.android-desktop:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.android-desktop \
     device/sony/ps4/ueventd.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc
 
 PRODUCT_NAME := ps4_android
