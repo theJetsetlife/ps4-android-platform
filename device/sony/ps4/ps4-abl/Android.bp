@@ -7,14 +7,15 @@ package {
 }
 
 cc_defaults {
-    name: "ps4-abl-kexec-defaults",
+    name: "ps4-abl-core-defaults",
     srcs: [
-        "platform/linux/abl_linux.c",
         "src/avb_sysdeps.c",
         "src/boot.c",
         "src/bootconfig.c",
         "src/bootimg.c",
+        "src/fastboot.c",
         "src/gpt.c",
+        "src/menu.c",
         "src/misc.c",
         "src/util.c",
         "keys.c",
@@ -36,6 +37,14 @@ cc_defaults {
     ],
 }
 
+cc_defaults {
+    name: "ps4-abl-kexec-defaults",
+    defaults: ["ps4-abl-core-defaults"],
+    srcs: [
+        "platform/linux/abl_linux.c",
+    ],
+}
+
 // Android: started by init's shutdown trigger (ps4-abl-kexec.rc).
 cc_binary {
     name: "ps4-abl-kexec",
@@ -52,4 +61,16 @@ cc_binary {
     stem: "ps4-abl-kexec",
     recovery: true,
     init_rc: ["ps4-abl-kexec-recovery.rc"],
+}
+
+// Linux-hosted OEM bootloader mode (HDMI framebuffer UI + TCP Fastboot
+// is-userspace=no + exclusive kexec launcher), started in recovery ramdisk
+// when androidboot.ps4.bootloader_mode=1.
+cc_binary {
+    name: "ps4-abl-bootloader",
+    defaults: ["ps4-abl-core-defaults"],
+    srcs: [
+        "platform/linux/abl_bootloader.c",
+    ],
+    recovery: true,
 }

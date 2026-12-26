@@ -1,0 +1,235 @@
+# PS4 Android 17 Bootloader, Recovery, Fastboot, OEM Unlock & OTA Architecture
+
+This document describes the production-oriented Android 17 boot management,
+exclusive kexec handoff, Fastboot / FastbootD, OEM unlocking, Android Verified
+Boot (AVB), and A/B OTA update architecture for the PS4 Android Platform
+(targeting both **PS4 Fat CUH-1115A / Aeolia** and **PS4 Slim CUH-2215B / Baikal**).
+
+## 1. Exclusive kexec architecture
+
+A PlayStation 4 hardware reset always returns to Sony's Orbis OS. Therefore,
+every transition requiring a kernel replacement uses **Linux `kexec_file_load`**
+exclusively (no UEFI, no EDK2, no GRUB, no firmware reset fallback):
+
+- **Initial cold boot from Orbis:** `googlebook-loader-elf` embeds `ps4-abl`
+  (`platform/orbis/abl_orbis.c`), reads GPT + `misc` from `/dev/daN`, verifies
+  the active A/B slot with unmodified AOSP `libavb`, assembles kernel + ramdisk +
+  `bootconfig`, and kexecs into Linux.
+- **Every subsequent Android / Recovery / Bootloader / FastbootD / OTA reboot:**
+  1. Android (`PowerManager`, `ShutdownThread`, `adb reboot ...`), Recovery,
+     FastbootD, or `ps4-abl-bootloader` writes the target BCB to `misc` and
+     sets `sys.powerctl`.
+  2. `init` executes the `on shutdown` trigger, launching `ps4-abl-kexec` in
+     the dedicated `ps4_abl` SELinux domain (the sole domain carrying the
+     `kexec_loader` attribute).
+  3. `ps4-abl-kexec` flushes filesystems (`sync()`), reads `misc` (BCB +
+     `bootloader_control` + `abl_state` + `abl_diag`), verifies the destination
+     slot with `libavb`, stages kernel + ramdisk + `bootconfig` in memfds, and
+     loads them via `kexec_file_load`.
+  4. On `LINUX_REBOOT_CMD_RESTART` / `RESTART2`, the kernel executes
+     `kernel_kexec()` (never falling back to hardware reset: patch 12 halts with
+     `ps4: restart: STOP: ...` if no image is loaded).
+  5. Hardware quiescing before jump:
+     - **PS4 Fat (Aeolia):** `aeolia_shutdown()` disables all 8 southbridge
+       function MSI masks and MSI control (patch 11).
+     - **PS4 Slim (Baikal):** `baikal_shutdown()` disables PCI MSI/MSI-X and
+       clears bus mastering across all 8 Baikal southbridge PCI functions
+       (patch 13).
+     - **GPU (Liverpool / Gladius):** `amdgpu_drv.c` skips PM firmware unload on
+       `kexec_in_progress`, and `ps4_kexec_quiesce()` halts RLC, CP ME, CP MEC,
+       SDMA0/1, soft-resets GRBM/SRBM, and sets the PS4 LED to blue+white right
+       before the jump.
+
+## 2. Boot mode transition matrix (all 11 modes)
+
+| From \ To | Android System | Bootloader (`ps4-abl-bootloader`) | Recovery | FastbootD |
+| --- | --- | --- | --- | --- |
+| **System** | `adb reboot` / `PowerManager.reboot()` → kexec | `adb reboot bootloader` → BCB `bootonce-bootloader` → kexec (`bootloader_mode=1`) | `adb reboot recovery` → BCB `boot-recovery` → kexec | `adb reboot fastboot` → BCB `boot-recovery --fastboot` → kexec |
+| **Bootloader** | Menu "Start Android" / `fastboot reboot` / `fastboot continue` → kexec | Menu "Restart bootloader" / `fastboot reboot-bootloader` → kexec | Menu "Recovery mode" / `fastboot reboot-recovery` → kexec | Menu "FastbootD" / `fastboot reboot-fastboot` → kexec |
+| **Recovery** | Menu "Reboot system now" → kexec | Menu "Reboot to bootloader" → BCB `bootonce-bootloader` → kexec | `Reboot("recovery")` → kexec | Menu "Enter fastboot" (in-process AOSP switch or kexec) |
+| **FastbootD** | `fastboot reboot` → kexec | `fastboot reboot-bootloader` → BCB `bootonce-bootloader` → kexec | `fastboot reboot-recovery` / Menu "Enter recovery" → in-process or kexec | `fastboot reboot-fastboot` → kexec |
+
+Additional supported modes:
+- **ADB Sideload:** `adb reboot sideload` / `adb reboot sideload-auto-reboot` →
+  BCB `boot-recovery` + `--sideload` / `--sideload_auto_reboot` → kexec.
+- **Rescue Mode:** `adb reboot rescue` (via `patches/android17/init-reboot-rescue-target.patch`)
+  or Recovery "Enter rescue mode" or Bootloader menu "Rescue mode" → BCB
+  `boot-rescue` → kexec → `recovery --rescue` (`minadbd --rescue`).
+- **OTA Update Recovery:** BCB `boot-recovery` + `--update_package=...` → kexec.
+- **Factory Reset:** BCB `boot-recovery` + `--wipe_data` → kexec.
+- **Safe Mode:** `persist.sys.safemode=1` + `sys.powerctl=reboot,safemode` → kexec
+  preserving `androidboot.bootreason=reboot,safemode`.
+- **Power Off:** `sys.shutdown.requested=0*` loads no kexec image and executes
+  `LINUX_REBOOT_CMD_POWER_OFF`.
+
+## 3. Bootloader Fastboot vs Userspace FastbootD
+
+Because every PS4 USB controller (Aeolia, Belize, Baikal) is an xHCI **host-only**
+controller with no USB Device Controller (UDC), USB gadget mode is unavailable.
+Both Bootloader Fastboot and Userspace FastbootD serve the standard Android
+Fastboot TCP v1 (`FB01`) protocol over Ethernet on **TCP port 5554**
+(`fastboot -s tcp:<ps4-ip>`). Neither falsely advertises USB gadget transport.
+
+| Aspect | Bootloader Fastboot (`ps4-abl-bootloader`) | Userspace FastbootD (`fastbootd`) |
+| --- | --- | --- |
+| `getvar is-userspace` | `no` | `yes` |
+| Scope | Raw GPT partitions, A/B slot switching, `fastboot boot`, OEM lock/unlock, `oem` diagnostics | Dynamic/logical partitions inside `super`, `create-logical-partition`, `delete-logical-partition`, `resize-logical-partition`, `snapshot-update`, slot-aware flashing |
+| Lock-state source | `abl_state` in `misc` + `frp_persist` SHA-256 | `ro.boot.verifiedbootstate` (`green` vs `orange`) set by `ps4-abl` |
+| UI & Input | HDMI `/dev/fb0` OEM bootloader UI + `/dev/input/event*` (USB keyboard & DualShock 4/DualSense) | Native AOSP Recovery/FastbootD UI |
+
+## 4. OEM unlocking lifecycle & trust boundaries
+
+1. **Developer Options toggle (`OemLockService`):**
+   - Product sets `ro.oem_unlock_supported=1` and `ro.frp.pst=/dev/block/by-name/frp_persist`.
+   - `android.hardware.oemlock-service.ps4` (`hardware/ps4/oemlock/`) implements
+     AIDL `IOemLock` V1 and persists unlock eligibility in
+     `/dev/block/by-name/desktop_security_persist` (CRC32-protected `"POEM"` record).
+   - `OemLockService` simultaneously synchronizes the OEM unlock allowed bit to
+     `PersistentDataBlockService` (`/dev/block/by-name/frp_persist`, last byte,
+     protected by a full-partition SHA-256 digest and `0x19901873` marker).
+2. **Unlocking (`fastboot flashing unlock`):**
+   - `ps4-abl` reads and cryptographically verifies `frp_persist` SHA-256 +
+     marker + last byte (`get_unlock_ability` returns `1` only when allowed AND
+     a physical console input device is attached).
+   - Requires explicit on-console physical confirmation (USB keyboard / DualShock).
+   - Sets `ABL_FLAG_UNLOCKED | ABL_FLAG_WIPE_PENDING` in `misc`. Before Android
+     can boot again, `abl_decide()` writes `boot-recovery --wipe_data` so user
+     data is securely erased even if power is lost mid-transition.
+3. **Relocking (`fastboot flashing lock`):**
+   - Requires explicit physical confirmation.
+   - Runs strict locked AVB verification (`abl_verify_slot_locked()`) across the
+     active slot's `vbmeta`, `boot`, `init_boot`, and `recovery`. Relocking is
+     **rejected** if the installed boot chain cannot pass locked AVB.
+   - Sets `ABL_FLAG_WIPE_PENDING` and clears `ABL_FLAG_UNLOCKED`.
+4. **Separate critical partition lock:** `flashing lock_critical` /
+   `unlock_critical` honestly return `FAIL` because the PS4 removable USB SSD
+   has no hardware-isolated critical firmware partition boundary.
+5. **Reported properties:** `ro.boot.flash.locked`, `ro.boot.verifiedbootstate`,
+   `ro.boot.vbmeta.device_state`, `ro.oem_unlock_supported`.
+
+### Explicit security & trust limitations
+
+> [!WARNING]
+> **No hardware Root of Trust.** The PS4 Android platform boots from a Linux
+> kexec environment launched via an Orbis payload off a **removable USB 3.0 SSD**.
+> There are no programmable Android verified-boot eFuses, no hardware RPMB, no
+> TEE/StrongBox, and no hardware rollback counter storage.
+>
+> - AVB keys are embedded in `ps4-abl` and rollback indexes / lock state reside
+>   in `misc`, `frp_persist`, and `desktop_security_persist` on the removable SSD.
+> - An attacker with offline physical access to the SSD can modify partitions
+>   directly on another computer.
+> - AVB, dm-verity, SELinux Enforcing, and OEM lock policies therefore provide
+>   **runtime integrity, accidental-tamper detection, OTA authenticity, and
+>   Android-contract compliance**, NOT hardware-backed attestation or physical
+>   anti-tamper guarantees. Never claim hardware-backed Verified Boot or
+>   StrongBox attestation on this platform.
+
+## 5. A/B OTA architecture & bootloader update separation
+
+### Storage decision: Physical A/B inside 14 GiB dynamic `super`
+
+Audit of `tools/ps4-layout.sfdisk` and `device/sony/ps4/BoardConfig.mk`:
+- `super` is **14 GiB** (`BOARD_PS4_DYNAMIC_PARTITIONS_SIZE := 7,515,144,192`,
+  ~7 GiB per slot) while `system.img` is ~3.86 GiB.
+- Dedicated physical A/B slots already exist for `boot_a/b` (128 MiB),
+  `init_boot_a/b` (16 MiB), `recovery_a/b` (32 MiB), and `vbmeta_a/b` (8 MiB).
+- **Physical A/B (`AB_OTA_UPDATER := true`, `AB_OTA_PARTITIONS := boot init_boot
+  recovery system vbmeta`)** therefore fits both full slots simultaneously with
+  >6 GiB headroom, zero COW snapshot space exhaustion risk on `/data`, instant
+  rollback on boot failure, and zero first-stage `snapuserd` kexec latency.
+- `ps4-abl` still preserves and checks AOSP `merge_status` (`SNAPSHOTTED` /
+  `MERGING`) in `bootloader_control` and blocks unsafe Fastboot operations if
+  Virtual A/B snapshots are ever active.
+
+### Single authoritative boot-state contract
+
+`misc` offset 2048 (`struct bootloader_control`, magic `BCAB`, CRC32) is shared
+byte-for-byte (verified by `ps4-abl/tests/conformance.cc` against AOSP headers)
+between:
+- `ps4-abl` (Orbis payload, `ps4-abl-kexec`, `ps4-abl-bootloader`)
+- `com.android.hardware.boot` (AOSP AIDL Boot Control HAL in Android)
+- `android.hardware.boot-service.default_recovery` (AOSP AIDL Boot Control HAL in Recovery / FastbootD)
+- `update_engine`, `update_engine_sideload`, `update_verifier`, `bootctl`, and `vold` checkpointing.
+
+`ps4-abl` never prematurely marks a slot successful. After an OTA reboot via
+kexec, Android runs `update_verifier` (and `vold` checkpoint commit) on
+`sys.boot_completed=1`, calling `IBootControl::markBootSuccessful()`. If the
+new slot fails verification or crashes 7 times without marking successful,
+`ps4-abl` automatically rolls back to the previous viable slot.
+
+### Bootloader update separation
+
+- **OTA-managed (A/B redundant & automatically recoverable):** `boot` (Linux
+  7.3.0 kernel + kexec quiesce), `init_boot`, `recovery` (containing
+  `ps4-abl-kexec`, `ps4-abl-bootloader`, `recovery`, `fastbootd`,
+  `update_engine_sideload`), `system` (containing `ps4-abl-kexec`,
+  `Ps4SystemUpdater`, `update_engine`, `com.android.hardware.boot`), and `vbmeta`.
+  Every OTA writes ONLY to the inactive slot and never overwrites the working
+  slot's bootloader or recovery path.
+- **Outside OTA (manual host update):** The initial Orbis bootstrap payload
+  (`googlebook-loader-elf`) runs inside Orbis before Linux starts and does not
+  reside on the Android SSD. When updated, operators send the new `.elf` to the
+  PS4 payload loader (`port 9021`) independently of Android OTA.
+
+## 6. Settings integration & untrusted OTA distribution
+
+`Ps4SystemUpdater` (`device/sony/ps4/updater/`, privileged `system_ext` app)
+registers `android.settings.SYSTEM_UPDATE_SETTINGS` so **Settings → System →
+System update** launches it natively.
+
+External hosting — primary on Internet Archive under `@android-ota-updates`
+(`https://archive.org/details/@android-ota-updates`, default endpoint
+`https://archive.org/download/ps4-android17-ota/manifest-%s.json`), with
+optional fallback mirrors on a public Google Drive `OTA` folder
+(`--gdrive-full-id` / `--gdrive-inc-id`, normalized to
+`https://drive.usercontent.google.com/download?id=<ID>&export=download&confirm=t`
+with `text/html` quota/interstitial rejection) — is treated as **untrusted
+storage**:
+1. `manifest-<channel>.json` (`stable` / `beta` / `dev`) carries an RSA-4096
+   signature (`SHA256withRSA`) verified against the public key embedded in
+   `Ps4SystemUpdater`.
+2. Device/product/ABI compatibility, monotonic `build_utc` downgrade protection,
+   and monotonic `sequence` replay protection are enforced before download.
+3. Resumable HTTP/HTTPS download validates `206 Partial Content` + `Content-Range`,
+   falls back across configured mirrors, and checks full SHA-256 before passing
+   the uncompressed `payload.bin` offset/size and `payload_properties.txt` to
+   `android.os.UpdateEngine`.
+4. `update_engine` independently verifies the A/B payload cryptographic signature
+   against `/system/etc/security/otacerts.zip` before modifying the inactive slot.
+
+## 7. Release signing & eng-to-release key migration
+
+Release tooling lives in `tools/release/`:
+- `generate_release_keys.py`: generates offline RSA-4096 APK/OTA, AVB, and
+  manifest keys strictly outside Git.
+- `build_release_ota.py`: runs official AOSP `sign_target_files_apks` and
+  `ota_from_target_files` (full and incremental OTAs from retained previous
+  `target_files.zip`) and emits signed `manifest-<channel>.json`.
+- `verify_ota_artifact.py`: validates OTA ZIP structure (`CrAU` magic,
+  `ZIP_STORED` `payload.bin`, `ota-type=AB`) and manifest signatures/checksums.
+
+### Migration from `eng` (test-keys) to `userdebug`/`user` (`release-keys`)
+
+> [!IMPORTANT]
+> **In-place migration from `eng` test-keys to `release-keys` CANNOT safely
+> preserve `/data`.**
+>
+> Switching APK signing keys (`platform`, `releasekey`, `shared`, `media`,
+> `networkstack`) changes package signing certificates recorded in
+> `/data/system/packages.xml` and SELinux `mac_permissions.xml` `seinfo`
+> assignments, causing `PackageManagerService` signature mismatches and UID
+> conflicts on existing `/data`. In addition, switching `BOARD_AVB_KEY_PATH`
+> from AOSP `testkey_rsa4096.pem` to the offline release AVB key requires
+> updating the embedded key in `ps4-abl` simultaneously.
+>
+> **Required migration procedure:**
+> 1. Retain `eng` builds on the `dev` channel signed with test-keys for existing
+>    development SSDs.
+> 2. Transition to `release-keys` (`userdebug` or `user` build) via a clean
+>    initial installation (or factory reset) using a `ps4-abl` build carrying
+>    the release `avb_rsa4096.avbpubkey` and `Ps4SystemUpdater` carrying
+>    `manifest_rsa4096_pub.pem`.
+> 3. From that first `release-keys` build onward, all subsequent full and
+>    incremental OTAs preserve installed apps, accounts, settings, internal
+>    storage, encryption state, OEM unlock eligibility, and bootloader lock state.

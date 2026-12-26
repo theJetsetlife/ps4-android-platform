@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">System update</string>
+    <string name="default_ota_endpoint" translatable="false">https://archive.org/download/ps4-android17-ota/manifest-%s.json</string>
+    <string name="ota_manifest_pubkey_pem" translatable="false"></string>
+</resources>

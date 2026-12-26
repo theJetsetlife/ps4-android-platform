@@ -77,14 +77,26 @@ enum boot_target { TARGET_NORMAL, TARGET_RECOVERY, TARGET_BOOTLOADER };
  */
 #define MISC_STATE_OFFSET 8192
 #define MISC_STATE_SIZE 512
+#define MISC_DIAG_OFFSET 8704
+#define MISC_DIAG_SIZE 4096
 #define MISC_READ_SIZE (16 * 1024)
 #define ABL_STATE_MAGIC 0x4c424150u /* "PABL" */
 #define ABL_STATE_VERSION 1
+#define ABL_DIAG_MAGIC 0x474c4450u /* "PDLG" */
+#define ABL_DIAG_VERSION 1
+#define ABL_DIAG_LOG_MAX 3840
 #define ABL_FLAG_UNLOCKED 1u
 #define ABL_FLAG_WIPE_PENDING 2u
 #define ABL_ROLLBACK_SLOTS 32
 #define ABL_EXTRA_CMDLINE 224
 #define ABL_DEFAULT_VRAM_MB 3072
+
+/* Virtual A/B snapshot merge status values from AOSP boot_control_private.h */
+#define AB_MERGE_STATUS_NONE 0u
+#define AB_MERGE_STATUS_UNKNOWN 1u
+#define AB_MERGE_STATUS_SNAPSHOTTED 2u
+#define AB_MERGE_STATUS_MERGING 3u
+#define AB_MERGE_STATUS_CANCELLED 4u
 
 struct abl_state {
   uint32_t flags;
@@ -93,10 +105,47 @@ struct abl_state {
   char extra_cmdline[ABL_EXTRA_CMDLINE]; /* honoured only when unlocked */
 };
 
+/*
+ * Persistent boot and kexec diagnostic record stored in misc at offset 8704
+ * (4096 bytes, within the 2..16 KiB bootloader-reserved region):
+ *   0   "PDLG" (u32 LE)
+ *   4   version (1, u32 LE)
+ *   8   boot_count (u32 LE)
+ *   12  kexec_count (u32 LE)
+ *   16  last_target (u32 LE)
+ *   20  last_slot (i32 LE)
+ *   24  last_error (i32 LE)
+ *   28  reserved (u32 LE)
+ *   32  last_reason[64]
+ *   96  reserved2[156]
+ *   252 log_len (u32 LE)
+ *   256 log[3836] (NUL-terminated ring/tail of boot lines)
+ *   4092 crc32 over bytes 0..4091
+ */
+struct abl_diag {
+  uint32_t boot_count;
+  uint32_t kexec_count;
+  uint32_t last_target;
+  int32_t last_slot;
+  int32_t last_error;
+  char last_reason[64];
+  char log[3836];
+};
+
 /* ABL_EFORMAT on bad magic/version/CRC; *st is then the default (locked). */
 int abl_state_decode(const uint8_t raw[MISC_STATE_SIZE], struct abl_state *st);
 void abl_state_encode(const struct abl_state *st, uint8_t raw[MISC_STATE_SIZE]);
 void abl_state_default(struct abl_state *st);
+
+int abl_diag_decode(const uint8_t raw[MISC_DIAG_SIZE], struct abl_diag *dg);
+void abl_diag_encode(const struct abl_diag *dg, uint8_t raw[MISC_DIAG_SIZE]);
+void abl_diag_append(struct abl_diag *dg, const char *line);
+
+/* Returns 1 when Virtual A/B snapshot merge/pending state blocks unsafe writes. */
+static inline int ab_is_snapshot_active(const struct ab_ctrl *c) {
+  return c->merge_status == AB_MERGE_STATUS_SNAPSHOTTED ||
+         c->merge_status == AB_MERGE_STATUS_MERGING;
+}
 
 struct boot_choice {
   enum boot_target target;

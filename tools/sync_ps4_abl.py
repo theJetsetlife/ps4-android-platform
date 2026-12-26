@@ -18,7 +18,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 DEFAULT_DEST = REPO / "device/sony/ps4/ps4-abl"
 CORE = ["abl.h", "avb_sysdeps.c", "boot.c", "boot.h", "bootconfig.c", "bootconfig.h",
-        "bootimg.c", "bootimg.h", "gpt.c", "gpt.h", "misc.c", "misc.h", "util.c"]
+        "bootimg.c", "bootimg.h", "fastboot.c", "fastboot.h", "gpt.c", "gpt.h",
+        "menu.c", "menu.h", "misc.c", "misc.h", "util.c"]
 # Files in DEST that this tool does not own.
 KEEP = {"Android.bp", "ps4-abl-kexec.rc", "ps4-abl-kexec-recovery.rc", "README.md"}
 
@@ -53,6 +54,7 @@ def main():
 
     files = {f"src/{n}": abl / "src" / n for n in CORE}
     files["platform/linux/abl_linux.c"] = abl / "platform/linux/abl_linux.c"
+    files["platform/linux/abl_bootloader.c"] = abl / "platform/linux/abl_bootloader.c"
     files["keys.c"] = keys
     files["third_party/avb/LICENSE"] = avb / "LICENSE"
     files["third_party/avb/SHA256SUMS"] = avb / "SHA256SUMS"

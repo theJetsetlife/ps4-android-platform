@@ -2,12 +2,14 @@
 # was started by ps4-abl, init has written its request to misc by the time the
 # shutdown trigger runs; ps4-abl-kexec then makes the bootloader's decision and
 # loads the chosen kernel, which the kernel executes at the restart. For a
-# power-off it loads nothing. On failure it loads nothing and logs the reason:
-# the restart then returns to the PS4 system.
+# power-off it loads nothing. On failure it falls back to bootloader maintenance
+# mode whenever possible.
+#
+# Post-boot slot marking is owned exclusively by AOSP's update_verifier and
+# vold checkpoint commit through the AIDL Boot Control HAL
+# (com.android.hardware.boot), sharing misc offset 2048 with ps4-abl.
+on property:sys.boot_completed=1
+    exec_start update_verifier
+
 on shutdown && property:ro.boot.bootloader=ps4-abl
     exec - root root -- /system_ext/bin/ps4-abl-kexec ${sys.shutdown.requested:-1}
-
-# Android finished booting: mark the slot as booted successfully in misc, as
-# AOSP's boot control HAL does, so ps4-abl stops spending its tries.
-on property:sys.boot_completed=1 && property:ro.boot.bootloader=ps4-abl
-    exec - root root -- /system_ext/bin/ps4-abl-kexec --mark-successful

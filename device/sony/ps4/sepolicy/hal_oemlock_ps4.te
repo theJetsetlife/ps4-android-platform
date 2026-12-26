@@ -1,0 +1,13 @@
+# PS4 Android OEM Lock AIDL HAL (hardware/ps4/oemlock).
+# Persists OEM unlock eligibility in /dev/block/by-name/desktop_security_persist.
+type hal_oemlock_ps4, domain;
+hal_server_domain(hal_oemlock_ps4, hal_oemlock)
+
+type hal_oemlock_ps4_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(hal_oemlock_ps4)
+
+type ps4_oemlock_block_device, dev_type;
+
+allow hal_oemlock_ps4 block_device:dir search;
+allow hal_oemlock_ps4 tmpfs:lnk_file read;
+allow hal_oemlock_ps4 ps4_oemlock_block_device:blk_file rw_file_perms;

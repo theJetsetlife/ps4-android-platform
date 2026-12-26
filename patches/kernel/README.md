@@ -25,7 +25,7 @@ Applied in order on top of PS4 Linux `7.3.0` base commit
    `WiredAccessoryManager`, and calibrate Liverpool's `DENTIST` effective audio
    DTO VCO (`3,192,374 kHz`) to lock HDA DMA to exact wallclock rate.
 
-Patches 1-12 are locked in [reproduce/product38/patches.sha256](../../reproduce/product38/patches.sha256)
+Patches 1-13 are locked in [reproduce/product38/patches.sha256](../../reproduce/product38/patches.sha256)
 and verified by `python3 -B reproduce/check.py`.
 
 ## Patches 6-9 (prebuilt `#19`)
@@ -74,6 +74,14 @@ Both need `CONFIG_KEXEC_FILE=y`.
     (`#22`): a PS4 restart never falls back to a hardware reset, which would
     leave Android for the PS4 system. Without a loaded kernel, or if kexec
     fails, the kernel prints `ps4: restart: STOP: ...` and halts.
+13. [android-mainline-7.3.0-ps4-kexec-baikal-and-quiesce.patch](android-mainline-7.3.0-ps4-kexec-baikal-and-quiesce.patch)
+    (`#23`): adds `baikal_shutdown()` in `drivers/ps4/sb-baikal.c` to disable
+    PCI MSI/MSI-X and clear bus mastering across all eight Baikal southbridge
+    functions during `kexec_in_progress`, matching Aeolia's kexec quiescing for
+    PS4 Slim (CUH-2215B), and logs the active GPU PCI ID in
+    `arch/x86/platform/ps4/kexec.c`. Compiled cleanly into `#23` (`bzImage`
+    SHA-256 `79376622ceb95e85d479fb8a270122a33e5b9651ba0b4b10fc9f00612720ba85`);
+    physical Baikal kexec validation remains open.
 
 The original PS4 (Aeolia) also needs `initcall_blacklist=mwifiex_sdio_init` on the
 kernel command line (set in `device/sony/ps4/BoardConfig.mk`): the built-in

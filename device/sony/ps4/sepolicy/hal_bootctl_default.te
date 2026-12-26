@@ -1,0 +1,5 @@
+# AOSP AIDL Boot Control HAL (com.android.hardware.boot) accessing /misc
+# through /dev/block/by-name links created by first-stage init on tmpfs.
+allow hal_bootctl_default tmpfs:lnk_file read;
+allow hal_bootctl_default boot_block_device:blk_file getattr;
+allow hal_bootctl_default proc_bootconfig:file r_file_perms;

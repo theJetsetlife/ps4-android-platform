@@ -11,10 +11,11 @@
 #include "misc.h"
 
 #define ABL_CMDLINE_MAX 4096
+#define ABL_VERSION_STRING "ps4-abl-2.0"
 
-/* Facts the payload learned about the console (all optional). */
+/* Facts the payload or running kernel learned about the console (all optional). */
 struct abl_facts {
-  const char *model;       /* e.g. "CUH-1115A" */
+  const char *model;       /* e.g. "CUH-1115A" or "CUH-2215B" */
   const char *southbridge; /* "aeolia", "belize", "baikal" */
   unsigned fw_version;     /* e.g. 900 */
   /* Extra kernel arguments for recovery only, e.g. the console's address as
@@ -24,6 +25,12 @@ struct abl_facts {
   /* Kernel arguments the bootloader itself adds to every boot, locked or
    * not: only a development payload's netconsole target. NULL: none. */
   const char *debug_cmdline;
+  /* Explicit bootreason override (e.g. "reboot,ota", "reboot,bootloader").
+   * NULL: derived from boot_choice / BCB. */
+  const char *boot_reason;
+  /* When non-zero, boot recovery ramdisk into Linux-hosted ps4-abl-bootloader
+   * mode (sets androidboot.ps4.bootloader_mode=1). */
+  int bootloader_mode;
 };
 
 /* Trusted AVB public keys (avbtool extract_public_key format). */
@@ -41,6 +48,7 @@ struct abl_ctx {
   struct ab_ctrl ctrl;
   struct bcb bcb;
   struct abl_state state;
+  struct abl_diag diag;
   const struct abl_key *keys;
   unsigned nkeys;
   struct abl_facts facts;
@@ -52,8 +60,9 @@ struct abl_boot {
   enum boot_target target;
   int slot;
   enum abl_vbstate vbstate;
-  const uint8_t *kernel; /* bzImage; points into avb data */
+  const uint8_t *kernel; /* bzImage; points into avb data or owned_kernel */
   size_t kernel_size;
+  uint8_t *owned_kernel; /* malloc'd kernel buffer for fastboot boot */
   uint8_t *initrd;       /* malloc'd: vendor + generic ramdisks + bootconfig */
   size_t initrd_size;
   char cmdline[ABL_CMDLINE_MAX];
@@ -61,8 +70,8 @@ struct abl_boot {
   void *avb_data;        /* AvbSlotVerifyData, owns kernel */
 };
 
-/* Read GPT, misc (BCB, A/B control, ps4-abl state). Repairs a missing or
- * corrupt A/B control in memory (written on the next misc commit). */
+/* Read GPT, misc (BCB, A/B control, ps4-abl state, diagnostic log). Repairs a
+ * missing or corrupt A/B control in memory (written on the next misc commit). */
 int abl_open(struct abl_ctx *c, const struct abl_disk *d,
              const struct abl_key *keys, unsigned nkeys,
              const struct abl_facts *facts);
@@ -78,6 +87,11 @@ int abl_open_parts(struct abl_ctx *c, const struct abl_disk *d, const struct gpt
  * (BCB command, A/B control, ps4-abl state). */
 int abl_commit_misc(struct abl_ctx *c, int bcb, int ctrl, int state);
 
+/* Persist the diagnostic log record in misc. */
+int abl_commit_diag(struct abl_ctx *c);
+void abl_diag_record(struct abl_ctx *c, const char *event, int slot,
+                     enum boot_target target, int err);
+
 /*
  * Decide and load. For TARGET_BOOTLOADER nothing is loaded: the caller runs
  * the bootloader menu, then calls abl_load(TARGET_NORMAL or _RECOVERY).
@@ -85,11 +99,26 @@ int abl_commit_misc(struct abl_ctx *c, int bcb, int ctrl, int state);
  */
 int abl_decide(struct abl_ctx *c, struct boot_choice *ch);
 int abl_load(struct abl_ctx *c, enum boot_target t, int slot, struct abl_boot *b);
+/* Load an in-memory Android boot image (fastboot boot; unlocked only). */
+int abl_load_memory_boot(struct abl_ctx *c, const uint8_t *img, size_t img_len,
+                         int slot, struct abl_boot *b);
 void abl_boot_free(struct abl_boot *b);
+
+/* Verify that `slot` passes strict LOCKED AVB verification (normal + recovery)
+ * before permitting a bootloader relock. */
+int abl_verify_slot_locked(struct abl_ctx *c, int slot);
+
+/* Read AOSP PersistentDataBlock (frp_persist / frp) SHA-256 digest, marker
+ * (0x19901873), and trailing OEM-unlock-allowed byte. Fail-closed (0). */
+int abl_frp_unlock_allowed(struct abl_ctx *c, int *allowed_out);
 
 /* Make slot the active one (as libboot_control SetActiveBootSlot) and
  * write the A/B control. */
 int abl_set_active(struct abl_ctx *c, int slot);
+
+/* Write a BCB command ("boot-recovery", "boot-rescue", "bootonce-bootloader",
+ * etc.) + optional recovery args into misc. */
+int abl_set_bcb_command(struct abl_ctx *c, const char *command, const char *args);
 
 /* Write a recovery request into the BCB ("boot-recovery" + args such as
  * "recovery\n--fastboot\n") and to misc. */

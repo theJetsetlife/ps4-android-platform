@@ -99,7 +99,7 @@ static void stop(const char *fmt, ...) {
 static const char *const wanted[] = {
     "misc",          "boot_a",        "boot_b",     "init_boot_a", "init_boot_b",
     "vendor_boot_a", "vendor_boot_b", "vbmeta_a",   "vbmeta_b",    "recovery_a",
-    "recovery_b",
+    "recovery_b",    "frp_persist",
 };
 #define NWANTED (sizeof wanted / sizeof wanted[0])
 #define SS 512u
@@ -326,6 +326,7 @@ static int memfd_with(const char *name, const void *data, size_t len) {
 }
 
 static int kexec_load_boot(const struct abl_boot *b) {
+  sync();
   int kfd = memfd_with("ps4-abl-kernel", b->kernel, b->kernel_size);
   int ifd = b->initrd_size ? memfd_with("ps4-abl-initrd", b->initrd, b->initrd_size) : -1;
   if (kfd < 0 || (b->initrd_size && ifd < 0)) {
@@ -464,12 +465,63 @@ int main(int argc, char **argv) {
   char debug[512] = "";
   if (nc)
     snprintf(debug, sizeof debug, "%s%s%s", nc, ip ? " " : "", ip ? ip : "");
-  struct abl_facts facts = {model, sb, fw ? (unsigned)strtoul(fw, NULL, 10) : 0, ip,
-                            nc ? debug : NULL};
+  char reason_buf[64] = "";
+  if (request[0] == '1' && request[1]) {
+    snprintf(reason_buf, sizeof reason_buf, "reboot,%s", request + 1);
+  }
+  struct abl_facts facts = {
+      .model = model,
+      .southbridge = sb,
+      .fw_version = fw ? (unsigned)strtoul(fw, NULL, 10) : 0,
+      .recovery_cmdline = ip,
+      .debug_cmdline = nc ? debug : NULL,
+      .boot_reason = reason_buf[0] ? reason_buf : NULL,
+      .bootloader_mode = 0,
+  };
 
   if (!open_parts(&ctx, dir, &facts)) {
     stop("STOP: the Android partitions (misc, boot_a, vbmeta_a) are not readable; nothing loaded");
     return 1;
+  }
+
+  /* Support in-memory boot image staged by ps4-abl-bootloader (`fastboot boot`). */
+  const char *boot_mem_path = NULL;
+  if (!dry_run && access("/tmp/ps4-fastboot-boot.img", R_OK) == 0)
+    boot_mem_path = "/tmp/ps4-fastboot-boot.img";
+
+  if (boot_mem_path) {
+    FILE *bf = fopen(boot_mem_path, "rb");
+    if (bf) {
+      fseek(bf, 0, SEEK_END);
+      long blen = ftell(bf);
+      fseek(bf, 0, SEEK_SET);
+      uint8_t *bbuf = (blen > 0 && blen <= (256l << 20)) ? malloc((size_t)blen) : NULL;
+      if (bbuf && fread(bbuf, 1, (size_t)blen, bf) == (size_t)blen) {
+        fclose(bf);
+        unlink(boot_mem_path);
+        int cur = 0;
+        for (unsigned i = 0; i < ctx.ctrl.nb_slot; i++)
+          if (!memcmp(ctx.ctrl.slot_suffix, ab_suffix((int)i), 3))
+            cur = (int)i;
+        int mr = abl_load_memory_boot(&ctx, bbuf, (size_t)blen, cur, &boot);
+        free(bbuf);
+        if (mr == ABL_OK) {
+          ctx.diag.kexec_count++;
+          abl_diag_record(&ctx, "kexec -> fastboot boot", boot.slot, TARGET_NORMAL, ABL_OK);
+          abl_commit_diag(&ctx);
+          if (kexec_load_boot(&boot))
+            return 1;
+          log_info("fastboot boot image loaded (orange, kernel %zu, initrd %zu)",
+                   boot.kernel_size, boot.initrd_size);
+          return 0;
+        }
+        stop("fastboot boot image rejected (%s); falling back to normal decision",
+             abl_strerror(mr));
+      } else {
+        free(bbuf);
+        fclose(bf);
+      }
+    }
   }
 
   struct boot_choice ch;
@@ -479,55 +531,81 @@ int main(int argc, char **argv) {
     return 1;
   }
   enum boot_target t = ch.target;
-  /* The bootloader menu needs the PS4 system's screen and network, which are
-   * gone once Android has run. Its fastboot is fastbootd in recovery. */
+  if (!ctx.facts.boot_reason && ch.reason)
+    ctx.facts.boot_reason = ch.reason;
+
+  /*
+   * Bootloader mode under Linux: kexec into the verified recovery kernel +
+   * ramdisk with androidboot.ps4.bootloader_mode=1. init.recovery.ps4.rc then
+   * launches ps4-abl-bootloader (genuine OEM bootloader UI + TCP fastboot
+   * is-userspace=no), keeping kexec as the exclusive kernel-loading path.
+   */
   if (t == TARGET_BOOTLOADER) {
-    log_info("bootloader requested: no bootloader screen after Android; starting fastbootd in recovery");
-    r = abl_request_recovery(&ctx, "recovery\n--fastboot\n");
-    if (r) {
-      stop("STOP: cannot record the fastbootd request in misc (%s); nothing loaded",
-           abl_strerror(r));
-      return 1;
-    }
+    log_info("bootloader requested: loading Linux-hosted OEM bootloader mode (ps4-abl-bootloader)");
+    ctx.facts.bootloader_mode = 1;
+    ctx.facts.boot_reason = "bootloader";
     t = TARGET_RECOVERY;
   }
 
   for (;;) {
-    log_info("loading %s, slot %s%s",
-             t == TARGET_NORMAL ? "Android" : "recovery", ab_suffix(ch.slot),
-             t == TARGET_RECOVERY && strstr(ctx.bcb.recovery, "--fastboot") ? " (fastbootd)" : "");
+    const char *mode_label = ctx.facts.bootloader_mode
+                                 ? "bootloader"
+                                 : (t == TARGET_NORMAL ? "Android" : "recovery");
+    log_info("loading %s, slot %s%s", mode_label, ab_suffix(ch.slot),
+             !ctx.facts.bootloader_mode && t == TARGET_RECOVERY &&
+                     (!strcmp(ctx.bcb.command, "boot-fastboot") ||
+                      strstr(ctx.bcb.recovery, "--fastboot"))
+                 ? " (fastbootd)"
+                 : (!ctx.facts.bootloader_mode && t == TARGET_RECOVERY &&
+                            (!strcmp(ctx.bcb.command, "boot-rescue") ||
+                             strstr(ctx.bcb.recovery, "--rescue"))
+                        ? " (rescue)"
+                        : ""));
     r = abl_load(&ctx, t, ch.slot, &boot);
     if (r == ABL_OK)
       break;
     if (r == ABL_ENOMEM || r == ABL_EIO || t == TARGET_RECOVERY) {
-      stop("STOP: %s not loaded: %s; nothing loaded",
-           t == TARGET_NORMAL ? "Android" : "recovery", abl_strerror(r));
+      abl_diag_record(&ctx, "load failed", ch.slot, t, r);
+      abl_commit_diag(&ctx);
+      stop("STOP: %s not loaded: %s; nothing loaded", mode_label, abl_strerror(r));
       return 1;
     }
-    /* Android does not verify: the payload would show the bootloader menu.
-     * Here that is fastbootd in recovery, so the slot can be reflashed. */
-    stop("Android cannot boot (%s); starting fastbootd in recovery", abl_strerror(r));
-    if ((r = abl_request_recovery(&ctx, "recovery\n--fastboot\n"))) {
-      stop("STOP: cannot record the fastbootd request in misc (%s); nothing loaded",
-           abl_strerror(r));
-      return 1;
-    }
+    /* Android cannot boot: fall back to Linux-hosted OEM bootloader mode so
+     * diagnostics and TCP Fastboot remain usable without a cold boot. */
+    stop("Android cannot boot (%s); entering bootloader maintenance mode", abl_strerror(r));
+    abl_diag_record(&ctx, "android load failed -> bootloader", ch.slot, t, r);
+    ctx.facts.bootloader_mode = 1;
+    ctx.facts.boot_reason = "bootloader,load_failed";
     t = TARGET_RECOVERY;
   }
+
+  ctx.diag.kexec_count++;
+  abl_diag_record(&ctx, ctx.facts.bootloader_mode
+                            ? "kexec -> bootloader"
+                            : (t == TARGET_NORMAL ? "kexec -> android"
+                                                  : "kexec -> recovery"),
+                  boot.slot, ctx.facts.bootloader_mode ? TARGET_BOOTLOADER : t,
+                  ABL_OK);
+  abl_commit_diag(&ctx);
 
   if (boot.vbstate == VB_ORANGE)
     stop("ORANGE state: the bootloader is unlocked; the software is not verified");
   if (dry_run) {
-    printf("target %s slot %s vbstate %s kernel %zu initrd %zu\ncmdline %s\n",
-           t == TARGET_NORMAL ? "android" : "recovery", ab_suffix(ch.slot),
+    printf("target %s slot %s vbstate %s kernel %zu initrd %zu reason %s\ncmdline %s\n",
+           ctx.facts.bootloader_mode ? "bootloader"
+                                     : (t == TARGET_NORMAL ? "android" : "recovery"),
+           ab_suffix(boot.slot),
            boot.vbstate == VB_GREEN ? "green" : "orange", boot.kernel_size,
-           boot.initrd_size, boot.cmdline);
+           boot.initrd_size, ctx.facts.boot_reason ? ctx.facts.boot_reason : "reboot",
+           boot.cmdline);
     return 0;
   }
   if (kexec_load_boot(&boot))
     return 1;
   log_info("%s slot %s loaded (%s, kernel %zu, initrd %zu); the restart runs it",
-           t == TARGET_NORMAL ? "Android" : "recovery", ab_suffix(ch.slot),
+           ctx.facts.bootloader_mode ? "bootloader"
+                                     : (t == TARGET_NORMAL ? "Android" : "recovery"),
+           ab_suffix(boot.slot),
            boot.vbstate == VB_GREEN ? "green" : "orange", boot.kernel_size, boot.initrd_size);
   return 0;
 }

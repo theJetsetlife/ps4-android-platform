@@ -108,7 +108,31 @@ static int open_common(struct abl_ctx *c) {
   if (abl_state_decode(c->misc + MISC_STATE_OFFSET, &c->state))
     abl_log("misc: no ps4-abl state, defaults (locked, VRAM %u MiB)",
             c->state.vram_mb);
+  if (abl_diag_decode(c->misc + MISC_DIAG_OFFSET, &c->diag))
+    memset(&c->diag, 0, sizeof c->diag);
   return ABL_OK;
+}
+
+int abl_commit_diag(struct abl_ctx *c) {
+  abl_diag_encode(&c->diag, c->misc + MISC_DIAG_OFFSET);
+  return abl_part_write(c, "misc", MISC_DIAG_OFFSET,
+                        c->misc + MISC_DIAG_OFFSET, MISC_DIAG_SIZE);
+}
+
+void abl_diag_record(struct abl_ctx *c, const char *event, int slot,
+                     enum boot_target target, int err) {
+  char line[192];
+  c->diag.boot_count++;
+  c->diag.last_target = (uint32_t)target;
+  c->diag.last_slot = slot;
+  c->diag.last_error = err;
+  if (event) {
+    snprintf(c->diag.last_reason, sizeof c->diag.last_reason, "%s", event);
+  }
+  snprintf(line, sizeof line, "#%u slot=%s target=%u err=%d %s",
+           c->diag.boot_count, ab_suffix(slot), (unsigned)target, err,
+           event ? event : "");
+  abl_diag_append(&c->diag, line);
 }
 
 int abl_commit_misc(struct abl_ctx *c, int bcb, int ctrl, int state) {
@@ -137,12 +161,26 @@ int abl_commit_misc(struct abl_ctx *c, int bcb, int ctrl, int state) {
 static void set_bcb_recovery(struct abl_ctx *c, const char *args) {
   memset(c->misc, 0, MISC_BCB_SIZE);
   memcpy(c->misc, "boot-recovery", 13);
-  memcpy(c->misc + 64, args, strlen(args));
+  if (args)
+    memcpy(c->misc + 64, args, strlen(args));
   misc_read_bcb(c->misc, &c->bcb);
 }
 
+int abl_set_bcb_command(struct abl_ctx *c, const char *command, const char *args) {
+  if (!command || strlen(command) >= 32)
+    return ABL_EFORMAT;
+  if (args && strlen(args) >= 768)
+    return ABL_EFORMAT;
+  memset(c->misc, 0, MISC_BCB_SIZE);
+  memcpy(c->misc, command, strlen(command));
+  if (args && args[0])
+    memcpy(c->misc + 64, args, strlen(args));
+  misc_read_bcb(c->misc, &c->bcb);
+  return abl_commit_misc(c, 1, 0, 0);
+}
+
 int abl_request_recovery(struct abl_ctx *c, const char *args) {
-  if (strlen(args) >= 768)
+  if (!args || strlen(args) >= 768)
     return ABL_EFORMAT;
   set_bcb_recovery(c, args);
   return abl_commit_misc(c, 1, 0, 0);
@@ -172,11 +210,12 @@ int abl_decide(struct abl_ctx *c, struct boot_choice *ch) {
   }
 
   int r = ab_choose(&c->ctrl, &c->bcb, ch);
-  if (ch->target == TARGET_BOOTLOADER) {
-    misc_clear_command(c->misc); /* "bootonce" */
+  if (ch->target == TARGET_BOOTLOADER || !strcmp(c->bcb.command, "boot-quiescent")) {
+    misc_clear_command(c->misc); /* one-shot BCB commands */
     misc_read_bcb(c->misc, &c->bcb);
     abl_commit_misc(c, 1, 0, 0);
-    return ABL_OK;
+    if (ch->target == TARGET_BOOTLOADER)
+      return ABL_OK;
   }
   if (ch->ctrl_changed && abl_commit_misc(c, 0, 1, 0))
     return ABL_EIO; /* a try we cannot record must not be spent */
@@ -301,9 +340,11 @@ static void cl_add(struct cmdline *cl, const char *tok, size_t n) {
 /* Keys ps4-abl owns; any value from an image or libavb is replaced. */
 static const char *const owned_keys[] = {
     "androidboot.slot_suffix", "androidboot.force_normal_boot",
-    "androidboot.verifiedbootstate", "androidboot.bootreason",
-    "androidboot.ps4.model", "androidboot.ps4.southbridge",
-    "androidboot.ps4.fw", "androidboot.bootloader", NULL};
+    "androidboot.verifiedbootstate", "androidboot.flash.locked",
+    "androidboot.bootreason", "androidboot.ps4.model",
+    "androidboot.ps4.southbridge", "androidboot.ps4.fw",
+    "androidboot.ps4.bootloader_version", "androidboot.ps4.bootloader_mode",
+    "androidboot.bootloader", NULL};
 
 static int owned(const char *key, size_t n) {
   for (const char *const *k = owned_keys; *k; k++)
@@ -403,10 +444,117 @@ static int vendor_ramdisks(const AvbPartitionData *vb, enum boot_target t,
 }
 
 void abl_boot_free(struct abl_boot *b) {
+  free(b->owned_kernel);
   free(b->initrd);
   if (b->avb_data)
     avb_slot_verify_data_free(b->avb_data);
   memset(b, 0, sizeof *b);
+}
+
+static AvbIOResult op_locked_always(AvbOps *ops, bool *out) {
+  (void)ops;
+  *out = false;
+  return AVB_IO_RESULT_OK;
+}
+
+int abl_verify_slot_locked(struct abl_ctx *c, int slot) {
+  static const char *const req_normal[] = {"boot", "init_boot", "vendor_boot", NULL};
+  static const char *const req_recovery[] = {"boot", "recovery", "vendor_boot", NULL};
+  AvbOps ops;
+  AvbSlotVerifyData *d = NULL;
+
+  memset(&ops, 0, sizeof ops);
+  ops.user_data = c;
+  ops.read_from_partition = op_read;
+  ops.get_size_of_partition = op_size;
+  ops.validate_vbmeta_public_key = op_key;
+  ops.read_rollback_index = op_rb_read;
+  ops.write_rollback_index = op_rb_write;
+  ops.read_is_device_unlocked = op_locked_always;
+  ops.get_unique_guid_for_partition = op_guid;
+
+  AvbSlotVerifyResult vr = avb_slot_verify(
+      &ops, req_normal, ab_suffix(slot), AVB_SLOT_VERIFY_FLAGS_NONE,
+      AVB_HASHTREE_ERROR_MODE_RESTART_AND_INVALIDATE, &d);
+  if (d)
+    avb_slot_verify_data_free(d);
+  if (vr != AVB_SLOT_VERIFY_RESULT_OK) {
+    abl_log("avb: relock check failed for slot %s normal: %s", ab_suffix(slot),
+            avb_slot_verify_result_to_string(vr));
+    return ABL_EVERIFY;
+  }
+
+  /* Verify recovery if present in the slot as well. */
+  char rec_name[32];
+  snprintf(rec_name, sizeof rec_name, "recovery%s", ab_suffix(slot));
+  if (part(c, rec_name)) {
+    d = NULL;
+    vr = avb_slot_verify(
+        &ops, req_recovery, ab_suffix(slot), AVB_SLOT_VERIFY_FLAGS_NONE,
+        AVB_HASHTREE_ERROR_MODE_RESTART_AND_INVALIDATE, &d);
+    if (d)
+      avb_slot_verify_data_free(d);
+    if (vr != AVB_SLOT_VERIFY_RESULT_OK) {
+      abl_log("avb: relock check failed for slot %s recovery: %s", ab_suffix(slot),
+              avb_slot_verify_result_to_string(vr));
+      return ABL_EVERIFY;
+    }
+  }
+  return ABL_OK;
+}
+
+/*
+ * Verify AOSP PersistentDataBlockService partition (frp_persist or frp):
+ *   bytes 0..31:   SHA-256 of bytes 32..size-1
+ *   bytes 32..35:  0x19901873 (big-endian PARTITION_TYPE_MARKER)
+ *   byte  size-1:  oem_unlock_enabled (0 or 1)
+ */
+int abl_frp_unlock_allowed(struct abl_ctx *c, int *allowed_out) {
+  const char *frp_name = part(c, "frp_persist") ? "frp_persist"
+                         : part(c, "frp")       ? "frp"
+                                                : NULL;
+  *allowed_out = 0;
+  if (!frp_name)
+    return ABL_ENOENT;
+  const struct gpt_part *p = part(c, frp_name);
+  uint64_t size = gpt_size(c->disk, p);
+  if (size < 64 || size > (16ull << 20))
+    return ABL_EFORMAT;
+
+  uint8_t header[36];
+  if (abl_part_read(c, frp_name, 0, header, sizeof header))
+    return ABL_EIO;
+  uint32_t marker = ((uint32_t)header[32] << 24) | ((uint32_t)header[33] << 16) |
+                    ((uint32_t)header[34] << 8) | (uint32_t)header[35];
+  if (marker != 0x19901873u)
+    return ABL_EFORMAT;
+
+  uint8_t *chunk = malloc(65536);
+  if (!chunk)
+    return ABL_ENOMEM;
+  struct abl_sha256_ctx sha;
+  abl_sha256_init(&sha);
+  uint8_t last_byte = 0;
+  uint64_t off = 32;
+  while (off < size) {
+    size_t n = (size - off) > 65536 ? 65536 : (size_t)(size - off);
+    if (abl_part_read(c, frp_name, off, chunk, n)) {
+      free(chunk);
+      return ABL_EIO;
+    }
+    abl_sha256_update(&sha, chunk, n);
+    last_byte = chunk[n - 1];
+    off += n;
+  }
+  free(chunk);
+
+  uint8_t computed[32];
+  abl_sha256_final(&sha, computed);
+  if (memcmp(computed, header, 32) != 0)
+    return ABL_EVERIFY;
+
+  *allowed_out = (last_byte == 1) ? 1 : 0;
+  return ABL_OK;
 }
 
 static int load_slot_inner(struct abl_ctx *c, enum boot_target t, int slot,
@@ -541,7 +689,21 @@ static int load_slot_inner(struct abl_ctx *c, enum boot_target t, int slot,
     bootconfig_set(&bc, "androidboot.force_normal_boot", "1");
   bootconfig_set(&bc, "androidboot.verifiedbootstate",
                  b->vbstate == VB_GREEN ? "green" : "orange");
+  bootconfig_set(&bc, "androidboot.flash.locked", unlocked ? "0" : "1");
   bootconfig_set(&bc, "androidboot.bootloader", "ps4-abl");
+  bootconfig_set(&bc, "androidboot.ps4.bootloader_version", ABL_VERSION_STRING);
+  if (c->facts.bootloader_mode && t == TARGET_RECOVERY)
+    bootconfig_set(&bc, "androidboot.ps4.bootloader_mode", "1");
+  const char *reason = c->facts.boot_reason;
+  if (!reason || !reason[0]) {
+    if (c->facts.bootloader_mode)
+      reason = "bootloader";
+    else if (t == TARGET_RECOVERY)
+      reason = "recovery";
+    else
+      reason = "reboot";
+  }
+  bootconfig_set(&bc, "androidboot.bootreason", reason);
   if (c->facts.model)
     bootconfig_set(&bc, "androidboot.ps4.model", c->facts.model);
   if (c->facts.southbridge)
@@ -636,4 +798,120 @@ int abl_load(struct abl_ctx *c, enum boot_target t, int slot, struct abl_boot *b
     }
     slot = ch.slot;
   }
+}
+
+int abl_load_memory_boot(struct abl_ctx *c, const uint8_t *img, size_t img_len,
+                         int slot, struct abl_boot *b) {
+  if (!(c->state.flags & ABL_FLAG_UNLOCKED))
+    return ABL_EVERIFY;
+  struct boot_img bi;
+  if (boot_img_parse(img, img_len, img_len, &bi) != ABL_OK || !bi.kernel.size)
+    return ABL_EFORMAT;
+
+  memset(b, 0, sizeof *b);
+  b->target = TARGET_NORMAL;
+  b->slot = slot;
+  b->vbstate = VB_ORANGE;
+
+  b->owned_kernel = malloc(bi.kernel.size);
+  if (!b->owned_kernel)
+    return ABL_ENOMEM;
+  memcpy(b->owned_kernel, img + bi.kernel.off, bi.kernel.size);
+  b->kernel = b->owned_kernel;
+  b->kernel_size = bi.kernel.size;
+
+  /* Ramdisk: image's own if present, else fall back to slot's init_boot. */
+  uint8_t *slot_ib_buf = NULL;
+  const uint8_t *rd_ptr = NULL;
+  size_t rd_len = 0;
+  if (bi.ramdisk.size) {
+    rd_ptr = img + bi.ramdisk.off;
+    rd_len = bi.ramdisk.size;
+  } else {
+    char ib_name[32];
+    snprintf(ib_name, sizeof ib_name, "init_boot%s", ab_suffix(slot));
+    const struct gpt_part *ibp = part(c, ib_name);
+    if (ibp) {
+      uint64_t ibsz = gpt_size(c->disk, ibp);
+      if (ibsz <= (64ull << 20)) {
+        slot_ib_buf = malloc((size_t)ibsz);
+        struct boot_img ii;
+        if (slot_ib_buf &&
+            abl_part_read(c, ib_name, 0, slot_ib_buf, (size_t)ibsz) == ABL_OK &&
+            boot_img_parse(slot_ib_buf, (size_t)ibsz, ibsz, &ii) == ABL_OK &&
+            ii.ramdisk.size) {
+          rd_ptr = slot_ib_buf + ii.ramdisk.off;
+          rd_len = ii.ramdisk.size;
+        }
+      }
+    }
+  }
+  if (!rd_ptr || !rd_len) {
+    free(slot_ib_buf);
+    abl_boot_free(b);
+    return ABL_EFORMAT;
+  }
+
+  static struct bootconfig bc;
+  struct cmdline *cl = calloc(1, sizeof *cl);
+  if (!cl) {
+    free(slot_ib_buf);
+    abl_boot_free(b);
+    return ABL_ENOMEM;
+  }
+  bootconfig_init(&bc);
+  int r = split_cmdline(bi.cmdline, cl, &bc);
+  if (!r && c->facts.debug_cmdline)
+    r = split_cmdline(c->facts.debug_cmdline, cl, &bc);
+  if (!r && c->state.extra_cmdline[0])
+    r = split_cmdline(c->state.extra_cmdline, cl, &bc);
+  if (!r)
+    cl_add(cl, "bootconfig", 10);
+  if (r || cl->overflow) {
+    free(cl);
+    free(slot_ib_buf);
+    abl_boot_free(b);
+    return r ? r : ABL_ENOSPC;
+  }
+
+  bootconfig_set(&bc, "androidboot.slot_suffix", ab_suffix(slot));
+  bootconfig_set(&bc, "androidboot.force_normal_boot", "1");
+  bootconfig_set(&bc, "androidboot.verifiedbootstate", "orange");
+  bootconfig_set(&bc, "androidboot.flash.locked", "0");
+  bootconfig_set(&bc, "androidboot.vbmeta.device_state", "unlocked");
+  bootconfig_set(&bc, "androidboot.bootloader", "ps4-abl");
+  bootconfig_set(&bc, "androidboot.ps4.bootloader_version", ABL_VERSION_STRING);
+  bootconfig_set(&bc, "androidboot.bootreason", "fastboot");
+  if (c->facts.model)
+    bootconfig_set(&bc, "androidboot.ps4.model", c->facts.model);
+  if (c->facts.southbridge)
+    bootconfig_set(&bc, "androidboot.ps4.southbridge", c->facts.southbridge);
+  if (c->facts.fw_version) {
+    char fw[16];
+    snprintf(fw, sizeof fw, "%u", c->facts.fw_version);
+    bootconfig_set(&bc, "androidboot.ps4.fw", fw);
+  }
+  memcpy(b->cmdline, cl->s, cl->len + 1);
+  free(cl);
+
+  size_t aligned = abl_align_up(rd_len, 4);
+  size_t cap = aligned + BOOTCONFIG_MAX + 64;
+  b->initrd = malloc(cap);
+  if (!b->initrd) {
+    free(slot_ib_buf);
+    abl_boot_free(b);
+    return ABL_ENOMEM;
+  }
+  memcpy(b->initrd, rd_ptr, rd_len);
+  for (size_t i = rd_len; i < aligned; i++)
+    b->initrd[i] = 0;
+  free(slot_ib_buf);
+
+  b->initrd_size = bootconfig_append(&bc, b->initrd, aligned, cap);
+  if (!b->initrd_size) {
+    abl_boot_free(b);
+    return ABL_ENOSPC;
+  }
+  b->vram_mb = c->state.vram_mb;
+  return ABL_OK;
 }

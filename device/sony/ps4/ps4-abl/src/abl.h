@@ -64,6 +64,17 @@ static inline size_t abl_strnlen(const char *s, size_t max) {
 /* CRC-32 (IEEE 802.3, reflected 0xEDB88320), as GPT and libboot_control use. */
 uint32_t abl_crc32(uint32_t crc, const void *buf, size_t len);
 
+/* SHA-256 (FIPS 180-4) for FRP persistent data block digest verification. */
+struct abl_sha256_ctx {
+  uint32_t state[8];
+  uint64_t bitcount;
+  uint8_t buf[64];
+  size_t buflen;
+};
+void abl_sha256_init(struct abl_sha256_ctx *ctx);
+void abl_sha256_update(struct abl_sha256_ctx *ctx, const void *data, size_t len);
+void abl_sha256_final(struct abl_sha256_ctx *ctx, uint8_t digest[32]);
+
 /*
  * Block device. Offsets and lengths are in bytes; the implementation turns
  * them into sector I/O. write may be NULL for a read-only device.

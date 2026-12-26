@@ -27,11 +27,17 @@
 /dev/block/by-name/userdata u:object_r:userdata_block_device:s0
 /dev/block/by-name/metadata u:object_r:metadata_block_device:s0
 /dev/block/by-name/misc u:object_r:misc_block_device:s0
-# Read by ps4-abl-kexec, the reboot path (sepolicy_private/ps4_abl.te).
+/dev/block/by-name/super u:object_r:super_block_device:s0
+/dev/block/by-name/frp_persist u:object_r:frp_block_device:s0
+/dev/block/by-name/desktop_security_persist u:object_r:ps4_oemlock_block_device:s0
+# Read by ps4-abl-kexec, the reboot path (sepolicy_private/ps4_abl.te),
+# and written by update_engine during A/B OTA updates.
 /dev/block/by-name/(boot|init_boot|vendor_boot|vbmeta)_[ab] u:object_r:boot_block_device:s0
 /dev/block/by-name/recovery_[ab] u:object_r:recovery_block_device:s0
 /dev/block/zram0 u:object_r:swap_block_device:s0
 /(vendor|system/vendor)/bin/hw/android\.hardware\.security\.keymint-service\.nonsecure u:object_r:hal_keymint_default_exec:s0
+/(vendor|system/vendor)/bin/hw/android\.hardware\.oemlock-service\.ps4 u:object_r:hal_oemlock_ps4_exec:s0
+/(vendor|system/vendor)/apex/com\.android\.hardware\.boot\.apex u:object_r:vendor_apex_file:s0
 
 # Extend the platform's /vendor/odm contexts to the nested system image.
 /system/vendor/odm/etc/selinux/odm_sepolicy\.cil u:object_r:sepolicy_file:s0

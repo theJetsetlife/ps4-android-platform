@@ -1,0 +1,32 @@
+init: write boot-rescue BCB command for adb reboot rescue
+
+Android 17 recovery_main.cpp already consumes BCB command "boot-rescue" to
+enter Rescue Mode (launching minadbd --rescue), and recovery's own
+REBOOT_RESCUE action writes "boot-rescue" directly. init/reboot.cpp handles
+bootloader, recovery, sideload, sideload-auto-reboot, fastboot, and quiescent,
+but omitted writing "boot-rescue" for `adb reboot rescue`.
+
+Handle reboot_target == "rescue" in HandlePowerctlMessage by writing
+"boot-rescue" to the BCB and routing through recovery so ps4-abl-kexec kexecs
+directly into Rescue Mode without a hardware reset.
+
+diff --git a/init/reboot.cpp b/init/reboot.cpp
+index c54b76e1f..93a84f320 100644
+--- a/init/reboot.cpp
++++ b/init/reboot.cpp
+@@ -1156,6 +1156,15 @@ void HandlePowerctlMessage(const std::string& command) {
+                     return;
+                 }
+                 reboot_target = "recovery";
++            } else if (reboot_target == "rescue") {
++                bootloader_message boot = {};
++                strlcpy(boot.command, "boot-rescue", sizeof(boot.command));
++                std::string err;
++                if (!write_bootloader_message(boot, &err)) {
++                    LOG(ERROR) << "Failed to set boot-rescue bootloader message: " << err;
++                    return;
++                }
++                reboot_target = "recovery";
+             }
+ 
+             // If there are additional parameter, pass them along

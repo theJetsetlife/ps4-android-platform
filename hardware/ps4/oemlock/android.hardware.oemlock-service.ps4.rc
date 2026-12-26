@@ -1,0 +1,4 @@
+service vendor.oemlock-ps4 /vendor/bin/hw/android.hardware.oemlock-service.ps4
+    class hal
+    user system
+    group system

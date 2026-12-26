@@ -4,3 +4,8 @@
 # Allow Bluetooth HAL (user/group bluetooth) to toggle rfkill and reset hci0.
 /dev/rfkill               0660   bluetooth  bluetooth
 /sys/class/bluetooth/hci* reset  0200       bluetooth  bluetooth
+
+# Allow PersistentDataBlockService (system_server) and Ps4OemLock HAL (system)
+# to persist FRP and OEM unlock eligibility across userdata wipes and OTAs.
+/dev/block/by-name/frp_persist              0660   system     system
+/dev/block/by-name/desktop_security_persist 0660   system     system

@@ -36,6 +36,9 @@ allow ps4_abl kmsg_device:chr_file w_file_perms;
 # Recovery and fastbootd reboot through ps4-abl too. Files in the recovery
 # image are labeled rootfs, so init enters the domain from the rc's seclabel,
 # as it does for recovery's own services (system/sepolicy private/init.te).
+# In recovery bootloader mode, ps4-abl-kexec may also load an unlocked
+# `fastboot boot` image staged by ps4-abl-bootloader under /tmp.
 recovery_only(`
   domain_trans(init, rootfs, ps4_abl)
+  allow ps4_abl tmpfs:file { open read getattr unlink };
 ')

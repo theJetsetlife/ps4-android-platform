@@ -19,6 +19,8 @@
 - [Ruby Desktop](RUBY-DESKTOP.md) covers setup, launcher contracts and service dependencies.
 - [DroidDeck on PS4](DROIDDECK-PS4.md) is the plan for system-level x86-64 Steam (not started).
 - [Display integration](DISPLAY-INTEGRATION.md) covers buffer ownership, fences and HDMI recovery.
+- [DRM integration](DRM-INTEGRATION.md) documents Android 17 ClearKey AIDL DRM, media/HDMI capabilities, and Widevine L3 feasibility.
+- [OTA, Bootloader, Recovery, Fastboot & OEM Unlocking](OTA-AND-BOOTLOADER.md) documents the exclusive-kexec 4x4 boot matrix, OEM bootloader UI/TCP Fastboot, A/B OTA lifecycle, `IOemLock` HAL, AVB trust boundaries, and release/signing workflow.
 - [Mesa and minigbm](../hardware/ps4/graphics/mesa/patches/README.md) records source pins and driver changes.
 - [GPU firmware](PS4-GPU-FIRMWARE.md) tracks kernel inputs and board selection.
 - [ARM64 Binder experiments](../tools/arm64_binder/README.md) separates VM results from product support.

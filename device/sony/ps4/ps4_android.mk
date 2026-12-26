@@ -38,9 +38,37 @@ PRODUCT_PACKAGES += \
     preinstalled-packages-platform-aosp-product.xml \
     ThemePicker
 
-# ps4-abl's reboot path: a PS4 hardware reset only returns to the PS4 system,
-# so Android reboots by kexec into the kernel ps4-abl chooses (ps4-abl/).
-PRODUCT_PACKAGES += ps4-abl-kexec ps4-abl-kexec-recovery
+# ps4-abl's reboot path and Linux-hosted OEM bootloader mode: a PS4 hardware
+# reset only returns to the PS4 system, so every Android reboot, recovery,
+# bootloader, fastbootd and OTA slot transition runs via kexec (ps4-abl/).
+PRODUCT_PACKAGES += \
+    ps4-abl-kexec \
+    ps4-abl-kexec-recovery \
+    ps4-abl-bootloader
+
+# Native Android 17 A/B Boot Control HAL, OTA update_engine, post-boot
+# verifier, OEM Lock HAL, and Settings System Update integration.
+PRODUCT_PACKAGES += \
+    com.android.hardware.boot \
+    android.hardware.boot-service.default_recovery \
+    android.hardware.oemlock-service.ps4 \
+    bootctl \
+    update_engine \
+    update_engine_client \
+    update_engine_sideload \
+    update_verifier \
+    otapreopt_script \
+    Ps4SystemUpdater
+
+AB_OTA_POSTINSTALL_CONFIG += \
+    RUN_POSTINSTALL_system=true \
+    POSTINSTALL_PATH_system=system/bin/otapreopt_script \
+    FILESYSTEM_TYPE_system=erofs \
+    POSTINSTALL_OPTIONAL_system=true
+
+# OEM unlocking + FRP persistent data block (/dev/block/by-name/frp_persist).
+PRODUCT_SYSTEM_PROPERTIES += ro.oem_unlock_supported=1
+PRODUCT_VENDOR_PROPERTIES += ro.frp.pst=/dev/block/by-name/frp_persist
 
 PRODUCT_USE_HSUM := true
 PRODUCT_CHARACTERISTICS := desktop
@@ -85,6 +113,7 @@ PRODUCT_PACKAGES += \
     selinux_policy_odm \
     hwservicemanager \
     android.hidl.allocator@1.0-service \
+    android.hardware.drm-service.clearkey \
     shell_and_utilities_vendor
 
 # base_vendor.mk is deliberately NOT inherited: it would pull in the recovery modules

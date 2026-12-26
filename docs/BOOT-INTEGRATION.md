@@ -11,7 +11,7 @@ Kernel qualification and Android image packaging have independent checks. The in
 | Area | Verified state | Integration consequence |
 | --- | --- | --- |
 | Canonical product (Product 38) | Product 38 uses Linux `7.3.0-ps4-boot-test+` (`#19`, SHA-256 `937269de30b1a3e5b37f277fa3d84c13944ee620720603962a2b9330d34c823e`), v4 boot containers, a 32 MiB kernel-less v4 `recovery`, 14 GiB `super`, 64 MiB `metadata`, 32 GiB installed ext4 `userdata`, `zram0` LZ4 swap (`50%`), AVB (`Flags: 0`), and SELinux `Enforcing`. ACK 6.18.21 remains supported for historical Product 35–37 replays. | Recheck every build against the loader FAT files (`EFI-SYSTEM` `/bzImage` + `bootargs.txt`), both copies of `fstab.android-desktop`, `init.android-desktop.rc`, and AVB descriptors (`vbmeta_a`). |
-| Linux 7.3.0 kernel series | Base commit `d43da64c7ce678a14384409d1625556551df93d1` + 12 ordered patches in `patches/kernel/` (`atomic_create_state`, 7.3.4 GPU backports, HDMI IEC958 unmute, SAMU/JailStation CCP, MN864729 HDMI line-0 VSYNC resync, Aeolia HDMI extcon, Aeolia sky2 PHY interrupt, xHCI debugfs names, early `ps4-trng`, kexec restart, kexec hand-off, no reset fallback). Full `.config` is pinned in `device/sony/ps4/kernel/ps4-mainline-7.3.config` with AMD KVM + `vsock` (`ps4-mainline-virt.config`). | `#13`-`#17` were boot-validated on PS4 Slim (Baikal) with SAMU, HDMI audio, Digitalis ARM64, and `crosvm`; `#18` (patch 6) booted on the original PS4 (Aeolia) with HDMI audio; `#20` (patches 1-10, `CONFIG_KEXEC_FILE=y`) booted Android and recovery on the original PS4 on December 25; `#21` (patch 11) booted Android there; patch 12 (`#22`) is flashed, not yet booted. See the [prebuilt README](../device/sony/ps4/kernel/prebuilt-7.3/README.md) for the compiler. |
+| Linux 7.3.0 kernel series | Base commit `d43da64c7ce678a14384409d1625556551df93d1` + 13 ordered patches in `patches/kernel/` (`atomic_create_state`, 7.3.4 GPU backports, HDMI IEC958 unmute, SAMU/JailStation CCP, MN864729 HDMI line-0 VSYNC resync, Aeolia HDMI extcon, Aeolia sky2 PHY interrupt, xHCI debugfs names, early `ps4-trng`, kexec restart, kexec hand-off, no reset fallback, Baikal southbridge kexec quiesce). Full `.config` is pinned in `device/sony/ps4/kernel/ps4-mainline-7.3.config` with AMD KVM + `vsock` (`ps4-mainline-virt.config`). | `#13`-`#17` were boot-validated on PS4 Slim (Baikal) with SAMU, HDMI audio, Digitalis ARM64, and `crosvm`; `#18` (patch 6) booted on the original PS4 (Aeolia) with HDMI audio; `#20` (patches 1-10, `CONFIG_KEXEC_FILE=y`) booted Android and recovery on the original PS4 on December 25; `#21` (patch 11) and `#22` (patch 12) booted Android there; `#23` (patch 13, Baikal kexec quiesce) is built, pending physical hardware test. See the [prebuilt README](../device/sony/ps4/kernel/prebuilt-7.3/README.md) for the compiler. |
 | Bootloader (from December 24) | The nexHEN ELF payload carries [ps4-abl](#bootloader-ps4-abl), which boots `boot` + `init_boot` (or `recovery`) from the active A/B slot after AVB verification. It does not read `EFI-SYSTEM`. | ps4-abl computes `androidboot.vbmeta.*` and `verifiedbootstate` itself; `bootargs.txt` no longer feeds the boot. The kernel command line comes from `boot.img` (`BoardConfig.mk`). |
 | Earlier SSD boot files and loader | Before ps4-abl, the payload booted loose `/bzImage`, initramfs, and `bootargs.txt` from `EFI-SYSTEM` (partition 12) and ran both ACK 6.18.21 and Linux 7.3.0. | Applies to builds before December 24 only. Those builds must update `EFI-SYSTEM/bzImage` and `bootargs.txt`'s `androidboot.vbmeta.digest` + `androidboot.vbmeta.size` together with `super` and `vbmeta_a`. |
 | Ruby + OpenBook Desktop | Product 38 fuses OpenBook desktop overlays/aconfig/camera/AVF (`device/sony/ps4/desktop/`) with Ruby 17068098 signed APKs (`SetupWizard`, `Login`, `SetupWizardDesktop`, `NexusLauncherRelease`, GMS, Play Store, Chrome) and `vendor.google.libraries.desktop.serviceability.jar`. | Proprietary Ruby inputs stay outside Git and are SHA-256 verified at stage time. Clean-boot Setup Wizard (`config_isMainUserPermanentAdmin=true`), `knownSigner` Login, `DragEvent.getInputSource()`, and full `IDesktopMode` 13–20 remapping are included in Product 38. |
@@ -80,21 +80,29 @@ therefore also runs on Linux, as `ps4-abl-kexec`:
    refuses an empty `:-` default for an unset property (`adb reboot` leaves
    it unset), so the default is `1` (reboot). Only a framework power-off
    (`sys.shutdown.requested=0...`) loads nothing.
-3. It makes the payload's decision (misc -> slot -> AVB with the same key),
+3. It makes the payload's decision (`misc` -> slot -> AVB with the same key),
    loads the chosen kernel, ramdisk and bootconfig with `kexec_file_load`,
    and carries the payload's facts and development netconsole along.
-   `bootonce-bootloader` becomes recovery with `--fastboot` (fastbootd), as
-   bootloader mode has no display under Linux.
+   `bootonce-bootloader` clears the BCB and kexecs the recovery kernel +
+   ramdisk with `androidboot.ps4.bootloader_mode=1`, where `init.recovery.ps4.rc`
+   starts `ps4-abl-bootloader --via-init` (genuine Linux-hosted OEM bootloader
+   UI over `/dev/fb0` + USB keyboard/DualShock input + TCP 5554 Fastboot
+   reporting `is-userspace=no`). `boot-recovery --fastboot` enters upstream
+   userspace FastbootD (`is-userspace=yes`), and `boot-rescue` enters Android
+   Rescue Mode. See [OTA-AND-BOOTLOADER.md](OTA-AND-BOOTLOADER.md) for the full
+   4×4 transition matrix and A/B OTA architecture.
 4. At the restart the kernel executes that kernel instead of resetting
    (`ps4: restart: executing the kernel ps4-abl loaded`, kernel patch 10).
    It never resets the hardware (patch 12): with nothing loaded, or if
    kexec fails, it prints `ps4: restart: STOP: ...` and halts. Patch 11
    hands the hardware over as the payload does (no amdgpu suspend, Aeolia
    MSIs off, GPU halted and soft-reset) and sets the LED to blue and white
-   together just before the jump.
-5. At `sys.boot_completed=1`, `ps4-abl-kexec --mark-successful` marks the
-   slot as booted successfully in `misc`, as AOSP's boot control HAL does,
-   so ps4-abl stops spending the slot's tries.
+   together just before the jump; patch 13 (`#23`) adds matching Baikal
+   southbridge MSI/bus-master shutdown for PS4 Slim.
+5. At `sys.boot_completed=1`, `ps4-abl-kexec.rc` runs AOSP's `update_verifier`
+   (which verifies dm-verity care maps and calls `IBootControl::markBootSuccessful()`
+   through `com.android.hardware.boot`, sharing `misc` offset 2048 with
+   `ps4-abl`). `ps4-abl` never prematurely marks a slot successful.
 
 SELinux: `ps4_abl` is the only domain with the private `kexec_loader`
 attribute, the one exception to AOSP's kexec neverallow and an addition to

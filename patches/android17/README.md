@@ -46,6 +46,11 @@ Product 36 (superseding `ruby-37-launch.patch`) via `./reproduce/product38/apply
   leaves `privacy_mode` at `BTM_PRIVACY_NONE`, so the resolving list is never loaded and
   the command is never sent. That is a non-persistent diagnostic workaround, not the fix:
   it also drops host address privacy.
+- [init-reboot-rescue-target.patch](init-reboot-rescue-target.patch) (`system/core`):
+  handle `sys.powerctl=reboot,rescue` (`adb reboot rescue`) in `init/reboot.cpp` by
+  writing `boot-rescue` into the BCB (`misc`) and transitioning through recovery via
+  the PS4 `kexec` shutdown hook (`ps4-abl-kexec`), instead of passing an unhandled
+  reboot reason to the kernel.
 
 ## Product 37 launcher candidate
 

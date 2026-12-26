@@ -51,6 +51,81 @@ void abl_state_encode(const struct abl_state *st, uint8_t raw[MISC_STATE_SIZE]) 
   abl_put_le32(raw + MISC_STATE_SIZE - 4, abl_crc32(0, raw, MISC_STATE_SIZE - 4));
 }
 
+int abl_diag_decode(const uint8_t raw[MISC_DIAG_SIZE], struct abl_diag *dg) {
+  memset(dg, 0, sizeof *dg);
+  if (abl_le32(raw) != ABL_DIAG_MAGIC || abl_le32(raw + 4) != ABL_DIAG_VERSION ||
+      abl_crc32(0, raw, MISC_DIAG_SIZE - 4) != abl_le32(raw + MISC_DIAG_SIZE - 4))
+    return ABL_EFORMAT;
+  dg->boot_count = abl_le32(raw + 8);
+  dg->kexec_count = abl_le32(raw + 12);
+  dg->last_target = abl_le32(raw + 16);
+  dg->last_slot = (int32_t)abl_le32(raw + 20);
+  dg->last_error = (int32_t)abl_le32(raw + 24);
+  memcpy(dg->last_reason, raw + 32, sizeof dg->last_reason - 1);
+  dg->last_reason[sizeof dg->last_reason - 1] = 0;
+  uint32_t log_len = abl_le32(raw + 252);
+  if (log_len >= sizeof dg->log)
+    log_len = (uint32_t)(sizeof dg->log - 1);
+  memcpy(dg->log, raw + 256, log_len);
+  dg->log[log_len] = 0;
+  return ABL_OK;
+}
+
+void abl_diag_encode(const struct abl_diag *dg, uint8_t raw[MISC_DIAG_SIZE]) {
+  memset(raw, 0, MISC_DIAG_SIZE);
+  abl_put_le32(raw, ABL_DIAG_MAGIC);
+  abl_put_le32(raw + 4, ABL_DIAG_VERSION);
+  abl_put_le32(raw + 8, dg->boot_count);
+  abl_put_le32(raw + 12, dg->kexec_count);
+  abl_put_le32(raw + 16, dg->last_target);
+  abl_put_le32(raw + 20, (uint32_t)dg->last_slot);
+  abl_put_le32(raw + 24, (uint32_t)dg->last_error);
+  size_t rlen = abl_strnlen(dg->last_reason, sizeof dg->last_reason - 1);
+  memcpy(raw + 32, dg->last_reason, rlen);
+  size_t llen = abl_strnlen(dg->log, sizeof dg->log - 1);
+  abl_put_le32(raw + 252, (uint32_t)llen);
+  memcpy(raw + 256, dg->log, llen);
+  abl_put_le32(raw + MISC_DIAG_SIZE - 4, abl_crc32(0, raw, MISC_DIAG_SIZE - 4));
+}
+
+void abl_diag_append(struct abl_diag *dg, const char *line) {
+  if (!line || !line[0])
+    return;
+  size_t cap = sizeof dg->log - 1;
+  size_t cur = abl_strnlen(dg->log, cap);
+  size_t add = strlen(line);
+  int need_nl = (add == 0 || line[add - 1] != '\n') ? 1 : 0;
+  size_t total = add + (size_t)need_nl;
+  if (total >= cap) {
+    /* Keep the tail of an oversized line. */
+    const char *src = line + (add - (cap - (size_t)need_nl));
+    size_t n = cap - (size_t)need_nl;
+    memcpy(dg->log, src, n);
+    if (need_nl)
+      dg->log[n++] = '\n';
+    dg->log[n] = 0;
+    return;
+  }
+  if (cur + total > cap) {
+    size_t drop = (cur + total) - cap;
+    /* Advance to the next newline boundary if possible for clean lines. */
+    const char *nl = memchr(dg->log + drop, '\n', cur - drop);
+    if (nl)
+      drop = (size_t)((nl + 1) - dg->log);
+    if (drop < cur) {
+      memmove(dg->log, dg->log + drop, cur - drop);
+      cur -= drop;
+    } else {
+      cur = 0;
+    }
+  }
+  memcpy(dg->log + cur, line, add);
+  cur += add;
+  if (need_nl)
+    dg->log[cur++] = '\n';
+  dg->log[cur] = 0;
+}
+
 int ab_ctrl_decode(const uint8_t raw[MISC_CTRL_SIZE], struct ab_ctrl *c) {
   memset(c, 0, sizeof *c);
   memcpy(c->raw, raw, MISC_CTRL_SIZE);
@@ -145,11 +220,33 @@ int ab_choose(struct ab_ctrl *c, const struct bcb *b, struct boot_choice *out) {
     out->reason = "bootloader";
     return ABL_OK;
   }
-  if (!strcmp(b->command, "boot-recovery") ||
-      !strcmp(b->command, "boot-fastboot")) {
+  if (!strcmp(b->command, "boot-fastboot")) {
     out->target = TARGET_RECOVERY;
     out->slot = active_slot(c);
-    out->reason = "recovery";
+    out->reason = "fastboot";
+    return ABL_OK;
+  }
+  if (!strcmp(b->command, "boot-rescue")) {
+    out->target = TARGET_RECOVERY;
+    out->slot = active_slot(c);
+    out->reason = "rescue";
+    return ABL_OK;
+  }
+  if (!strcmp(b->command, "boot-recovery")) {
+    out->target = TARGET_RECOVERY;
+    out->slot = active_slot(c);
+    if (strstr(b->recovery, "--fastboot"))
+      out->reason = "fastboot";
+    else if (strstr(b->recovery, "--rescue"))
+      out->reason = "rescue";
+    else if (strstr(b->recovery, "--sideload"))
+      out->reason = "sideload";
+    else if (strstr(b->recovery, "--wipe_data"))
+      out->reason = "wipe_data";
+    else if (strstr(b->recovery, "--update_package"))
+      out->reason = "ota";
+    else
+      out->reason = "recovery";
     return ABL_OK;
   }
 
@@ -173,6 +270,10 @@ int ab_choose(struct ab_ctrl *c, const struct bcb *b, struct boot_choice *out) {
     }
     out->target = TARGET_NORMAL;
     out->slot = best;
+    if (!strcmp(b->command, "boot-quiescent"))
+      out->reason = "quiescent";
+    else
+      out->reason = "reboot";
     return ABL_OK;
   }
 

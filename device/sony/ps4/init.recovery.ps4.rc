@@ -1,8 +1,22 @@
-# PS4 recovery: no USB device controller exists on Aeolia, Belize or Baikal
-# (xHCI is host-only), so adbd and fastbootd listen on TCP instead of USB.
-#   adb connect <ps4-ip>:5555          (recovery, eng/unlocked)
-#   fastboot -s tcp:<ps4-ip> ...       (fastbootd, port 5554)
+# PS4 recovery and Linux-hosted OEM bootloader mode:
+# No USB device controller exists on Aeolia, Belize or Baikal (xHCI is
+# host-only), so adbd, fastbootd and ps4-abl-bootloader listen on TCP.
+#   adb connect <ps4-ip>:5555          (recovery / sideload / rescue)
+#   fastboot -s tcp:<ps4-ip> ...       (fastbootd or ps4-abl-bootloader, port 5554)
 # The interface address comes from the ps4-abl ip= kernel argument.
 on init
     setprop service.adb.tcp.port 5555
     setprop fastbootd.protocol tcp
+
+# Genuine Linux-hosted OEM bootloader mode (is-userspace=no, HDMI framebuffer UI,
+# physical confirmation for lock/unlock, TCP fastboot on 5554, kexec-only exit).
+service ps4_abl_bootloader /system/bin/ps4-abl-bootloader --via-init
+    seclabel u:r:recovery:s0
+    user root
+    group root
+    disabled
+    oneshot
+
+on boot && property:ro.boot.ps4.bootloader_mode=1
+    stop recovery
+    start ps4_abl_bootloader

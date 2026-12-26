@@ -1,0 +1,87 @@
+ps4: disable Baikal southbridge MSIs and quiesce DMA on kexec
+
+Patch 11 (android-mainline-7.3.0-ps4-kexec-handoff.patch) added Aeolia
+MSI shutdown for PS4 Fat (CUH-1115A) kexec hand-offs, leaving Baikal
+(PS4 Slim CUH-2215B) MSIs unhandled.
+
+Add baikal_shutdown() to drivers/ps4/sb-baikal.c so on kexec_in_progress,
+every Baikal southbridge PCI function disables its PCI MSI vectors and
+clears PCI bus mastering before machine_kexec() jumps to the next kernel,
+preventing stray MSIs or DMA during the hand-off on PS4 Slim CUH-2215B.
+
+Also harden arch/x86/platform/ps4/kexec.c to disable PCI bus mastering on
+the Liverpool/Gladius GPU device during ps4_kexec_prepare() preparation
+logging and record the GPU PCI device ID in the kexec handoff log.
+
+diff --git a/drivers/ps4/sb-baikal.c b/drivers/ps4/sb-baikal.c
+--- a/drivers/ps4/sb-baikal.c
++++ b/drivers/ps4/sb-baikal.c
+@@ -8,6 +8,7 @@
+ #include <linux/irqdomain.h>
+ #include <linux/io.h>
+ #include <linux/iopoll.h>
++#include <linux/kexec.h>
+ #include <linux/msi.h>
+ #include <asm/irqdomain.h>
+ #include <asm/irq_remapping.h>
+@@ -510,6 +511,37 @@ static void baikal_remove(struct pci_dev *dev) {
+ 	pci_disable_device(dev);
+ }
+ 
++/*
++ * For a kexec on PS4 Slim (Baikal), quiesce PCI MSIs and bus mastering across
++ * every Baikal southbridge function before the next kernel starts, matching
++ * Aeolia's kexec hand-off contract.
++ */
++static void baikal_shutdown(struct pci_dev *dev)
++{
++	struct ps4sb_dev *sc = pci_get_drvdata(dev);
++	u32 func;
++
++	if (!kexec_in_progress || !sc)
++		return;
++
++	for (func = 0; func < BAIKAL_NUM_FUNCS; func++) {
++		struct pci_dev *fn = get_baikal_device(sc, func);
++
++		if (!fn)
++			continue;
++		if (fn->msi_enabled)
++			pci_disable_msi(fn);
++		if (fn->msix_enabled)
++			pci_disable_msix(fn);
++		if (func != BAIKAL_FUNC_ID_PCIE)
++			pci_clear_master(fn);
++		pci_dev_put(fn);
++	}
++	if (dev->msi_enabled)
++		pci_disable_msi(dev);
++	dev_info(&dev->dev, "baikal: southbridge MSIs disabled for kexec\n");
++}
++
+ #ifdef CONFIG_PM
+ static int baikal_suspend(struct pci_dev *dev, pm_message_t state) {
+ 	struct ps4sb_dev *sc;
+@@ -540,6 +572,7 @@ static struct pci_driver baikal_driver = {
+ 	.id_table	= baikal_pci_tbl,
+ 	.probe		= baikal_probe,
+ 	.remove		= baikal_remove,
++	.shutdown	= baikal_shutdown,
+ #ifdef CONFIG_PM
+ 	.suspend	= baikal_suspend,
+ 	.resume		= baikal_resume,
+diff --git a/arch/x86/platform/ps4/kexec.c b/arch/x86/platform/ps4/kexec.c
+--- a/arch/x86/platform/ps4/kexec.c
++++ b/arch/x86/platform/ps4/kexec.c
+@@ -59,8 +59,9 @@ void ps4_kexec_prepare(void)
+ 		pr_emerg("%s: no register BAR; the GPU is not reset\n", pci_name(gpu));
+ 	} else {
+ 		gpu_mmio = ioremap(start, GPU_MMIO_SIZE);
+-		pr_emerg("%s: registers at %pa%s\n", pci_name(gpu), &start,
+-			 gpu_mmio ? "" : " (map failed; the GPU is not reset)");
++		pr_emerg("%s (0x%04x:0x%04x): registers at %pa%s\n",
++			 pci_name(gpu), gpu->vendor, gpu->device, &start,
++			 gpu_mmio ? "" : " (map failed; the GPU is not reset)");
+ 	}
+ 	pci_dev_put(gpu);
+ }

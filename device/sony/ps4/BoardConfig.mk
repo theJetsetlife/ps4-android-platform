@@ -55,6 +55,16 @@ BOARD_USERDATAIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_USES_METADATA_PARTITION := true
 TARGET_USERIMAGES_USE_EXT4 := true
 
+# Native Android 17 A/B OTA updates (physical A/B inside the 14 GiB dynamic
+# super partition + dedicated A/B boot, init_boot, recovery, and vbmeta slots).
+AB_OTA_UPDATER := true
+AB_OTA_PARTITIONS := \
+    boot \
+    init_boot \
+    recovery \
+    system \
+    vbmeta
+
 # Use AOSP's development AVB key, but keep the system hashtree enforced in eng.
 BOARD_AVB_ENABLE := true
 BOARD_AVB_ALGORITHM := SHA256_RSA4096

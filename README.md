@@ -18,23 +18,32 @@ MT7668 Bluetooth, Composer3 `INTERNAL` display with headless HDMI unplug standby
 fixes, stay-awake power defaults, and the universal Python SSD flasher
 ([tools/flash_ps4_ssd.py](tools/flash_ps4_ssd.py)).[^product38]
 
-**New in the current build:** the console boots through **ps4-abl**, the
-project's own Android bootloader, with A/B slots, AVB verification, a
-bootloader mode (fastboot over TCP) and a recovery with adbd and fastbootd.
-On the original PS4 (December 25) Android boots to the Ruby desktop in under
-40 seconds, recovery shows its menu, and bootloader mode answers fastboot.
-Because a PS4 hardware reset only returns to the PS4 system, reboots go
-through ps4-abl on Linux and kexec; that path is built and host-tested, and
-the kexec jump with the hand-off is not yet tested. A PS4 restart never
-falls back to a hardware reset (kernel `#22`). See the
-[current checkpoint](docs/HANDOFF.md#current-checkpoint),
-[ps4-abl](docs/BOOT-INTEGRATION.md#bootloader-ps4-abl) and
-[reboot](docs/BOOT-INTEGRATION.md#reboot-ps4-abl-on-linux).
+**New in the current build:** the console boots through **ps4-abl 2.0**, the
+project's own Android bootloader, with physical A/B slots (`boot`, `init_boot`,
+`recovery`, `system`, `vbmeta`), AVB verification, a Linux-hosted OEM
+bootloader UI & TCP Fastboot (`is-userspace=no`), native recovery with adbd and
+FastbootD (`is-userspace=yes`), `IOemLock` HAL + FRP-enforced OEM unlocking,
+native A/B OTA (`com.android.hardware.boot`, `update_engine`, `update_verifier`,
+`Ps4SystemUpdater` in Settings with Internet Archive `@android-ota-updates` +
+Google Drive fallback mirrors), ClearKey AIDL DRM, and official AOSP release
+signing tooling (`tools/release/`). On the original PS4 (December 25) Android
+boots to the Ruby desktop in under 40 seconds, recovery shows its menu, and
+bootloader mode answers fastboot. Because a PS4 hardware reset only returns to
+the PS4 system, every kernel transition goes exclusively through `ps4-abl` on
+Linux and `kexec`; kernel `#22` removes hardware-reset fallback and kernel
+`#23` adds Baikal (PS4 Slim) southbridge kexec quiescing. The full 4×4 kexec
+transition matrix and A/B OTA lifecycle are built and host-tested, with
+physical hardware kexec/OTA validation pending on CUH-1115A and CUH-2215B. See
+the [current checkpoint](docs/HANDOFF.md#current-checkpoint),
+[OTA & Bootloader architecture](docs/OTA-AND-BOOTLOADER.md),
+[ps4-abl](docs/BOOT-INTEGRATION.md#bootloader-ps4-abl),
+[reboot](docs/BOOT-INTEGRATION.md#reboot-ps4-abl-on-linux), and
+[DRM integration](docs/DRM-INTEGRATION.md).
 
 | Area | Physically validated on PS4 | Notes |
 | --- | --- | --- |
-| Boot | ps4-abl in the nexHEN ELF payload: A/B slot `_a` with AVB, Android, recovery and bootloader mode (original PS4) | Reboot by kexec through ps4-abl on Linux: built and host-tested |
-| Kernel | Linux `7.3.0` (`#17` on Slim, `#18` on Aeolia) with SAMU/JailStation CCP, 7.3.4 GPU backports, `EXTCON_DISP_HDMI`, calibrated Liverpool audio DTO (`3,192,374 kHz`), HDMI line-0 VSYNC resync, `ia32_emulation=true`, KVM/vsock | Current prebuilt `#22`: `sha256: 8992af39...` (`#20`/`#21` booted on Aeolia) |
+| Boot & OTA | ps4-abl in the nexHEN ELF payload: A/B slot `_a` with AVB, Android, recovery and bootloader mode (original PS4) | `ps4-abl 2.0` Linux OEM bootloader UI, TCP Fastboot (`is-userspace=no`), FastbootD (`is-userspace=yes`), `IOemLock` HAL, A/B OTA (`update_engine`/`Ps4SystemUpdater`), and release tooling: built and host-tested |
+| Kernel | Linux `7.3.0` (`#17` on Slim, `#18` on Aeolia) with SAMU/JailStation CCP, 7.3.4 GPU backports, `EXTCON_DISP_HDMI`, calibrated Liverpool audio DTO (`3,192,374 kHz`), HDMI line-0 VSYNC resync, `ia32_emulation=true`, KVM/vsock | `#20`/`#21`/`#22` booted on Aeolia; `#23` (`sha256: 79376622...`) adds Baikal southbridge MSI/bus-master kexec quiesce (built, pending Slim test) |
 | Graphics & Display | Hardware-accelerated RADV Vulkan 1.3 + RadeonSI GLES with Liverpool GCN2 fixes (smooth 3D Minecraft Bedrock); Composer3 `INTERNAL` display with headless HDMI unplug standby & zero top-line wrap | 0 SurfaceFlinger crashes |
 | Apps & ABI | x86-64 + Digitalis `arm64-v8a` native bridge (+ ARM32 `libbinder_ndk` trampolines & opt-in 32-bit native bridge config); default-enabled AVF Linux Terminal (`crosvm`) | Full Play Store feature set |
 | Desktop | OpenBook + Ruby Home, taskbar, app drawer, `IDesktopMode` 13-20, drag-and-drop, `UserProperties` switcher, Login `knownSigner`, stay-awake timeout | Ruby preinstalled apps staged from a SHA-256 lock |

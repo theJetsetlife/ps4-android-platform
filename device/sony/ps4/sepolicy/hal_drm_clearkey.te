@@ -1,0 +1,7 @@
+# PS4 runs with sys.use_memfd=true (no /dev/ashmem and no policycap memfd_class)
+# and software Codec2 decoding in mediaswcodec (hal_codec2_server) rather than a
+# vendor mediacodec HAL. Allow ClearKey's AIDL ICryptoPlugin to receive Codec2
+# buffer FDs and mmap shared-memory memfds passed from apps, mediaserver, and
+# mediaswcodec.
+allow hal_drm_clearkey_aidl hal_codec2_server:fd use;
+allow hal_drm_clearkey_aidl { ps4_media_fmq_tmpfs appdomain_tmpfs mediaserver_tmpfs }:file { getattr map read write };
