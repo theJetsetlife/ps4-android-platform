@@ -9,6 +9,7 @@
 type ps4_identity_block_device, dev_type;
 
 allow vold ps4_identity_block_device:blk_file getattr;
+allow vold super_block_device:blk_file getattr;
 
 # Nothing else on the device has any business touching these partitions.
 # AOSP's recovery domain is exempt: in the recovery policy it may read and

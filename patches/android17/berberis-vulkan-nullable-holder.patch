@@ -1,0 +1,32 @@
+diff --git a/android_api/libvulkan/proxy/gen_vulkan.go b/android_api/libvulkan/proxy/gen_vulkan.go
+index c2779e9..446912c 100644
+--- a/android_api/libvulkan/proxy/gen_vulkan.go
++++ b/android_api/libvulkan/proxy/gen_vulkan.go
+@@ -1329,11 +1329,17 @@ inline GuestType<%[1]s*>::GuestType(%[1]s* const new_value, GuestType<%[1]s*>::G
+ };
+ 
+ inline GuestType<%[1]s*>::GuestHolder::~GuestHolder() {
++  if (origin_ == nullptr) {
++    return;
++  }
+   *origin_ = {
+       %[3]s };
+ }
+ 
+ inline GuestType<%[1]s*>::GuestType(%[1]s* const new_value, GuestType<%[1]s*>::GuestHolder& holder, [[maybe_unused]] bool& out_of_memory) : value_(new_value == nullptr ? kNullGuestAddr : ToGuestAddr(&holder.data_)) {
++  if (new_value == nullptr) {
++    return;
++  }
+   holder.origin_ = new_value;
+   holder.data_ = {
+       %[4]s };
+@@ -1401,6 +1407,9 @@ inline %[1]s* ToHostType(const GuestType<%[1]s*>& new_value, GuestType<%[1]s*>::
+ };
+ 
+ inline GuestType<%[1]s*>::HostHolder::~HostHolder() {
++  if (origin_ == nullptr) {
++    return;
++  }
+   *origin_ = {
+       %[3]s };
+ }

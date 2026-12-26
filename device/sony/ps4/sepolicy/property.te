@@ -1,0 +1,5 @@
+# Mesa/RADV/radeonsi read-only debug & tuning properties queried by every
+# GL/Vulkan client on startup (vendor.mesa.*). Declaring them as a dedicated
+# vendor_public_prop avoids exposing unrelated vendor_default_prop entries and
+# eliminates per-app libc property EACCES noise and system_server AVC denials.
+vendor_public_prop(vendor_mesa_prop)

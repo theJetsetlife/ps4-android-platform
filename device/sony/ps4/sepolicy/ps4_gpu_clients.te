@@ -8,3 +8,13 @@ allow hal_camera_default graphics_device:chr_file getattr;
 
 # libdrm enumerates /sys/class/drm and the APU drm directory before opening renderD128.
 allow { appdomain -isolated_app_all } sysfs_gpu:dir r_dir_perms;
+
+# Allow Mesa/RADV/radeonsi clients to query read-only vendor.mesa.* tuning properties.
+get_prop({ appdomain -isolated_app_all }, vendor_mesa_prop)
+get_prop(system_server, vendor_mesa_prop)
+get_prop(surfaceflinger, vendor_mesa_prop)
+get_prop(bootanim, vendor_mesa_prop)
+get_prop(gpuservice, vendor_mesa_prop)
+get_prop(mediaswcodec, vendor_mesa_prop)
+get_prop(mediaprovider, vendor_mesa_prop)
+get_prop(ps4_composer, vendor_mesa_prop)

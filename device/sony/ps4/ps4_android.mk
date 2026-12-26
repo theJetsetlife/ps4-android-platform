@@ -233,6 +233,8 @@ $(call inherit-product, frameworks/native/build/phone-xhdpi-4096-dalvik-heap.mk)
 
 # The PS4 ACK has no /dev/ashmem. Select libcutils memfd before Zygote starts.
 PRODUCT_SYSTEM_PROPERTIES += sys.use_memfd=true
+# No legacy OMX service; enable Codec2 AIDL GraphicBufferSource for screenrecord & MediaRecorder.
+PRODUCT_SYSTEM_PROPERTIES += debug.stagefright.c2inputsurface=-1
 # AC-only console. Use Android’s power-loss writeback policy.
 PRODUCT_SYSTEM_PROPERTIES += ro.config.batteryless=true
 

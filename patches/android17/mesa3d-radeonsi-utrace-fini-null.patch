@@ -1,0 +1,31 @@
+diff --git a/src/gallium/drivers/radeonsi/si_utrace.c b/src/gallium/drivers/radeonsi/si_utrace.c
+index a2512f58909..21d7a91a135 100644
+--- a/src/gallium/drivers/radeonsi/si_utrace.c
++++ b/src/gallium/drivers/radeonsi/si_utrace.c
+@@ -70,8 +70,10 @@ void si_utrace_init(struct si_context *sctx)
+ 
+ void si_utrace_fini(struct si_context *sctx)
+ {
+-   si_ds_device_fini(&sctx->ds);
+-   u_trace_fini(&sctx->trace);
++   if (sctx->ds.info)
++      si_ds_device_fini(&sctx->ds);
++   if (sctx->trace.utctx)
++      u_trace_fini(&sctx->trace);
+ }
+ 
+ void si_utrace_flush(struct si_context *sctx, uint64_t submission_id)
+diff --git a/src/util/perf/u_trace.c b/src/util/perf/u_trace.c
+index c5c25eb67e3..c3e9cc1f7d6 100644
+--- a/src/util/perf/u_trace.c
++++ b/src/util/perf/u_trace.c
+@@ -806,6 +806,9 @@ u_trace_move(struct u_trace *dst, struct u_trace *src)
+ void
+ u_trace_fini(struct u_trace *ut)
+ {
++   if (!ut->trace_chunks.next)
++      return;
++
+    /* Normally the list of trace-chunks would be empty, if they
+     * have been flushed to the trace-context.
+     */

@@ -31,6 +31,9 @@ struct abl_facts {
   /* When non-zero, boot recovery ramdisk into Linux-hosted ps4-abl-bootloader
    * mode (sets androidboot.ps4.bootloader_mode=1). */
   int bootloader_mode;
+  /* Override hardware AMD-V/SVM detection for androidboot.hypervisor.vm.supported:
+   * 0 = auto-detect via CPUID 0x80000001 ECX[2] (default), >0 = force 1, <0 = force 0. */
+  int svm_override;
 };
 
 /* Trusted AVB public keys (avbtool extract_public_key format). */

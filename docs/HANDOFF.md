@@ -2,31 +2,33 @@
 
 ## Current checkpoint
 
-**December 25, 2026 · Android 17 · `ps4_android-cp2a-eng` · Product 38 · kernel `#23` (built) / `#22` (on SSD) · ps4-abl 2.0 + A/B OTA**
+**December 26, 2026 · Android 17 · `ps4_android-cp2a-eng` · Product 38 · kernel `#23` (on SSD) · ps4-abl 2.0 + A/B OTA + Live Hardware QA**
 
-The original PS4 (CUH-1115A, Aeolia, 9.00) boots through ps4-abl: Android
-reaches the Ruby desktop, recovery shows its menu, and the payload's
-bootloader mode answers fastboot. The development SSD holds kernel `#22`
-with the `ps4_abl` by-name link rule (flashed 3:02 PM, image
-`ec1e785abeb9d2fd12658945d55894b189d171f8cb5e93450470e36dc2ad96c0`); that
-image is **not yet booted** (the physical SSD has not been modified by the
-new OTA/bootloader commits).
+The original PS4 (CUH-1115A, Aeolia, 9.00) boots through `ps4-abl 2.0` into
+Android 17 (`7.3.0-ps4-boot-test+ #23`, `SELinux=Enforcing`, `slot=_a`,
+`dm-verity` active, `ro.boot.verifiedbootstate=green`, `ro.boot.flash.locked=1`,
+`ro.oem_unlock_supported=1`, `ro.boot.hypervisor.vm.supported=0` via live CPUID
+SVM probing). All 24 AIDL HALs (including `IBootControl`, `IOemLock`,
+`IDrmFactory/clearkey`), `update_engine`, `update_verifier` (marking slot `_a`
+successful on `sys.boot_completed=1`), `PersistentDataBlockService`,
+`Ps4SystemUpdater` (Settings → System → System update), HDMI screen recording,
+and Berberis ARM64 native bridge are **physically validated** on hardware.
 
 Rebooting and A/B OTA transitions are exclusively kexec-based
 ([OTA & Bootloader architecture](OTA-AND-BOOTLOADER.md),
-[reboot path](BOOT-INTEGRATION.md#reboot-ps4-abl-on-linux)). No reboot has
-reached the kexec jump with the hand-off on physical hardware yet: kernel
-`#22` removes hardware-reset fallback (verified on run 19, where it stopped
-with `ps4: restart: STOP: ...`), and kernel `#23` adds Baikal (PS4 Slim
-CUH-2215B) southbridge MSI/bus-master kexec quiescing.
+[reboot path](BOOT-INTEGRATION.md#reboot-ps4-abl-on-linux)). On live hardware
+testing of `adb reboot bootloader` with kernel `#23`, Android `init` wrote
+`bootonce-bootloader` to `misc`, `ps4-abl-kexec` verified AVB (`slot _a recovery: OK`)
+and loaded the target kernel+ramdisk cleanly (`exited with status 0`), and the
+kernel entered `ps4: restart: executing the kernel ps4-abl loaded` →
+`ps4: kexec: 0000:00:01.0 (0x1002:0x9920): registers at 0x00000000e4800000`,
+before powering off during the kernel-side kexec hand-off (see open items below).
 
 | Status | What |
 | --- | --- |
-| Boot-tested on the original PS4 | ps4-abl in the payload (SSD found, `misc` written, AVB green, slot `_a`); Android with kernels `#20` (38.8 s) and `#21` (135 s on fresh `userdata`); recovery UI and adbd; bootloader mode (`getvar all`, locked `flashing unlock` refused, `fastboot reboot` to Android); `ps4-abl-kexec` loading slot `_a` by hand in recovery |
-| Failed on hardware, fixed, not yet tested | Kexec jump with `#20`: the console powered off (patch 11 hand-off in `#21`). `adb reboot` on `#20` and `#21`: the rc's `${sys.powerctl}`, then `${sys.shutdown.requested:-}`, did not expand, so nothing was loaded and the kernel reset into the PS4 system (rc default `:-1`; patch 12 stops instead of resetting) |
-| Boot-tested | Kernel `#22`: Android boots; `adb reboot` with nothing loaded stops with `ps4: restart: STOP: ...` (no reset, the console stays halted until powered off) |
-| Flashed, not yet booted | `allow ps4_abl tmpfs:lnk_file read` (by-name links) on `#22` |
-| Built & host-tested (not yet flashed/booted) | Kernel `#23` (patch 13 Baikal kexec quiesce); `ps4-abl 2.0` (`ps4-abl-kexec`, `ps4-abl-kexec-recovery`, `ps4-abl-bootloader` HDMI OEM UI + TCP Fastboot `is-userspace=no`, `--via-init` SELinux-clean kexec delegation, FRP SHA-256 OEM unlock, locked AVB pre-relock check, `boot-rescue`, `fastboot boot`, persistent diagnostics); `android.hardware.oemlock-service.ps4` (`IOemLock` AIDL HAL); `com.android.hardware.boot` + `android.hardware.boot-service.default_recovery`; `update_engine` / `update_engine_sideload` / `update_verifier` / `bootctl`; `Ps4SystemUpdater` (Settings → System → System update, Internet Archive `@android-ota-updates` + Google Drive fallback); `android.hardware.drm-service.clearkey`; `tools/release/` signing & manifest tooling; all 149 `tools/tests` and all 5 `ps4-abl` ASan/UBSan suites |
+| Physically validated on PS4 Fat (CUH-1115A, Aeolia) | `ps4-abl 2.0` payload with dynamic CPUID `SVM` detection (`androidboot.hypervisor.vm.supported=0` on 28nm Aeolia where AMD-V is silicon-fused off, `1` on Baikal/Slim); kernel `#23` Android 17 boot (`SELinux=Enforcing`, `dm-verity` verified); `IBootControl` + `update_verifier` slot `_a` success marking; `IOemLock` + `OemLockService` + `PersistentDataBlockService`; `update_engine` + `Ps4SystemUpdater` (`u:r:ps4_updater_app:s0`, priority 100 over GMS, Internet Archive `@android-ota-updates` endpoint); `IDrmFactory/clearkey`; HDMI screen recording (`debug.stagefright.c2inputsurface=-1`, `1920x1080` AVC MP4); Mesa RADV exact 3,072 MiB `DEVICE_LOCAL` VRAM heap (`mesa3d-ps4-radv-vram-heap.patch`, zero leak on 40-iter `x86_64` & ARM64 Vulkan probes); Berberis `libberberis_proxy_libvulkan.so` NULL out-struct guard (`berberis-vulkan-nullable-holder.patch`) + quiet hot-path logging (`openbook_bridge_check` 4/4 PASS); `vendor_mesa_prop` + `vold` `super_block_device` SELinux cleanup; `ps4-abl-kexec` shutdown trigger AVB verification + `kexec_file_load` succeeding in `ps4_abl` domain |
+| Built & host-tested (staged, not yet flashed) | Mesa RadeonSI `si_utrace_fini` / `u_trace_fini` NULL-deref fix under `-ENOMEM` ([mesa3d-radeonsi-utrace-fini-null.patch](../patches/android17/mesa3d-radeonsi-utrace-fini-null.patch), `libgallium_dri.so` rebuilt); Berberis ARM64 non-FMA3 (`!host_platform::kHasFMA`) JIT translation across `lite_translator` and `heavy_optimizer` (`libberberis_arm64.so` rebuilt, eliminating Jaguar `FMADD`/`FMSUB`/`FMLA`/`FMLS` interpreter traps); `ps4-abl-kexec` removal of unused `frp_persist` open from `abl_linux.c` (eliminates shutdown `dac_override`/`dac_read_search` AVCs); `bootanim` `vendor_mesa_prop` rule |
+| Open hardware issue | Linux→Linux `kexec` jump on kernel `#23` powers off the console after `Synchronizing SCSI cache` (`pci_clear_master` on GPU/Aeolia in `pci_device_shutdown`, missing Aeolia HPET stop / `CP_INT_CNTL_RING0` / `0x30005` GRBM reset, and `top_down` >4 GiB `kexec_file_load` buffer placement under investigation for kernel `#24`). Full live kexec transition matrix (`System ↔ Bootloader ↔ FastbootD ↔ Recovery ↔ Rescue`) and PS4 Slim (`CUH-2215B` Baikal) hardware validation remain pending kernel `#24`. |
 
 | Artifact (development image with netconsole; not a public release) | SHA-256 |
 | --- | --- |

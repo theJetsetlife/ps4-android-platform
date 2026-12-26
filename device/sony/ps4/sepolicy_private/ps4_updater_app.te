@@ -1,0 +1,22 @@
+# Dedicated domain for Ps4SystemUpdater (com.ps4.android.updater).
+# Mirrors AOSP's gmscore_app update_engine + ota_package_file grants with
+# strict least privilege so platform_app never gains update_engine access.
+type ps4_updater_app, domain, coredomain;
+
+app_domain(ps4_updater_app)
+net_domain(ps4_updater_app)
+
+allow ps4_updater_app app_api_service:service_manager find;
+allow ps4_updater_app system_api_service:service_manager find;
+allow ps4_updater_app system_update_service:service_manager find;
+allow ps4_updater_app update_engine_service:service_manager find;
+
+binder_call(ps4_updater_app, update_engine)
+binder_call(update_engine, ps4_updater_app)
+
+allow ps4_updater_app ota_package_file:dir create_dir_perms;
+allow ps4_updater_app ota_package_file:file create_file_perms;
+allow ps4_updater_app cache_file:dir create_dir_perms;
+allow ps4_updater_app cache_file:file create_file_perms;
+allow ps4_updater_app cache_recovery_file:dir create_dir_perms;
+allow ps4_updater_app cache_recovery_file:file create_file_perms;

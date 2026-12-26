@@ -1,0 +1,52 @@
+diff --git a/src/amd/vulkan/radv_physical_device.c b/src/amd/vulkan/radv_physical_device.c
+index ff8009caeb3..58ee24edaa4 100644
+--- a/src/amd/vulkan/radv_physical_device.c
++++ b/src/amd/vulkan/radv_physical_device.c
+@@ -428,6 +428,19 @@ radv_get_vram_size(struct radv_physical_device *pdev)
+    return total_size - MIN2(total_size, (uint64_t)pdev->info.vram_vis_size_kb * 1024);
+ }
+ 
++static bool
++radv_use_apu_fake_heaps(const struct radv_physical_device *pdev)
++{
++   /* PS4 Liverpool/Gladius APUs have a large fixed GDDR5 VRAM carveout
++    * (typically 3 GiB) alongside ~4.8 GiB Linux RAM. Inflating DEVICE_LOCAL
++    * to 2/3 of (VRAM + GTT) over-reports VRAM by ~590 MiB and triggers TTM
++    * swap storms and amdgpu_vm_validate OOM under Vulkan games.
++    */
++   if (pdev->info.family == CHIP_LIVERPOOL || pdev->info.family == CHIP_GLADIUS)
++      return false;
++   return !pdev->info.has_dedicated_vram;
++}
++
+ static void
+ radv_physical_device_init_mem_types(struct radv_physical_device *pdev)
+ {
+@@ -440,7 +453,7 @@ radv_physical_device_init_mem_types(struct radv_physical_device *pdev)
+    pdev->memory_properties.memoryHeapCount = 0;
+    pdev->heaps = 0;
+ 
+-   if (!pdev->info.has_dedicated_vram) {
++   if (radv_use_apu_fake_heaps(pdev)) {
+       const uint64_t total_size = gtt_size + visible_vram_size;
+ 
+       if (instance->drirc.performance.enable_unified_heap_on_apu) {
+@@ -2479,7 +2492,8 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
+ 
+    pdev->use_fmask = pdev->info.compiler_info.has_fmask && !(instance->debug_flags & RADV_DEBUG_NO_FMASK);
+ 
+-   pdev->use_hiz = !(instance->debug_flags & RADV_DEBUG_NO_HIZ);
++   pdev->use_hiz = !(instance->debug_flags & RADV_DEBUG_NO_HIZ) &&
++                   pdev->info.family != CHIP_LIVERPOOL && pdev->info.family != CHIP_GLADIUS;
+ 
+    if (pdev->info.gfx_level == GFX12) {
+       const char *gfx12_hiz_wa_str = instance->drirc.performance.gfx12_hiz_wa;
+@@ -2931,7 +2945,7 @@ radv_get_memory_budget_properties(VkPhysicalDevice physicalDevice,
+     * Note that the application heap usages are not really accurate (eg.
+     * in presence of shared buffers).
+     */
+-   if (!pdev->info.has_dedicated_vram) {
++   if (radv_use_apu_fake_heaps(pdev)) {
+       if (instance->drirc.performance.enable_unified_heap_on_apu) {
+          /* When the heaps are unified, only the visible VRAM heap is exposed on APUs. */
+          assert(pdev->heaps == RADV_HEAP_VRAM_VIS);

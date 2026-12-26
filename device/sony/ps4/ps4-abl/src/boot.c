@@ -344,7 +344,28 @@ static const char *const owned_keys[] = {
     "androidboot.bootreason", "androidboot.ps4.model",
     "androidboot.ps4.southbridge", "androidboot.ps4.fw",
     "androidboot.ps4.bootloader_version", "androidboot.ps4.bootloader_mode",
-    "androidboot.bootloader", NULL};
+    "androidboot.bootloader", "androidboot.hypervisor.vm.supported", NULL};
+
+static int detect_cpu_svm(int override) {
+  if (override > 0)
+    return 1;
+  if (override < 0)
+    return 0;
+#if defined(__x86_64__) || defined(__i386__)
+  uint32_t eax = 0x80000000u, ebx = 0, ecx = 0, edx = 0;
+  __asm__ volatile("cpuid"
+                   : "+a"(eax), "=b"(ebx), "+c"(ecx), "=d"(edx));
+  if (eax < 0x80000001u)
+    return 0;
+  eax = 0x80000001u;
+  ecx = 0;
+  __asm__ volatile("cpuid"
+                   : "+a"(eax), "=b"(ebx), "+c"(ecx), "=d"(edx));
+  return (ecx & (1u << 2)) ? 1 : 0;
+#else
+  return 0;
+#endif
+}
 
 static int owned(const char *key, size_t n) {
   for (const char *const *k = owned_keys; *k; k++)
@@ -692,6 +713,8 @@ static int load_slot_inner(struct abl_ctx *c, enum boot_target t, int slot,
   bootconfig_set(&bc, "androidboot.flash.locked", unlocked ? "0" : "1");
   bootconfig_set(&bc, "androidboot.bootloader", "ps4-abl");
   bootconfig_set(&bc, "androidboot.ps4.bootloader_version", ABL_VERSION_STRING);
+  bootconfig_set(&bc, "androidboot.hypervisor.vm.supported",
+                 detect_cpu_svm(c->facts.svm_override) ? "1" : "0");
   if (c->facts.bootloader_mode && t == TARGET_RECOVERY)
     bootconfig_set(&bc, "androidboot.ps4.bootloader_mode", "1");
   const char *reason = c->facts.boot_reason;
@@ -881,6 +904,8 @@ int abl_load_memory_boot(struct abl_ctx *c, const uint8_t *img, size_t img_len,
   bootconfig_set(&bc, "androidboot.vbmeta.device_state", "unlocked");
   bootconfig_set(&bc, "androidboot.bootloader", "ps4-abl");
   bootconfig_set(&bc, "androidboot.ps4.bootloader_version", ABL_VERSION_STRING);
+  bootconfig_set(&bc, "androidboot.hypervisor.vm.supported",
+                 detect_cpu_svm(c->facts.svm_override) ? "1" : "0");
   bootconfig_set(&bc, "androidboot.bootreason", "fastboot");
   if (c->facts.model)
     bootconfig_set(&bc, "androidboot.ps4.model", c->facts.model);

@@ -99,7 +99,7 @@ static void stop(const char *fmt, ...) {
 static const char *const wanted[] = {
     "misc",          "boot_a",        "boot_b",     "init_boot_a", "init_boot_b",
     "vendor_boot_a", "vendor_boot_b", "vbmeta_a",   "vbmeta_b",    "recovery_a",
-    "recovery_b",    "frp_persist",
+    "recovery_b",
 };
 #define NWANTED (sizeof wanted / sizeof wanted[0])
 #define SS 512u

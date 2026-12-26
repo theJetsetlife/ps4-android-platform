@@ -81,7 +81,7 @@ BOARD_KERNEL_CMDLINE += console=tty0 panic=0 loglevel=7 \
     androidboot.slot_suffix=_a androidboot.force_normal_boot=1 \
     androidboot.verifiedbootstate=orange androidboot.veritymode=enforcing \
     androidboot.selinux=enforcing \
-    androidboot.hypervisor.vm.supported=1 \
+    androidboot.hypervisor.vm.supported=0 \
     androidboot.hypervisor.protected_vm.supported=0 \
     androidboot.boot_part_uuid=461befee-a437-4cde-9d9d-b3d8a7d3f5a1
 

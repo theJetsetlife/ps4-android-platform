@@ -1,0 +1,4 @@
+# Dedicated SELinux domain for Ps4SystemUpdater (privileged platform-signed
+# system_ext OTA client) so it can bind update_engine_service and stage OTA
+# payloads in /data/ota_package without broadening platform_app.
+user=_app isPrivApp=true seinfo=platform name=com.ps4.android.updater domain=ps4_updater_app type=privapp_data_file levelFrom=user

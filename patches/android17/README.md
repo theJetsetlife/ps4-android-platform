@@ -291,3 +291,36 @@ Product 33 recorded ten NexusLauncher crashes on the missing public float
 float immediately after rotationChange. Preserve that order and rebuild
 the framework as a unit. The PS4 defaults to square targets. Retest
 Recents and returning Home repeatedly on the rebuilt image.
+
+## Live Hardware QA Graphics & Native Bridge Fixes (Dec 26, 2026)
+
+- [berberis-vulkan-nullable-holder.patch](berberis-vulkan-nullable-holder.patch):
+  Applies to `frameworks/libs/native_bridge_support`. Null-guards
+  `GuestHolder::~GuestHolder()`, `GuestType<T*>::GuestType(...)`, and
+  `HostHolder::~HostHolder()` in `android_api/libvulkan/proxy/gen_vulkan.go` so
+  optional/nullable Vulkan out-struct pointers (such as
+  `vkGetDeviceFaultInfoEXT`) do not SIGSEGV at `0x0`. Physically validated on
+  PS4 Fat (`CUH-1115A`).
+- [mesa3d-ps4-radv-vram-heap.patch](mesa3d-ps4-radv-vram-heap.patch):
+  Applies to `external/mesa3d`. Adds `radv_use_apu_fake_heaps()` in
+  `src/amd/vulkan/radv_physical_device.c` to disable APU `2/3 * (VRAM + GTT)`
+  heap inflation for `CHIP_LIVERPOOL` and `CHIP_GLADIUS`, reporting exact
+  `3,072.0 MiB` (`0xc0000000`) `DEVICE_LOCAL` VRAM. Physically validated via
+  `cmd gpu vkjson` and 40-iteration `x86_64`/ARM64 Vulkan memory probes.
+- [mesa3d-radeonsi-utrace-fini-null.patch](mesa3d-radeonsi-utrace-fini-null.patch):
+  Applies to `external/mesa3d`. Guards `si_utrace_fini()` in
+  `src/gallium/drivers/radeonsi/si_utrace.c` and `u_trace_fini()` in
+  `src/util/perf/u_trace.c` against uninitialized `u_trace`/`si_ds_device`
+  state when `si_create_context()` fails early under GPU `-ENOMEM`, preventing
+  a `free_chunk(NULL)` SIGSEGV in `system_server`'s `RenderThread`. Built into
+  `libgallium_dri.so` (pending flash validation).
+- **Berberis ARM64 non-FMA3 JIT** (`frameworks/libs/binary_translation`,
+  untracked OpenBook ARM64 translator files): added `!host_platform::kHasFMA`
+  JIT lowerings in `lite_translator_fp_scalar.inc`,
+  `lite_translator_simd_three_same.inc`, `lite_translator_simd_indexed.inc`,
+  `lite_translator_simd_scalar_three_same.inc`, and
+  `heavy_optimizer/arm64/frontend.cc` for scalar `FMADD`/`FMSUB`/`FNMADD`/`FNMSUB`
+  (FP32 widened to FP64 for exact product), vector/indexed `FMLA`/`FMLS`, and
+  `FRECPS`/`FRSQRTS` so AMD Jaguar (`btver2`, no FMA3) stays in JIT instead of
+  trapping to the interpreter. Built into `libberberis_arm64.so` (pending flash
+  validation).
