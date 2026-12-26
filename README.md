@@ -5,7 +5,7 @@ the fused OpenBook + Googlebook Ruby desktop and a mainline Linux `7.3.0` PS4
 kernel. The console boots from an external SSD and displays hardware-accelerated
 Android over HDMI with SELinux Enforcing and AVB/dm-verity active.[^hardware]
 
-[Documentation](docs/README.md) · [Rebuild from source](reproduce/README.md) · [Continue development](docs/HANDOFF.md) · [Test history](docs/HISTORY.md)
+[Documentation](docs/README.md) · [Rebuild from source](reproduce/README.md) · [Payload source](payload/README.md) · [Continue development](docs/HANDOFF.md) · [Test history](docs/HISTORY.md)
 
 ## What works today
 
