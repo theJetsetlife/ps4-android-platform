@@ -312,8 +312,8 @@ Recents and returning Home repeatedly on the rebuilt image.
   `src/gallium/drivers/radeonsi/si_utrace.c` and `u_trace_fini()` in
   `src/util/perf/u_trace.c` against uninitialized `u_trace`/`si_ds_device`
   state when `si_create_context()` fails early under GPU `-ENOMEM`, preventing
-  a `free_chunk(NULL)` SIGSEGV in `system_server`'s `RenderThread`. Built into
-  `libgallium_dri.so` (pending flash validation).
+  a `free_chunk(NULL)` SIGSEGV in `system_server`'s `RenderThread`. Flashed and
+  boot-validated on PS4 Fat (`CUH-1115A`) in `libgallium_dri.so` (`5965671c...`).
 - **Berberis ARM64 non-FMA3 JIT** (`frameworks/libs/binary_translation`,
   untracked OpenBook ARM64 translator files): added `!host_platform::kHasFMA`
   JIT lowerings in `lite_translator_fp_scalar.inc`,
@@ -322,5 +322,6 @@ Recents and returning Home repeatedly on the rebuilt image.
   `heavy_optimizer/arm64/frontend.cc` for scalar `FMADD`/`FMSUB`/`FNMADD`/`FNMSUB`
   (FP32 widened to FP64 for exact product), vector/indexed `FMLA`/`FMLS`, and
   `FRECPS`/`FRSQRTS` so AMD Jaguar (`btver2`, no FMA3) stays in JIT instead of
-  trapping to the interpreter. Built into `libberberis_arm64.so` (pending flash
-  validation).
+  trapping to the interpreter. Flashed and validated live on PS4 Fat
+  (`CUH-1115A`) in `libberberis_arm64.so` (`8140d591...`, zero FMA3 `0x1f......`
+  JIT breaks).

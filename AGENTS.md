@@ -65,11 +65,16 @@ loaded (`/sys/kernel/kexec_loaded` is `1`, and netconsole shows ps4-abl's
 load line). The current state and next checks are in
 [docs/HANDOFF.md](docs/HANDOFF.md).
 
-## Boot evidence
+## Boot evidence & public upload policy
+
+This repository is **public**. Ruby apps/assets and proprietary blobs are permitted.
+The **only** upload restrictions are **personal data** (local network IPs/MACs,
+operator ADB/SSH keys, credentials/tokens, raw logs/tombstones, drive identifiers,
+or userdata dumps) and **private signing keys** (AVB, OTA, and platform release
+keys) — never commit or upload those.
 
 For a [physical capture](docs/BOOT-INTEGRATION.md#diagnosing-the-baikal-service-restarts),
 match the loader's vbmeta digest and the crashed binaries' build IDs before
 symbolizing addresses. Separate kernel reboots from Android service restarts.
-Keep raw logs, tombstones, drive identifiers and diagnostic network settings
-outside Git. Treat the Product 27 SAMU VMID probe as a configuration mistake
+Treat the Product 27 SAMU VMID probe as a configuration mistake
 and remove it from future kernels.

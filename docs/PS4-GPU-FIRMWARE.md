@@ -89,8 +89,8 @@ nine GPU files differ from those embedded in the current kernel: Liverpool
 `sdma1`. Different hashes do not establish which set is correct. The
 alternate set lacks independently verified source provenance and
 hardware/revision applicability. Preserve both sets and do not silently
-replace or mix them. Firmware blobs and generated kernel/image artifacts
-stay outside Git.
+replace or mix them. This repository is public (proprietary firmware blobs
+are permitted); keep only personal data and private signing keys outside Git.
 
 ## Driver requirements and per-family mapping
 

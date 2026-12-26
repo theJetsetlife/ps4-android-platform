@@ -1,0 +1,472 @@
+ps4: harden Linux-to-Linux kexec handoff for Aeolia and Baikal (#24)
+
+Fixes six hardware handoff issues discovered during live PS4 Fat (CUH-1115A)
+kexec reboot testing on kernel #23 (where ps4-abl-kexec loaded the target
+kernel cleanly, then the console powered off after Synchronizing SCSI cache):
+
+1. Cap kexec_file_load bzImage64 segments (purgatory, boot_params, kernel,
+   initrd) strictly inside the proven PS4 < 0x7efe8000 low-RAM window
+   (matching ps4-kexec-common's KDEST_LIMIT) instead of allocating above
+   4 GiB in high GDDR5 memory, and log the physical load layout.
+2. Halt GPU Interrupt Handler DMA (mmIH_RB_CNTL/mmIH_CNTL), RLC/CP/MEC/SDMA
+   engines, CP_INT_CNTL_RING0, and soft-reset GRBM (0x30005) and SRBM
+   (0x00100140) early inside amdgpu_pci_shutdown() before disable_iommus(),
+   releasing GPU PCI MSI cleanly without triggering SMU unload suspend.
+3. Preserve PCI Bus Master on PS4 root/IOMMU (00:00.*), Liverpool/Gladius
+   GPU/audio (00:01.*), and southbridge PCIe glue & DDR3/SPM (00:14.4,
+   00:14.6) during pci_device_shutdown() kexec, and call pci_set_master()
+   in aeolia_probe() and baikal_probe().
+4. Keep sky2 (Aeolia/Baikal GbE) out of sky2_power_aux() / PCI_D3hot during
+   kexec_in_progress while cleanly closing netdevs and masking B0_IMSK.
+5. Stop Aeolia/Baikal HPET timers cleanly in ps4_kexec_quiesce() and do not
+   re-enable HPET_CFG_ENABLE in hpet_disable() during PS4 kexec.
+6. Poll/drain Syscon's reply in ps4sb_icc_led_atomic() and drain any stale
+   reply in ps4sb_icc_init(), holding the blue+white checkpoint LED for
+   250 ms before relocate_kernel().
+
+diff --git a/arch/x86/include/asm/ps4.h b/arch/x86/include/asm/ps4.h
+index f4d990630..89f8eb1f7 100644
+--- a/arch/x86/include/asm/ps4.h
++++ b/arch/x86/include/asm/ps4.h
+@@ -62,6 +62,7 @@ extern int ps4sb_icc_register_event_handler(u8 major, ps4sb_icc_event_fn fn,
+ extern void ps4sb_icc_unregister_event_handler(u8 major);
+ extern void ps4sb_icc_led_atomic(u8 blue, u8 white);
+ extern void ps4_kexec_prepare(void);
++extern void ps4_kexec_quiesce_gpu(void);
+ extern void ps4_kexec_quiesce(void);
+ 
+ 
+diff --git a/arch/x86/kernel/hpet.c b/arch/x86/kernel/hpet.c
+index 8dc7b710e..4304ecf10 100644
+--- a/arch/x86/kernel/hpet.c
++++ b/arch/x86/kernel/hpet.c
+@@ -6,6 +6,10 @@
+ #include <linux/hpet.h>
+ #include <linux/cpu.h>
+ #include <linux/irq.h>
++#ifdef CONFIG_X86_PS4
++#include <linux/kexec.h>
++#include <asm/setup.h>
++#endif
+ 
+ #include <asm/cpuid/api.h>
+ #include <asm/irq_remapping.h>
+@@ -1173,6 +1177,11 @@ void hpet_disable(void)
+ 		hpet_writel(hpet_base.channels[i].boot_cfg, HPET_Tn_CFG(i));
+ 
+ 	/* If the HPET was enabled at boot time, reenable it */
++#ifdef CONFIG_X86_PS4
++	if (kexec_in_progress &&
++	    boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4)
++		return;
++#endif
+ 	if (hpet_base.boot_cfg & HPET_CFG_ENABLE)
+ 		hpet_writel(hpet_base.boot_cfg, HPET_CFG);
+ }
+diff --git a/arch/x86/kernel/kexec-bzimage64.c b/arch/x86/kernel/kexec-bzimage64.c
+index 7e980ea49..03bf168ee 100644
+--- a/arch/x86/kernel/kexec-bzimage64.c
++++ b/arch/x86/kernel/kexec-bzimage64.c
+@@ -493,6 +493,19 @@ static void *bzImage64_load(struct kimage *image, char *kernel,
+ 	struct kexec_buf pbuf = { .image = image, .buf_min = MIN_PURGATORY_ADDR,
+ 				  .buf_max = ULONG_MAX, .top_down = true };
+ 
++#ifdef CONFIG_X86_PS4
++	/*
++	 * Keep purgatory, boot_params, bzImage and initrd strictly inside the
++	 * proven PS4 low-RAM window (< 0x7efe8000, below ACPI_NVS / VRAM),
++	 * matching ps4-kexec-common's KDEST_LIMIT instead of allocating above
++	 * 4 GiB in high GDDR5 memory.
++	 */
++	if (boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4) {
++		kbuf.buf_max = 0x7efe7fffUL;
++		pbuf.buf_max = 0x7efe7fffUL;
++	}
++#endif
++
+ 	header = (struct setup_header *)(kernel + setup_hdr_offset);
+ 	setup_sects = header->setup_sects;
+ 	if (setup_sects == 0)
+@@ -677,6 +690,13 @@ static void *bzImage64_load(struct kimage *image, char *kernel,
+ 	if (ret)
+ 		goto out_free_params;
+ 
++#ifdef CONFIG_X86_PS4
++	if (boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4)
++		pr_info("PS4 kexec layout: purgatory=0x%lx bootparam=0x%lx kernel=0x%lx initrd=0x%lx\n",
++			pbuf.mem, bootparam_load_addr, kernel_load_addr,
++			initrd ? initrd_load_addr : 0UL);
++#endif
++
+ 	/* Allocate loader specific data */
+ 	ldata = kzalloc_obj(struct bzimage64_data);
+ 	if (!ldata) {
+diff --git a/arch/x86/platform/ps4/kexec.c b/arch/x86/platform/ps4/kexec.c
+index 0f6a36e24..790050b23 100644
+--- a/arch/x86/platform/ps4/kexec.c
++++ b/arch/x86/platform/ps4/kexec.c
+@@ -22,7 +22,12 @@
+ #include <asm/setup.h>
+ 
+ /* Liverpool/Gladius register offsets in the MMIO BAR (CIK layout). */
++#define GPU_IH_RB_CNTL		0x3e00	/* disable IH ring DMA */
++#define GPU_IH_RB_RPTR		0x3e08
++#define GPU_IH_RB_WPTR		0x3e0c
++#define GPU_IH_CNTL		0x3e18	/* disable IH interrupts */
+ #define GPU_RLC_CNTL		0xc300	/* halt RLC */
++#define GPU_CP_INT_CNTL_RING0	0xc1a8	/* mask CP ring0 interrupts */
+ #define GPU_CP_ME_CNTL		0x86d8	/* halt CP blocks */
+ #define GPU_CP_MEC_CNTL		0x8234	/* halt MEC */
+ #define GPU_SDMA0_ME_CNTL	0xd048	/* halt SDMA0 */
+@@ -32,20 +37,67 @@
+ #define GPU_MMIO_SIZE		0x10000
+ #define GPU_MMIO_BAR		5
+ 
++/* Aeolia/Baikal HPET MMIO offsets relative to southbridge PCI BARs. */
++#define AEOLIA_HPET_BAR		4
++#define AEOLIA_HPET_OFFSET	0x182000
++#define AEOLIA_HPET_SIZE	0x200
++#define BAIKAL_HPET_BAR		2
++#define BAIKAL_HPET_OFFSET	0x109000
++#define BAIKAL_HPET_SIZE	0x400
++
+ static void __iomem *gpu_mmio;
++static void __iomem *hpet_mmio;
++static bool gpu_quiesced;
+ 
+ static bool is_ps4(void)
+ {
+ 	return boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4;
+ }
+ 
++static void ps4_kexec_map_hpet(void)
++{
++	struct pci_dev *sb;
++	resource_size_t base, len, off, sz;
++	unsigned int bar;
++
++	if (hpet_mmio)
++		return;
++	sb = pci_get_domain_bus_and_slot(0, 0, PCI_DEVFN(0x14, 4));
++	if (!sb)
++		return;
++	if (ps4_is_baikal()) {
++		bar = BAIKAL_HPET_BAR;
++		off = BAIKAL_HPET_OFFSET;
++		sz = BAIKAL_HPET_SIZE;
++	} else {
++		bar = AEOLIA_HPET_BAR;
++		off = AEOLIA_HPET_OFFSET;
++		sz = AEOLIA_HPET_SIZE;
++	}
++	base = pci_resource_start(sb, bar);
++	len = pci_resource_len(sb, bar);
++	if (base && len >= off + sz) {
++		resource_size_t addr = base + off;
++
++		hpet_mmio = ioremap(addr, sz);
++		pr_emerg("%s HPET at %pa%s\n",
++			 ps4_is_baikal() ? "baikal" : "aeolia", &addr,
++			 hpet_mmio ? "" : " (map failed)");
++	}
++	pci_dev_put(sb);
++}
++
+ /* Sleepable: called from the reboot system call before kernel_kexec(). */
+ void ps4_kexec_prepare(void)
+ {
+ 	struct pci_dev *gpu = NULL;
+ 	resource_size_t start;
+ 
+-	if (!is_ps4() || gpu_mmio)
++	if (!is_ps4())
++		return;
++	gpu_quiesced = false;
++	ps4_kexec_map_hpet();
++	if (gpu_mmio)
+ 		return;
+ 	while ((gpu = pci_get_class(PCI_CLASS_DISPLAY_VGA << 8, gpu))) {
+ 		if (gpu->vendor == PCI_VENDOR_ID_ATI && gpu->bus->number == 0)
+@@ -69,32 +121,79 @@ void ps4_kexec_prepare(void)
+ 
+ static void gpu_halt_and_reset(void)
+ {
+-	writel(0, gpu_mmio + GPU_RLC_CNTL);
++	/* Stop GPU Interrupt Handler DMA ring before halting engines/IOMMU. */
++	writel(readl(gpu_mmio + GPU_IH_RB_CNTL) & ~1U,
++	       gpu_mmio + GPU_IH_RB_CNTL);
++	writel(readl(gpu_mmio + GPU_IH_CNTL) & ~1U,
++	       gpu_mmio + GPU_IH_CNTL);
++	writel(0, gpu_mmio + GPU_IH_RB_RPTR);
++	writel(0, gpu_mmio + GPU_IH_RB_WPTR);
++
+ 	writel(0x15000000, gpu_mmio + GPU_CP_ME_CNTL);
+ 	writel(0x50000000, gpu_mmio + GPU_CP_MEC_CNTL);
+ 	writel(1, gpu_mmio + GPU_SDMA0_ME_CNTL);
+ 	writel(1, gpu_mmio + GPU_SDMA1_ME_CNTL);
++	writel(0, gpu_mmio + GPU_RLC_CNTL);
++	writel(readl(gpu_mmio + GPU_CP_INT_CNTL_RING0) & ~0x180000U,
++	       gpu_mmio + GPU_CP_INT_CNTL_RING0);
+ 
+-	writel(readl(gpu_mmio + GPU_GRBM_SOFT_RESET) | 0x10003,
++	writel(readl(gpu_mmio + GPU_GRBM_SOFT_RESET) | 0x30005U,
+ 	       gpu_mmio + GPU_GRBM_SOFT_RESET);
+ 	udelay(50);
+-	writel(readl(gpu_mmio + GPU_GRBM_SOFT_RESET) & ~0x10003,
++	writel(readl(gpu_mmio + GPU_GRBM_SOFT_RESET) & ~0x30005U,
+ 	       gpu_mmio + GPU_GRBM_SOFT_RESET);
+ 	udelay(50);
+-	writel(readl(gpu_mmio + GPU_SRBM_SOFT_RESET) | 0x00100140,
++	writel(readl(gpu_mmio + GPU_SRBM_SOFT_RESET) | 0x00100140U,
+ 	       gpu_mmio + GPU_SRBM_SOFT_RESET);
+ 	udelay(50);
+-	writel(readl(gpu_mmio + GPU_SRBM_SOFT_RESET) & ~0x00100140,
++	writel(readl(gpu_mmio + GPU_SRBM_SOFT_RESET) & ~0x00100140U,
+ 	       gpu_mmio + GPU_SRBM_SOFT_RESET);
+ 	udelay(50);
+ }
+ 
++/*
++ * Halt GPU DMA and engines early (during amdgpu_pci_shutdown, before
++ * disable_iommus()) and idempotently from ps4_kexec_quiesce().
++ */
++void ps4_kexec_quiesce_gpu(void)
++{
++	if (!is_ps4() || !gpu_mmio || gpu_quiesced)
++		return;
++	gpu_halt_and_reset();
++	gpu_quiesced = true;
++}
++
++static void hpet_stop_all(void)
++{
++	unsigned int i, n;
++
++	if (!hpet_mmio)
++		return;
++	if (ps4_is_baikal()) {
++		writeq(readq(hpet_mmio + 0x10) & ~1ULL, hpet_mmio + 0x10);
++		n = ((readq(hpet_mmio) >> 8) & 0x1fU) + 1U;
++		if (n > 8U)
++			n = 8U;
++		for (i = 0; i < n; i++)
++			writeq(readq(hpet_mmio + 0x100 + 0x20 * i) & ~(1ULL << 2),
++			       hpet_mmio + 0x100 + 0x20 * i);
++	} else {
++		/* Matches ps4-kexec-common linux_boot.c Aeolia HPET shutdown. */
++		writeq(0, hpet_mmio + 0x10);
++		writeq(0, hpet_mmio + 0x100);
++		writeq(0, hpet_mmio + 0x120);
++		writeq(0, hpet_mmio + 0x140);
++		writeq(0, hpet_mmio + 0x160);
++	}
++}
++
+ /* Atomic: called from machine_kexec() with interrupts off, before the jump. */
+ void ps4_kexec_quiesce(void)
+ {
+ 	if (!is_ps4())
+ 		return;
+-	if (gpu_mmio)
+-		gpu_halt_and_reset();
++	ps4_kexec_quiesce_gpu();
++	hpet_stop_all();
+ 	ps4sb_icc_led_atomic(0xff, 0xff);
++	mdelay(250);
+ }
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+index f0cd64e22..6c408cdca 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -2606,16 +2606,19 @@ amdgpu_pci_shutdown(struct pci_dev *pdev)
+ 
+ #ifdef CONFIG_X86_PS4
+ 	/*
+-	 * PS4 kexec (an Android reboot): leave the GPU running as the PS4
+-	 * system does when the PS4 kexec payload starts Linux; the last step
+-	 * before the jump halts and soft-resets it the same way
+-	 * (arch/x86/platform/ps4/kexec.c). A suspend here would also send the
+-	 * power-management firmware an unload state the next kernel never sees
+-	 * from the PS4 system.
++	 * PS4 kexec (an Android reboot): do not call amdgpu_device_suspend(),
++	 * which sends SMU/PM firmware an unload state the next kernel never
++	 * sees from Orbis. Instead halt GPU IH/CP/RLC/MEC/SDMA DMA and
++	 * soft-reset GRBM/SRBM now — before pci_device_shutdown() and
++	 * disable_iommus() — and release PCI MSI cleanly.
+ 	 */
+ 	if (kexec_in_progress &&
+-	    boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4)
++	    boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4) {
++		ps4_kexec_quiesce_gpu();
++		if (pdev->msi_enabled)
++			pci_disable_msi(pdev);
+ 		return;
++	}
+ #endif
+ 
+ 	/* device maybe not resumed here, return immediately in this case */
+diff --git a/drivers/net/ethernet/marvell/sky2.c b/drivers/net/ethernet/marvell/sky2.c
+index 2b52523ed..7c021b4a3 100644
+--- a/drivers/net/ethernet/marvell/sky2.c
++++ b/drivers/net/ethernet/marvell/sky2.c
+@@ -39,7 +39,9 @@
+ #include <asm/irq.h>
+ 
+ #ifdef CONFIG_X86_PS4
++#include <linux/kexec.h>
+ #include <asm/ps4.h>
++#include <asm/setup.h>
+ #include "../../../ps4/ps4sb.h"
+ #endif
+ 
+@@ -5341,6 +5343,22 @@ static void sky2_shutdown(struct pci_dev *pdev)
+ 		}
+ 		rtnl_unlock();
+ 	}
++#ifdef CONFIG_X86_PS4
++	/*
++	 * PS4 kexec: dev_close() already stopped RX/TX DMA rings. Mask
++	 * interrupts and stop timers, but leave Aeolia/Baikal GbE in D0
++	 * (do not power-gate via sky2_power_aux / PCI_D3hot) so the next
++	 * kernel probes it cleanly.
++	 */
++	if (kexec_in_progress &&
++	    boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4) {
++		timer_delete_sync(&hw->watchdog_timer);
++		cancel_work_sync(&hw->restart_work);
++		sky2_write32(hw, B0_IMSK, 0);
++		sky2_read32(hw, B0_IMSK);
++		return;
++	}
++#endif
+ 	sky2_suspend(&pdev->dev);
+ 	pci_wake_from_d3(pdev, device_may_wakeup(&pdev->dev));
+ 	pci_set_power_state(pdev, PCI_D3hot);
+diff --git a/drivers/pci/pci-driver.c b/drivers/pci/pci-driver.c
+index e16aa59dd..7f9f6e5ef 100644
+--- a/drivers/pci/pci-driver.c
++++ b/drivers/pci/pci-driver.c
+@@ -21,6 +21,9 @@
+ #include <linux/acpi.h>
+ #include <linux/dma-map-ops.h>
+ #include <linux/iommu.h>
++#ifdef CONFIG_X86_PS4
++#include <asm/setup.h>
++#endif
+ #include "pci.h"
+ #include "pcie/portdrv.h"
+ 
+@@ -571,8 +574,25 @@ static void pci_device_shutdown(struct device *dev)
+ 	 * If it is not a kexec reboot, firmware will hit the PCI
+ 	 * devices with big hammer and stop their DMA any way.
+ 	 */
+-	if (kexec_in_progress && (pci_dev->current_state <= PCI_D3hot))
++	if (kexec_in_progress && (pci_dev->current_state <= PCI_D3hot)) {
++#ifdef CONFIG_X86_PS4
++		/*
++		 * Keep PCI Bus Master enabled on PS4 root/IOMMU (00:00.*),
++		 * Liverpool/Gladius GPU/audio (00:01.*), and southbridge PCIe
++		 * glue / DDR3-SPM (00:14.4, 00:14.6) during kexec, matching
++		 * the hardware state Orbis hands Linux.
++		 */
++		if (boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4 &&
++		    pci_dev->bus && pci_dev->bus->number == 0 &&
++		    (PCI_SLOT(pci_dev->devfn) == 0x00 ||
++		     PCI_SLOT(pci_dev->devfn) == 0x01 ||
++		     (PCI_SLOT(pci_dev->devfn) == 0x14 &&
++		      (PCI_FUNC(pci_dev->devfn) == 4 ||
++		       PCI_FUNC(pci_dev->devfn) == 6))))
++			return;
++#endif
+ 		pci_clear_master(pci_dev);
++	}
+ }
+ 
+ #ifdef CONFIG_PM_SLEEP
+diff --git a/drivers/ps4/sb-aeolia.c b/drivers/ps4/sb-aeolia.c
+index d5a596d69..22a47acd5 100644
+--- a/drivers/ps4/sb-aeolia.c
++++ b/drivers/ps4/sb-aeolia.c
+@@ -594,6 +594,7 @@ static int aeolia_probe(struct pci_dev *dev, const struct pci_device_id *id) {
+ 			"aeolia_probe(): pci_enable_device failed: %d\n", ret);
+ 		return ret;
+ 	}
++	pci_set_master(dev);
+ 
+ 	sc = kzalloc(sizeof(*sc), GFP_KERNEL);
+ 	if (!sc) {
+diff --git a/drivers/ps4/sb-baikal.c b/drivers/ps4/sb-baikal.c
+index 0ed0325f1..d04e454f5 100644
+--- a/drivers/ps4/sb-baikal.c
++++ b/drivers/ps4/sb-baikal.c
+@@ -439,6 +439,7 @@ static int baikal_probe(struct pci_dev *dev, const struct pci_device_id *id) {
+ 			"baikal_probe(): pci_enable_device failed: %d\n", ret);
+ 		return ret;
+ 	}
++	pci_set_master(dev);
+ 
+ 	sc = kzalloc(sizeof(*sc), GFP_KERNEL);
+ 	if (!sc) {
+@@ -530,7 +531,7 @@ static void baikal_shutdown(struct pci_dev *dev)
+ 			pci_disable_msi(fn);
+ 		if (fn->msix_enabled)
+ 			pci_disable_msix(fn);
+-		if (func != BAIKAL_FUNC_ID_PCIE)
++		if (func != BAIKAL_FUNC_ID_PCIE && func != BAIKAL_FUNC_ID_MEM)
+ 			pci_clear_master(fn);
+ 		pci_dev_put(fn);
+ 	}
+diff --git a/drivers/ps4/sb-icc.c b/drivers/ps4/sb-icc.c
+index 9bb31a3f8..35b1d944e 100644
+--- a/drivers/ps4/sb-icc.c
++++ b/drivers/ps4/sb-icc.c
+@@ -471,14 +471,32 @@ static void icc_set_led(u8 blue, u8 white)
+ }
+ 
+ /*
+- * Set the LED without waiting for the reply, with interrupts off: the kexec
+- * path's last sign of progress before the jump (arch/x86/platform/ps4/kexec.c).
++ * Set the LED and poll/drain Syscon's reply with interrupts off so both SPM
++ * request and reply buffers are idle before kexec jumps to the next kernel
++ * (arch/x86/platform/ps4/kexec.c).
+  */
+ void ps4sb_icc_led_atomic(u8 blue, u8 white)
+ {
++	struct ps4sb_dev *sc = READ_ONCE(icc_sc);
+ 	const u8 led_config[] = ICC_LED_CONFIG(blue, white);
++	int tries;
+ 
+-	ps4sb_icc_post_atomic(9, 0x20, led_config, ARRAY_SIZE(led_config));
++	if (!sc)
++		return;
++	if (ps4sb_icc_post_atomic(9, 0x20, led_config, ARRAY_SIZE(led_config)))
++		return;
++
++	for (tries = 0; tries < 200; tries++) {
++		if (ioread32(REPLY + BUF_FULL) == 1) {
++			iowrite32(ICC_SEND | ICC_ACK,
++				  sc->icc.regs + ICC_REG_STATUS);
++			iowrite32(0, REPLY + BUF_FULL);
++			iowrite32(1, REPLY + BUF_EMPTY);
++			iowrite32(ICC_ACK, sc->icc.regs + ICC_REG_DOORBELL);
++			break;
++		}
++		udelay(100);
++	}
+ }
+ 
+ static void do_icc_init(void)
+@@ -638,6 +656,13 @@ int ps4sb_icc_init(struct ps4sb_dev *sc)
+ 	iowrite32(ICC_SEND | ICC_ACK,
+ 		  sc->icc.regs + ICC_REG_STATUS);
+ 
++	/* Drain any stale Syscon reply left across a kexec handoff. */
++	if (ioread32(REPLY + BUF_FULL) == 1) {
++		iowrite32(0, REPLY + BUF_FULL);
++		iowrite32(1, REPLY + BUF_EMPTY);
++		iowrite32(ICC_ACK, sc->icc.regs + ICC_REG_DOORBELL);
++	}
++
+ 	ret = request_irq(ps4sb_irqnum(sc, ICC_SUBFUNC),
+ 			  icc_interrupt, IRQF_SHARED, "icc", sc);
+ 	if (ret) {

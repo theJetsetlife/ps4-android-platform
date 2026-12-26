@@ -29,16 +29,31 @@ exclusively (no UEFI, no EDK2, no GRUB, no firmware reset fallback):
   4. On `LINUX_REBOOT_CMD_RESTART` / `RESTART2`, the kernel executes
      `kernel_kexec()` (never falling back to hardware reset: patch 12 halts with
      `ps4: restart: STOP: ...` if no image is loaded).
-  5. Hardware quiescing before jump:
-     - **PS4 Fat (Aeolia):** `aeolia_shutdown()` disables all 8 southbridge
-       function MSI masks and MSI control (patch 11).
-     - **PS4 Slim (Baikal):** `baikal_shutdown()` disables PCI MSI/MSI-X and
-       clears bus mastering across all 8 Baikal southbridge PCI functions
-       (patch 13).
-     - **GPU (Liverpool / Gladius):** `amdgpu_drv.c` skips PM firmware unload on
-       `kexec_in_progress`, and `ps4_kexec_quiesce()` halts RLC, CP ME, CP MEC,
-       SDMA0/1, soft-resets GRBM/SRBM, and sets the PS4 LED to blue+white right
-       before the jump.
+  5. Hardware quiescing and kexec handoff (`#24`, patches 11–14):
+     - **Low-RAM kexec segment cap (patch 14):** `kexec-bzimage64.c` caps
+       `purgatory`, `boot_params`, `bzImage`, and `initrd` strictly below
+       `0x7efe8000` (matching `ps4-kexec-common`'s `KDEST_LIMIT`) instead of
+       allocating above 4 GiB in high GDDR5 memory.
+     - **GPU (Liverpool / Gladius, patches 11 & 14):** `amdgpu_drv.c` skips PM
+       firmware unload on `kexec_in_progress`, halts GPU IH ring DMA
+       (`mmIH_RB_CNTL`/`mmIH_CNTL`), RLC, CP ME, CP MEC, SDMA0/1, masks
+       `CP_INT_CNTL_RING0`, soft-resets `GRBM_SOFT_RESET` (`0x30005`) and
+       `SRBM_SOFT_RESET` (`0x00100140`), and releases PCI MSI **before**
+       `disable_iommus()`.
+     - **PCI Bus Master & Ethernet (patch 14):** `pci_device_shutdown()`
+       preserves PCI Bus Master on PS4 root/IOMMU (`00:00.*`), GPU/audio
+       (`00:01.*`), and southbridge PCIe glue & DDR3/SPM (`00:14.4`, `00:14.6`);
+       `aeolia_probe()` / `baikal_probe()` explicitly call `pci_set_master()`;
+       and `sky2` closes netdevs and masks `B0_IMSK` without entering
+       `PCI_D3hot` / `sky2_power_aux()`.
+     - **PS4 Fat (Aeolia) & PS4 Slim (Baikal) MSIs, HPET & ICC (patches 11, 13, 14):**
+       `aeolia_shutdown()` masks all 8 southbridge function MSIs;
+       `baikal_shutdown()` disables PCI MSI/MSI-X across all 8 Baikal functions;
+       `ps4_kexec_quiesce()` stops Aeolia/Baikal HPET timers (and `hpet_disable()`
+       does not re-enable `HPET_CFG_ENABLE` during PS4 kexec); and
+       `ps4sb_icc_led_atomic(0xff, 0xff)` sets the blue+white checkpoint LED,
+       drains Syscon's reply (with stale-reply draining on next boot in
+       `ps4sb_icc_init()`), and holds 250 ms before `relocate_kernel()`.
 
 ## 2. Boot mode transition matrix (all 11 modes)
 

@@ -46,7 +46,10 @@ OpenBook is the design reference: [Mhsbrian/OpenBook](https://github.com/Mhsbria
 Before any clean-flash test across incompatible builds, wipe or format `userdata` and `metadata`
 as part of the flash procedure, equivalent to `fastboot -w`.
 
-## Local-only inputs
+## Public repository & upload restrictions
 
-Proprietary Ruby 17068098 APK/library inputs, firmware blobs, and local ADB authorization keys
-are never tracked in Git. Supply them at build time via `reproduce/build.sh` or `PS4_ADB_KEYS`.
+This repository is **public**. Ruby 17068098 APK/library inputs and proprietary
+firmware blobs are permitted (staged via `reproduce/build.sh` or directly as
+needed). The **only** upload restrictions are **personal data** (such as local
+ADB authorization keys `PS4_ADB_KEYS`, local network IPs/MACs, credentials, or
+userdata) and **private signing keys**, which must never be committed to Git.

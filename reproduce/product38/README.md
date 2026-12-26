@@ -30,11 +30,15 @@ All patch checksums are locked in [patches.sha256](patches.sha256) and checked b
 | `frameworks/base` | `ruby-desktop-clipdata-and-user-switcher.patch` | Add `ClipData`/`ClipDescription.containsContentUri()` and `UserProperties.getShowInUserSwitcher()` |
 | `frameworks/libs/native_bridge_support` | `native-bridge-libbinder-ndk-arm64.patch` | Fix ARM64-to-x86-64 `libbinder_ndk` custom trampolines |
 | `frameworks/libs/native_bridge_support` | `native-bridge-libbinder-ndk-arm32.patch` | Add ARM32-to-x86 `libbinder_ndk` custom trampolines |
+| `frameworks/libs/native_bridge_support` | `berberis-vulkan-nullable-holder.patch` | Null-guard optional Vulkan out-struct proxy holders (`GuestHolder`/`HostHolder`) |
 | `external/mesa3d` | `mesa3d-ps4-liverpool-gcn2-fixes.patch` | Liverpool 128 KiB/TCC L2 cache, 14-bit SDMA 2.0 limits, and 2-SE VGT workarounds |
+| `external/mesa3d` | `mesa3d-ps4-radv-vram-heap.patch` | Disable APU fake heap inflation on Liverpool/Gladius to report exact 3,072 MiB VRAM |
+| `external/mesa3d` | `mesa3d-radeonsi-utrace-fini-null.patch` | Guard `si_utrace_fini`/`u_trace_fini` against NULL dereference under GPU `-ENOMEM` |
 | `packages/modules/Virtualization` | `ps4-terminal-default-enabled.patch` | Default-enable `VmTerminalApp` (`com.android.virtualization.terminal`) |
 | `hardware/interfaces` | `audio-aidl-hdmi-external-port.patch` | Support dynamic external `AUDIO_DEVICE_OUT_HDMI` port in `ModulePrimary` and ALSA `{0, 3}` routing in `StreamPrimary` |
 | `packages/modules/Bluetooth` | `bluetooth-mt7668-sniff-subrating.patch` | Handle MT7668 `CommandStatus` on `HCI_Sniff_Subrating` without aborting GD HCI |
 | `system/sepolicy` | `sepolicy-kexec-loader.patch` | Private attribute `kexec_loader`: the one domain allowed `kexec_image_load`/`kexec_initramfs_load` and `misc` access (only PS4 `ps4_abl` carries it) |
+| `system/core` | `init-reboot-rescue-target.patch` | Handle `sys.powerctl=reboot,rescue` (`adb reboot rescue`) via BCB `boot-rescue` + kexec |
 
 ## Device tree additions (`device/sony/ps4`)
 
@@ -64,7 +68,9 @@ All patch checksums are locked in [patches.sha256](patches.sha256) and checked b
 - `media_codecs.xml` and `init.ps4-browser-flags.rc`: software AV1 off and a
   Chrome/WebView GPU memory budget, so browser video plays as VP9 without drops.
 - `ruby/apps/` and `tools/stage_ruby_apps.py`: Ruby 17068098 preinstalled apps
-  and features, staged from a SHA-256 lock (inputs stay outside Git).
+  and features, staged from a SHA-256 lock (this repository is public; Ruby and
+  proprietary assets are permitted, with only personal data and private signing
+  keys excluded from Git).
 - `ps4-abl/`, `sepolicy_private/ps4_abl.te` and `tools/sync_ps4_abl.py`:
   ps4-abl's reboot path. A PS4 hardware reset only returns to the PS4 system,
   so `ps4-abl-kexec` (Android and recovery) loads the kernel ps4-abl chooses
@@ -88,3 +94,5 @@ Applied in order on top of PS4 Linux 7.3.0 base commit `d43da64c7ce678a14384409d
 10. `patches/kernel/android-mainline-7.3.0-ps4-kexec-restart.patch`
 11. `patches/kernel/android-mainline-7.3.0-ps4-kexec-handoff.patch`
 12. `patches/kernel/android-mainline-7.3.0-ps4-restart-no-reset.patch`
+13. `patches/kernel/android-mainline-7.3.0-ps4-kexec-baikal-and-quiesce.patch`
+14. `patches/kernel/android-mainline-7.3.0-ps4-kexec-reliability.patch`

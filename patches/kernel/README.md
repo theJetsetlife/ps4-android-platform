@@ -25,7 +25,7 @@ Applied in order on top of PS4 Linux `7.3.0` base commit
    `WiredAccessoryManager`, and calibrate Liverpool's `DENTIST` effective audio
    DTO VCO (`3,192,374 kHz`) to lock HDA DMA to exact wallclock rate.
 
-Patches 1-13 are locked in [reproduce/product38/patches.sha256](../../reproduce/product38/patches.sha256)
+Patches 1-14 are locked in [reproduce/product38/patches.sha256](../../reproduce/product38/patches.sha256)
 and verified by `python3 -B reproduce/check.py`.
 
 ## Patches 6-9 (prebuilt `#19`)
@@ -52,7 +52,7 @@ are new in `#19` and not yet validated on hardware.
    fixed 30 s delay, so Android's `prng_seeder` finds the hardware RNG at
    early-init. A real SAMU failure is retried at most five times.
 
-## Patches 10-12 (reboot by kexec)
+## Patches 10-14 (reboot by kexec)
 
 A PS4 hardware reset only returns to the PS4 system software, so Android
 reboots by kexec into the kernel ps4-abl loads during shutdown
@@ -79,9 +79,28 @@ Both need `CONFIG_KEXEC_FILE=y`.
     PCI MSI/MSI-X and clear bus mastering across all eight Baikal southbridge
     functions during `kexec_in_progress`, matching Aeolia's kexec quiescing for
     PS4 Slim (CUH-2215B), and logs the active GPU PCI ID in
-    `arch/x86/platform/ps4/kexec.c`. Compiled cleanly into `#23` (`bzImage`
-    SHA-256 `79376622ceb95e85d479fb8a270122a33e5b9651ba0b4b10fc9f00612720ba85`);
-    physical Baikal kexec validation remains open.
+    `arch/x86/platform/ps4/kexec.c`. Booted Android 17 on CUH-1115A; live
+    `adb reboot bootloader` passed `ps4-abl-kexec` AVB verification and
+    `kexec_file_load`, then powered off after `Synchronizing SCSI cache`,
+    leading directly to patch 14.
+14. [android-mainline-7.3.0-ps4-kexec-reliability.patch](android-mainline-7.3.0-ps4-kexec-reliability.patch)
+    (`#24`): hardens the Linux→Linux kexec handoff for both Aeolia and Baikal:
+    (1) caps `kexec_file_load` bzImage64 segments (`purgatory`, `boot_params`,
+    `kernel`, `initrd`) strictly inside the proven `< 0x7efe8000` PS4 low-RAM
+    window instead of above 4 GiB high GDDR5; (2) halts GPU IH ring DMA,
+    RLC/CP/MEC/SDMA, `CP_INT_CNTL_RING0`, and soft-resets `GRBM_SOFT_RESET`
+    (`0x30005`) + `SRBM_SOFT_RESET` (`0x00100140`) inside
+    `amdgpu_pci_shutdown()` before `disable_iommus()`; (3) preserves PCI Bus
+    Master on root/IOMMU (`00:00.*`), GPU/audio (`00:01.*`), and southbridge
+    PCIe glue & DDR3/SPM (`00:14.4`, `00:14.6`) during `pci_device_shutdown()`
+    and calls `pci_set_master()` in `aeolia_probe()` / `baikal_probe()`;
+    (4) keeps `sky2` out of `PCI_D3hot` / `sky2_power_aux()` while cleanly
+    closing netdevs and masking `B0_IMSK`; (5) stops Aeolia/Baikal HPET timers
+    without `hpet_disable()` re-enabling `HPET_CFG_ENABLE`; and (6) polls and
+    drains Syscon's reply in `ps4sb_icc_led_atomic()` + `ps4sb_icc_init()` with
+    a 250 ms blue+white LED checkpoint before `relocate_kernel()`. Boot-validated
+    on PS4 Fat (`CUH-1115A`); live kexec transition testing on `#24` and PS4
+    Slim (`CUH-2215B`) validation remain open.
 
 The original PS4 (Aeolia) also needs `initcall_blacklist=mwifiex_sdio_init` on the
 kernel command line (set in `device/sony/ps4/BoardConfig.mk`): the built-in
