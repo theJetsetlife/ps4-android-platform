@@ -252,6 +252,12 @@ class SystemProductTest(unittest.TestCase):
                         prop.write_text(contents.replace(line, change))
                         product.verify_system_properties(prop, "2026-06-05")
 
+            no_auth = contents.replace("ro.adb.secure=1\n", "ro.adb.secure=0\n")
+            prop.write_text(no_auth)
+            product.verify_system_properties(prop, "2026-06-05", adb_auth_required=False)
+            with self.assertRaisesRegex(ValueError, "ro.adb.secure"):
+                product.verify_system_properties(prop, "2026-06-05", adb_auth_required=True)
+
 
 class GraphicsProductTest(unittest.TestCase):
     def test_vendor_api_and_driver_selection(self):
