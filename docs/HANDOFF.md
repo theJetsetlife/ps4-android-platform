@@ -4,6 +4,121 @@
 
 **December 26, 2026 · Android 17 · `ps4_android-cp2a-eng` · Product 38 · kernel `#28` (slot `_b`, live OTA validated) · ps4-abl 2.0 + A/B OTA + Mesa RADV ASTC→BC3**
 
+### Stability audit — 2026-12-27
+
+The current working-tree kernel artifact is build `#32`, SHA-256
+`94ec4455a0bf80a23931e5b6c50b63ebe8317189a2a8b35e297c06ff7f6716ce`; the
+prebuilt README still records `#24`, while the checkpoint below records the
+last Product 38 `#28` validation. A retained local output artifact is byte
+identical. Its embedded config SHA-256 is
+`f99d281c53015cc883da2098014d3873539a48e01acb0fa016713f6126eca3ea`; metadata
+identifies Android Clang 20.0.0 based on r547379. The matching source worktree
+is based on `d43da64c7ce678a14384409d1625556551df93d1` but has 49 tracked
+changes and 13 untracked files. There is no #32 build log or clean, ordered
+source snapshot connecting those changes to the image. This is partial
+provenance evidence, not reproducibility or qualification; do not treat this
+binary as the validated `#24` or `#28` image.
+During read-only Kbuild inspection, a host-toolchain mismatch regenerated some
+derived config files in that retained output directory. The `.config` file was
+restored byte-for-byte to the config extracted from the image; do not use the
+directory's other generated config headers as build evidence.
+
+Host verification passed after syncing the mount verifier with the current
+init memory settings: `python3 -B -m unittest discover -s tools/tests`
+(154 tests, 7 skipped), `python3 -B tools/check_docs.py`, and
+`python3 -B reproduce/check.py`. No ADB device was attached during this audit,
+and the updater has no device exercise or physical validation. The targeted
+`Ps4SystemUpdater` module build did complete successfully in the preserved
+AOSP output; its APK is
+`out/target/product/ps4/system/system_ext/priv-app/Ps4SystemUpdater/Ps4SystemUpdater.apk`
+with SHA-256
+`af7f9af87c33f73db6650a9228e7c4ad59b21aebf405f4bd2a87d383443cd584`.
+This is a module-only host build, not an integrated Product 38 image build.
+The product fragment now has a tested, explicit ADB mode switch: the default
+eng/userdebug path remains authenticated (`ro.adb.secure=1`), while a private
+eng/userdebug bring-up build may set `PS4_ADB_AUTH_REQUIRED=false` to select
+`ro.adb.secure=0` with the existing TCP listener on port `5555`. The makefile
+test covers both modes and rejects that switch for `user` builds. This source
+configuration has not yet been included in a rebuilt Product 38 image or
+exercised on a console.
+The kernel, Wi-Fi, graphics, and memory changes have no new integrated Product
+38 build or physical validation. The `#32` kernel config
+has `CONFIG_SYNC_FILE=y` but `CONFIG_SW_SYNC` disabled. The Composer KMS path
+returns page-flip events rather than a sync-file out-fence, so it waits for
+flip/vblank completion
+before returning the HWC present fence. This is correct but can add one refresh
+interval. The graphics C host suite passes 10/10; the Composer C++ target and
+live frame pacing remain unverified.
+The updater now reserves one operation at a time through the asynchronous
+UpdateEngine completion callback, exposes cancellation as a separate state,
+and checks staged-update state before honoring a reboot notification. Download
+resume releases and reacquires its operation reservation; the scheduled-check
+preference controls a persisted, network-constrained JobScheduler job and
+cancels legacy alarms; failed UpdateEngine callback binding fails closed; and
+callback-driven service notifications are marshalled to the main thread. The
+app offers no automatic reboot path. These changes are source-reviewed but
+have not been compiled or exercised on a device.
+The next stability gate is resolving the kernel source snapshot and build
+record, then running the integrated Product 38 image build before making
+runtime claims.
+
+The preserved `/mnt/boot28/cleanroom/android17-full` AOSP staging tree is not a
+Git checkout. Its `device/sony/ps4/ps4_android.mk` predates the current
+ADB-auth switch (and still contains the removed HWUI cache properties), so its
+existing output cannot be treated as a build of this working tree until the
+board sources are restaged. A separate stopped Kbuild process in
+`/mnt/boot28/pw3-kernel` is building an ARM64 `Image`, not the Product 38 x86
+`bzImage`, and has produced no completed `Image` artifact; it is not evidence
+that the integrated PS4 build finished.
+
+`tools/build_product.sh` previously rejected Product 38's declared Linux 7.3
+kernel because its guard expected historical ACK 6.18.21. The guard now
+requires the 7.3.0 release prefix. `bash -n` and the script's x86 bzImage
+release parser pass on the current `#32` prebuilt; this does not qualify its
+source or boot behavior. The output tree is 129 GiB with 23 GiB free. The
+targeted updater build completed successfully against that tree (209
+Soong/Ninja steps; see `out/ps4-updater-build-resume.log`). A full product
+build still needs an incremental-space estimate and additional headroom.
+
+An Android 17 source audit found the configured `ro.hwui.*cache*` properties
+have no consumers in the checked HWUI/framework source, so those eleven
+entries were removed from `ps4_android.mk`. The configured SurfaceFlinger and
+lmkd property names are present in the checked Android 17 source. Their
+runtime effects remain unmeasured on PS4 hardware.
+
+### Aeolia Wi-Fi gate
+
+The working-tree `BoardConfig.mk` removes the prior
+`initcall_blacklist=mwifiex_sdio_init` workaround. Android 17's
+`WifiNative.handleIfaceCreationWhenVendorHalNotSupported()` only returns the
+configured `wifi.interface` name (`wlan0`); it does not initialize or repair
+the kernel driver. The available candidate kernel source checkout has no
+working-tree changes under `drivers/net/wireless/marvell/mwifiex`, and it is
+not proven to be the source snapshot for `#32`. Therefore there is no source
+or build evidence that `#32` fixes the Aeolia `mwifiex_sdio` boot issue. Keep
+Wi-Fi and Aeolia boot behavior unqualified until the image-to-source mapping
+is established and a boot log confirms the driver no longer blocks Android.
+
+The other reported console is **Belize B0**, southbridge value `0x20200`.
+`googlebook-loader-elf` extracts `(sb_val >> 16) & 0xf`, so this value maps to
+family `2` (`SB_BELIZE`); `ps4-abl` carries that as `belize`. The candidate
+kernel worktree has explicit Belize PCI-ID matches in the southbridge and
+xHCI drivers, while its early platform detector distinguishes Baikal from the
+combined Aeolia-or-Belize path. No B0-specific branch is present in those
+paths. This establishes source-level coverage for generic Belize handling,
+but does not prove the `#32` kernel image contains the candidate code or boots
+this Belize B0 console. Android 17 init queues the `shutdown` trigger before
+its final reboot call, and the local PS4 rc binds that trigger to
+`ps4-abl-kexec`; kexec-versus-poweroff still needs physical capture.
+
+The reboot failure path is fail-stop: if `kexec_file_load` fails, the userspace
+loader logs and returns, Android init continues to its reboot syscall, and the
+candidate PS4 kernel restart hook halts when it finds no loaded image or a
+failed kexec. That can leave HDMI dark and look like the console powered off;
+it is not a successful Android reboot. Netconsole is needed to distinguish
+that path from a successful handoff. The kernel candidate is unqualified, so
+this remains source-level evidence.
+
 The original PS4 (`CUH-1115A`, Aeolia, 9.00) is running **slot `_b`** updated
 over-the-air from Internet Archive (`https://archive.org/download/ps4-android17-ota/`):
 Android 17 (`7.3.0-ps4-boot-test+ #28`, `SELinux=Enforcing`, `slot=_b`,
@@ -89,21 +204,34 @@ live kexec transition matrix testing on `#24` is the next physical check.
 
 ### Next physical checks
 
-1. Run the full live `kexec` transition matrix on kernel `#24` (CUH-1115A) with
-   UDP 6666 netconsole: `System → Bootloader (is-userspace=no, TCP 5554) →
-   FastbootD (is-userspace=yes, TCP 5554) → Recovery (ADB 5555) → Rescue →
-   System`, verifying `boot_id`, LED blue+white→white handoff, `ro.boot.bootreason`,
-   and zero `ps4_abl` shutdown AVCs.
-2. Execute a live A/B OTA update (`slot _a → _b → _a`) via `Ps4SystemUpdater` /
-   `update_engine` and verify automatic kexec reboot, `update_verifier` slot
-   marking, and rollback behavior.
-3. Repeat kernel `#24` boot, kexec transition matrix, and dynamic SVM (`vm.supported=1`)
-   validation on PS4 Slim (`CUH-2215B`, Baikal).
+1. Resolve source and build provenance for candidate kernel `#32`
+   (`bzImage` SHA-256
+   `94ec4455a0bf80a23931e5b6c50b63ebe8317189a2a8b35e297c06ff7f6716ce`) and
+   rebuild it reproducibly before qualifying the image.
+2. After flashing the full-disk raw image, verify Android reaches the desktop
+   and capture boot logs on Aeolia and Belize B0 (`0x20200`). Start UDP 6666
+   netconsole before connecting ADB and keep both active together. Record
+   `boot_id`, slot, verified boot state, update services, and shutdown AVCs.
+3. On the exact raw-flashed candidate, run the live `kexec` matrix:
+   `System → Bootloader (is-userspace=no, TCP 5554) → FastbootD
+   (is-userspace=yes, TCP 5554) → Recovery (ADB 5555) → Rescue → System`.
+   Verify `boot_id`, LED blue+white→white handoff, `ro.boot.bootreason`, and
+   zero `ps4_abl` shutdown AVCs. Repeat the matrix and dynamic SVM
+   (`vm.supported=1`) checks on PS4 Slim (`CUH-2215B`, Baikal).
+4. After the raw-flashed baseline passes post-install checks, test a separate
+   compatible follow-on A/B OTA (`slot _a → _b → _a`) through
+   `Ps4SystemUpdater` / `update_engine`; verify kexec reboot, `update_verifier`
+   slot marking, and rollback behavior. This qualifies future updates and is
+   not the delivery path for the current major modification.
 
 ## Universal SSD flashing
 
-End users can flash the precompiled, pre-signed `ps4-android17-cp2a-eng.raw` (or `.raw.zst`)
-to any external USB 3.0 SSD (`>= 24 GB`, 512B sectors) on Linux, macOS, or Windows using
+This major modification is delivered only as a full-disk raw image flashed to
+an SSD; the no-OTA rule is specific to this modification. The Settings updater
+remains available for later compatible releases. The image may be transported
+as a compressed `.raw.zst` release asset. End users can flash the precompiled,
+pre-signed `ps4-android17-cp2a-eng.raw` to any external USB 3.0 SSD (`>= 24 GB`,
+512B sectors) on Linux, macOS, or Windows using
 [tools/flash_ps4_ssd.py](../tools/flash_ps4_ssd.py), which detects physical drives (hiding OS
 and image-host drives), prompts for custom `userdata` capacity (`2 GiB` up to full SSD), and
 rewrites CRC32-verified Primary and Backup GPT tables in pure Python.
