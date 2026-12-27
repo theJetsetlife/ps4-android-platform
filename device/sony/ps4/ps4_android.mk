@@ -223,8 +223,12 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.audio.tinyalsa.period_size_multiplier=2 \
     media.c2.hal.selection?=aidl
 
-# Android 17 supplies this by default only on user builds. Require host
-# authentication even when adbd selects its fallback network transport.
+# Android 17 supplies this by default only on user builds. The normal PS4
+# development image requires host authentication. A private eng/userdebug
+# bring-up image may explicitly set PS4_ADB_AUTH_REQUIRED=false (or 0/no)
+# before lunch to use ADB without an authorized host key. This switch is
+# intentionally opt-in; it must never silently change the public default.
+PS4_ADB_AUTH_REQUIRED ?= true
 ifneq ($(TARGET_BUILD_VARIANT),user)
 # Without dalvik.vm.heap* the runtime defaults to a 16 MB growth limit, which system_server
 # exhausted (OutOfMemoryError in AppOpsManager) 11 minutes after boot. This is the standard
@@ -238,12 +242,17 @@ PRODUCT_SYSTEM_PROPERTIES += debug.stagefright.c2inputsurface=-1
 # AC-only console. Use Android’s power-loss writeback policy.
 PRODUCT_SYSTEM_PROPERTIES += ro.config.batteryless=true
 
+ifneq ($(filter false 0 no,$(strip $(PS4_ADB_AUTH_REQUIRED))),)
+PRODUCT_SYSTEM_PROPERTIES += ro.adb.secure=0
+else
 PRODUCT_SYSTEM_PROPERTIES += ro.adb.secure=1
+endif
 
 # adbd takes the USB transport whenever the FunctionFS endpoint exists, and init.usb.rc
 # creates it before adbd starts. This console has no USB gadget, so name the TCP port
 # explicitly; adbd then listens on it whichever transport it selects. Authentication
-# still applies through ro.adb.secure.
+# still applies through ro.adb.secure. With PS4_ADB_AUTH_REQUIRED=false,
+# Android 17's debuggable adbd keeps this listener but skips host-key auth.
 PRODUCT_SYSTEM_PROPERTIES += service.adb.tcp.port=5555
 
 # With ro.adb.secure=1 and no UI to approve a host, adb works only for a key
@@ -257,6 +266,8 @@ endif
 
 PRODUCT_ADB_KEYS := $(PS4_ADB_KEYS)
 endif
+else ifneq ($(filter false 0 no,$(strip $(PS4_ADB_AUTH_REQUIRED))),)
+$(error PS4_ADB_AUTH_REQUIRED=false is only supported on eng/userdebug builds)
 endif
 
 # Put the system-as-root image in the PS4 super partition and build a
