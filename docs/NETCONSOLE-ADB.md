@@ -11,6 +11,13 @@ available. ADB connects when Android's authenticated `adbd` service is
 running. Keep the UDP receiver and ADB wait/logcat process running together
 for the entire boot.
 
+ADB is optional. A developer can capture kernel netconsole without any ADB
+key or Android image rebuild. Network ADB works only when the Android image
+already trusts a public key whose matching private key the developer controls.
+Never give a developer your private ADB key. If no developer-owned key is
+already authorized and you do not want to provision one, follow the
+netconsole steps and skip the ADB-specific steps below.
+
 ## Current boot path
 
 Product 38 uses `ps4-abl` from the ELF payload to verify and boot Android's
@@ -76,11 +83,14 @@ host MAC for the wired interface on the same LAN. If the receiver is on a
 different subnet, the destination MAC may need to be the next-hop router;
 keep both systems on the same subnet for the first test.
 
-## 2. Create a dedicated tester ADB key
+## 2. Optional: prepare a developer-owned ADB key
 
-Run this on the tester's capture host. It creates a separate key so the
-tester's normal Android key remains untouched. `adb keygen FILE` writes the
-private key to `FILE` and its public key to `FILE.pub`.
+This section is only for a developer who is meant to use ADB and controls the
+matching private key. Run it on that developer's capture host. It creates a
+separate key so their normal Android key remains untouched. The image
+maintainer does not create or distribute the developer's private key.
+`adb keygen FILE` writes the private key to `FILE` and its public key to
+`FILE.pub`.
 
 ```sh
 umask 077
@@ -97,10 +107,10 @@ test -s "$TEST_KEY.pub"
 chmod 0600 "$TEST_KEY"
 ```
 
-Give the image maintainer **only** `adbkey.pub`. Keep `adbkey` on the
-tester-owned host. Never send or commit the private key. If multiple hosts
-need access, the image maintainer can install one authorized public-key line
-per host.
+If the developer is authorized for ADB, give the image maintainer **only**
+`adbkey.pub`. Keep `adbkey` on the developer's host. Never send or commit the
+private key. If no new developer keys are being provisioned, skip Sections 2
+and 3 and use netconsole-only capture.
 
 ## 3. Build an image that authorizes the tester
 
@@ -109,15 +119,16 @@ The console has no host-approval UI, so the tester's public key must already
 be in the image. If the key is absent or mismatched, the host will report
 `unauthorized`; there is no approval prompt to accept on the console.
 
-If the image already contains the tester's public key, no Android image
+If the image already contains the developer's public key, no Android image
 rebuild is needed. The diagnostic ELF build in the next section is separate
 and only needs rebuilding when its receiver IP or MAC changes.
 
-If the image does not contain that key, add the public key to an existing
-verified Product 38 AOSP build tree and rebuild the image targets. This is an
-incremental Android build; it does not require replaying the whole source
-checkout or rebuilding the Linux kernel. From the AOSP root, keep the key
-local and outside Git, then export `PS4_ADB_KEYS` before lunch:
+If the image does not contain a public key for a developer who should use
+ADB, add that developer-owned public key to an existing verified Product 38
+AOSP build tree and rebuild the image targets. This is an incremental Android
+build; it does not require replaying the whole source checkout or rebuilding
+the Linux kernel. From the AOSP root, keep the public key local and outside
+Git, then export `PS4_ADB_KEYS` before lunch:
 
 ```sh
 TESTER_ADB_PUBLIC_KEY="REPLACE_WITH_TESTER_PUBLIC_KEY"
@@ -319,10 +330,12 @@ image configures the listener at boot.
 
 ### Start the test boot
 
-Start the boot only after Terminal 1 is receiving and Terminal 2 is waiting.
-Keep both terminals open together. Then start the matching diagnostic ELF
-using the project's existing nexHEN loader procedure. For the `elfldr`
-TCP listener on port `9021`, the payload README gives this send form:
+Start the boot only after Terminal 1 is receiving. If the developer has an
+authorized ADB key, also wait until Terminal 2 is running. Keep the active
+captures open together. In netconsole-only mode, skip Terminal 2 and start
+the matching diagnostic ELF using the project's existing nexHEN loader
+procedure. For the `elfldr` TCP listener on port `9021`, the payload README
+gives this send form:
 
 ```sh
 PLATFORM_REPO="REPLACE_WITH_PLATFORM_REPO"
