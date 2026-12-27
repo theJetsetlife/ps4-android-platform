@@ -25,7 +25,7 @@ directory's other generated config headers as build evidence.
 
 Host verification passed after syncing the mount verifier with the current
 init memory settings: `python3 -B -m unittest discover -s tools/tests`
-(154 tests, 7 skipped), `python3 -B tools/check_docs.py`, and
+(155 tests, 7 skipped), `python3 -B tools/check_docs.py`, and
 `python3 -B reproduce/check.py`. No ADB device was attached during this audit,
 and the updater has no device exercise or physical validation. The targeted
 `Ps4SystemUpdater` module build did complete successfully in the preserved
@@ -40,7 +40,9 @@ eng/userdebug bring-up build may set `PS4_ADB_AUTH_REQUIRED=false` to select
 `ro.adb.secure=0` with the existing TCP listener on port `5555`. The makefile
 test covers both modes and rejects that switch for `user` builds. This source
 configuration has not yet been included in a rebuilt Product 38 image or
-exercised on a console.
+exercised on a console. `tools/verify_product.py` now requires the explicit
+`--allow-unauthenticated-adb` option before accepting `ro.adb.secure=0`; the
+default verifier remains fail-closed for authenticated images.
 The kernel, Wi-Fi, graphics, and memory changes have no new integrated Product
 38 build or physical validation. The `#32` kernel config
 has `CONFIG_SYNC_FILE=y` but `CONFIG_SW_SYNC` disabled. The Composer KMS path
