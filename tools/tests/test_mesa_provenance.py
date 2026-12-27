@@ -252,6 +252,7 @@ class ArtifactRecordTest(unittest.TestCase):
         self.source = {
             "manifest": p.MANIFEST, "mesa": p.MESA, "minigbm": p.MINIGBM,
             "mesa_ps4_patch_sha256": hashlib.sha256(p.MESA_PS4_PATCH.read_bytes()).hexdigest(),
+            "mesa_product38_patch_stack_sha256": p.patch_stack_digest(p.MESA_PRODUCT38_PATCHES),
             "minigbm_ps4_patch_sha256": hashlib.sha256(p.MINIGBM_PS4_PATCH.read_bytes()).hexdigest(),
         }
         pending = dict(self.source, **{"android-strict": True, "gbm": "disabled",

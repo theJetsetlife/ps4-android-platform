@@ -1020,6 +1020,8 @@ def main() -> None:
                 image_path = download_release_image(Path.cwd(), tag=args.release_tag)
             else:
                 image_path = Path(raw_in)
+    if image_path is not None and image_path.name.endswith(".part00"):
+        image_path = reassemble_split_parts(image_path)
     image_path = image_path.expanduser().resolve()
     if not image_path.is_file():
         sys.exit(f"Image file not found: {image_path}")

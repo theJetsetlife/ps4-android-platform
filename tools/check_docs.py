@@ -1,4 +1,4 @@
-"""Check local inline links, heading anchors and named footnotes in tracked Markdown."""
+"""Check local links and footnotes in tracked and non-ignored untracked Markdown."""
 from pathlib import Path
 import re
 import subprocess
@@ -13,7 +13,11 @@ def slug(title):
 
 
 def main():
-    files = set(subprocess.check_output(["git", "ls-files"], cwd=ROOT, text=True).splitlines())
+    files = set(subprocess.check_output(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+        cwd=ROOT,
+        text=True,
+    ).splitlines())
     pages = {}
     anchors = {}
     errors = []

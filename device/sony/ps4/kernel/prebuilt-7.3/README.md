@@ -3,6 +3,23 @@
 `bzImage` is PS4 Linux `7.3.0-ps4-boot-test+` build `#24`, built with
 Android clang (`LLVM=1 LLVM_IAS=1`), as recorded in the kernel's version string.
 
+**Working-tree qualification warning (2026-12-27):** the current `bzImage` in
+this checkout identifies itself as build `#32` and has SHA-256
+`94ec4455a0bf80a23931e5b6c50b63ebe8317189a2a8b35e297c06ff7f6716ce`. It does
+not match the `#24` artifact documented below. A local output artifact was
+found with the same SHA-256. The image's embedded config has SHA-256
+`f99d281c53015cc883da2098014d3873539a48e01acb0fa016713f6126eca3ea`; its
+metadata identifies Android Clang 20.0.0 based on r547379. The matching source
+worktree is based on `d43da64c7ce678a14384409d1625556551df93d1`, but has 49
+tracked changes and 13 untracked files. There is no #32 build log or clean,
+ordered source snapshot tying those changes to the image. This is partial
+provenance evidence, not reproducibility or qualification. Do not label or
+package it as the documented `#24` or `#28` kernel.
+Some derived config files in the retained output directory were regenerated
+with a mismatched host toolchain during inspection. The `.config` was restored
+to the hash extracted from the image; the other generated config headers are
+not build evidence.
+
 - **SHA-256**: `a675a50f613edb83704eb66f1e3455869ecb9cd32c28bda075a1f6c1c878065b`
 - **Base commit**: `d43da64c7ce678a14384409d1625556551df93d1`
 - **Kernel config**: `../ps4-mainline-7.3.config` (with `../ps4-mainline-virt.config`

@@ -203,7 +203,8 @@ class SystemProductTest(unittest.TestCase):
         mount = (device / "init.android-desktop.rc").read_text()
         resize = (device / "init.ps4-data-resize.rc").read_text()
         product.verify_mount_actions(mount, resize)
-        for broken in ("", mount.replace("sys.use_memfd true", "sys.use_memfd false"),
+        for broken in ("", mount.replace("page-cluster 0", "page-cluster 1"),
+                       mount.replace("sys.use_memfd true", "sys.use_memfd false"),
                        mount.replace("--late", "--early"),
                        mount.replace("on late-fs", "on post-fs-data"),
                        mount.replace("exec_start", "#exec_start")):
@@ -251,6 +252,12 @@ class SystemProductTest(unittest.TestCase):
                     with self.subTest(key=key, change=change), self.assertRaises(ValueError):
                         prop.write_text(contents.replace(line, change))
                         product.verify_system_properties(prop, "2026-06-05")
+
+            no_auth = contents.replace("ro.adb.secure=1\n", "ro.adb.secure=0\n")
+            prop.write_text(no_auth)
+            product.verify_system_properties(prop, "2026-06-05", adb_auth_required=False)
+            with self.assertRaisesRegex(ValueError, "ro.adb.secure"):
+                product.verify_system_properties(prop, "2026-06-05", adb_auth_required=True)
 
 
 class GraphicsProductTest(unittest.TestCase):

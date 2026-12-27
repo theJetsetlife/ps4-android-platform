@@ -97,6 +97,30 @@ int presentTarget(PreparedTarget &target, ps4_target_cache &cache, ps4_hdmi &out
     return result;
 }
 
+int waitForAcquireFence(int fenceFd, int timeoutMs) {
+    using namespace std::chrono;
+    if (fenceFd < 0 || timeoutMs <= 0)
+        return -EINVAL;
+    const auto deadline = steady_clock::now() + milliseconds(timeoutMs);
+    pollfd event = {fenceFd, POLLIN, 0};
+    for (;;) {
+        const auto remaining = ceil<milliseconds>(deadline - steady_clock::now());
+        if (remaining.count() <= 0)
+            return -ETIMEDOUT;
+        int status = poll(&event, 1, static_cast<int>(remaining.count()));
+        if (status < 0) {
+            if (errno == EINTR)
+                continue;
+            return -errno;
+        }
+        if (!status)
+            return -ETIMEDOUT;
+        if (event.revents & (POLLERR | POLLHUP | POLLNVAL) || !(event.revents & POLLIN))
+            return -EIO;
+        return 0;
+    }
+}
+
 int dispatchTarget(ps4_target_cache &cache, ps4_hdmi &output, int &cleanupError) {
     cleanupError = 0;
     if (cache.display != &output.display || cache.kms_fd < 0)

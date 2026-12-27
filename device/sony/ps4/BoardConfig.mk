@@ -85,12 +85,6 @@ BOARD_KERNEL_CMDLINE += console=tty0 panic=0 loglevel=7 \
     androidboot.hypervisor.protected_vm.supported=0 \
     androidboot.boot_part_uuid=461befee-a437-4cde-9d9d-b3d8a7d3f5a1
 
-# Aeolia (original PS4) Wi-Fi: mwifiex_sdio initialization holds rtnl_lock and
-# blocks netd's one-shot setup during boot, so Android never starts. Skip the
-# built-in driver's initcall. Baikal (Slim) uses MT7668 and is unaffected.
-# Wired Ethernet stays available on Aeolia.
-BOARD_KERNEL_CMDLINE += initcall_blacklist=mwifiex_sdio_init
-
 # Build the read-only system payload using the Ruby filesystem format.
 # The PS4 loader and physical partition layout are qualified separately.
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := erofs

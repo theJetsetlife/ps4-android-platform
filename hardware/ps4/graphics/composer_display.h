@@ -1,6 +1,7 @@
 #pragma once
 #include "composer_target.h"
 #include <drm_mode.h>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <aidl/android/hardware/graphics/composer3/ClientTarget.h>
@@ -54,6 +55,9 @@ public:
         std::vector<aidl::android::hardware::graphics::composer3::CommandResultPayload> &results);
     // Call when layer state changes in a way that requires revalidation.
     void invalidateValidation();
+    bool isValidated() const { return validation_ == Validation::Accepted; }
+    // Wait for any in-flight asynchronous page flip to complete.
+    int drainPendingFlip(int timeoutMs, int &cleanupError);
     // The service must retain and apply the composition changes it returned.
     int acceptDisplayChanges();
     int present(PreparedTarget &prepared, uint64_t cookie, int &cleanupError);
@@ -94,6 +98,7 @@ public:
 
 private:
     enum class Validation { Required, PendingAcceptance, Accepted };
+    int waitForNextVsync(int timeoutMs, int &cleanupError);
     int probeOutput(bool &connected);
     Validation validation_ = Validation::Required;
     ndk::ScopedFileDescriptor fd_;

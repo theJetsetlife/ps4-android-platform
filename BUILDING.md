@@ -186,6 +186,31 @@ option, the verifier also accepts builds deliberately made without a host key.
 python3 -B "$PS4_PLATFORM/tools/verify_product.py" "$ANDROID_BUILD_TOP" "$NVME_OUT" "$PS4_KERNEL_SHA256" --expected-adb-key "$HOME/.android/adbkey.pub"
 ```
 
+### Private engineering image without ADB host authentication
+
+Engineering (`eng`) images default to unauthenticated ADB so no private host
+key has to be shared during bring-up. The product keeps the TCP listener on
+port `5555` and sets `ro.adb.secure=0`. Do not set
+`PS4_ADB_KEYS`, do not pass `--expected-adb-key`, and keep the port on a trusted
+lab network only:
+
+```sh
+unset PS4_ADB_KEYS
+source build/envsetup.sh
+lunch ps4_android-cp2a-eng
+get_build_var PRODUCT_SYSTEM_PROPERTIES | tr ' ' '\n' | \
+    grep -E '^(ro\.adb\.secure=0|service\.adb\.tcp\.port=5555)$'
+
+python3 -B "$PS4_PLATFORM/tools/verify_product.py" \
+    "$ANDROID_BUILD_TOP" "$NVME_OUT" "$PS4_KERNEL_SHA256" \
+    --allow-unauthenticated-adb
+```
+
+`userdebug` and `user` builds require authenticated ADB. Setting
+`PS4_ADB_AUTH_REQUIRED=false` for either variant is a product-configuration
+error. The verifier rejects `ro.adb.secure=0` unless the explicit option above
+is passed; the default verification path continues to require authentication.
+
 ## Incremental image build
 
 For an existing verified `droid` tree, sync the reviewed PS4 device files
@@ -285,7 +310,6 @@ Use the physical NVMe directory for host-side verification.
 
 ```bash
 nv="$HOME/Documents/Codex/ps4-native-06a5fc8/out"
-old=/mnt/boot28/ps4-native-06a5fc8/out
 legacy=/mnt/boot28/eng-out
 top=/mnt/boot28/cleanroom/android17-full
 if systemctl --user is-active --quiet ps4-product10.service ||
@@ -293,7 +317,7 @@ if systemctl --user is-active --quiet ps4-product10.service ||
     ps -C rsync -o args= | grep -Fq "$nv"; then
   echo 'A build or a transfer into the NVMe tree is active. Do not start another.'
 else
-  OUT_DIR=out-ps4 NVME_OUT="$nv" bwrap --bind / / --dev /dev --ro-bind "$old" "$old" --ro-bind "$legacy" "$legacy" --bind "$nv" "$top/out-ps4" --chdir "$top" -- /usr/bin/bash -ec '
+  OUT_DIR=out-ps4 NVME_OUT="$nv" bwrap --bind / / --dev /dev --ro-bind "$legacy" "$legacy" --bind "$nv" "$top/out-ps4" --chdir "$top" -- /usr/bin/bash -ec '
     test "$OUT_DIR" -ef "$NVME_OUT"
     source build/envsetup.sh
     lunch ps4_android-cp2a-eng
@@ -435,7 +459,8 @@ commands, ELF headers, the installed audio policy and the exact mapper
 and Gatekeeper service labels.
 
 The EROFS checks cover the PS4 product identity, API 37, x86-64 ABI,
-eng variant, full security patch date and `ro.adb.secure=1` in
+eng variant, full security patch date and the selected `ro.adb.secure` value
+(`1` by default, or `0` only with `--allow-unauthenticated-adb`) in
 `/system/build.prop`. They also cover the four locked
 Ruby APKs, serviceability JAR, permission files, five Mesa libraries,
 graphics services, mapper, allocator and DRM libraries, driver properties,

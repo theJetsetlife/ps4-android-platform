@@ -17,9 +17,9 @@
  *
  * A power-off sent straight to sys.powerctl ("reboot -p") cannot be told
  * apart and loads a kernel too; the kernel's power-off path never executes
- * it. On any failure nothing is loaded and
- * the reason goes to the kernel log: the restart then resets the console
- * into the PS4 system, where the payload stops with the same reason.
+ * it. On any failure nothing is loaded and the reason goes to the kernel
+ * log. If init still requests a restart, the Product38 restart hook reports
+ * that no kernel was loaded and halts; it does not reset into the PS4 system.
  *
  *   ps4-abl-kexec <sys.shutdown.requested>    load for this reboot (empty: reboot)
  *   ps4-abl-kexec --mark-successful          Android booted: mark the slot good

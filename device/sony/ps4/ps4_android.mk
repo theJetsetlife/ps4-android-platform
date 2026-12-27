@@ -223,12 +223,34 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.audio.tinyalsa.period_size_multiplier=2 \
     media.c2.hal.selection?=aidl
 
-# Android 17 supplies this by default only on user builds. Require host
-# authentication even when adbd selects its fallback network transport.
-ifneq ($(TARGET_BUILD_VARIANT),user)
+# SurfaceFlinger triple-buffered pipelining & 60 Hz phase offsets for AMD
+# Jaguar + GCN2 (paired with Composer3 presentPipelined). Disables dynamic
+# refresh-rate content detection on fixed-60 Hz HDMI.
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.surface_flinger.max_frame_buffer_acquired_buffers=3 \
+    ro.surface_flinger.vsync_event_phase_offset_ns=2000000 \
+    ro.surface_flinger.vsync_sf_event_phase_offset_ns=6000000 \
+    ro.surface_flinger.present_time_offset_from_vsync_ns=0 \
+    ro.surface_flinger.use_content_detection_for_refresh_rate=false
+
+# PSI-driven lmkd tuning for 4.84 GiB RAM + 2.42 GiB LZ4 zram (replaces legacy
+# watermark kill storms; kills the heaviest low-priority task first and lets
+# zram absorb cold anonymous pages up to 90% utilization).
+PRODUCT_SYSTEM_PROPERTIES += \
+    ro.lmk.use_psi=true \
+    ro.lmk.use_minfree_levels=false \
+    ro.lmk.psi_partial_stall_ms=100 \
+    ro.lmk.psi_complete_stall_ms=150 \
+    ro.lmk.thrashing_limit=50 \
+    ro.lmk.thrashing_limit_decay=25 \
+    ro.lmk.swap_free_low_percentage=10 \
+    ro.lmk.kill_heaviest_task=true \
+    ro.lmk.kill_timeout_ms=100 \
+    ro.lmk.swap_util_max=90
+
 # Without dalvik.vm.heap* the runtime defaults to a 16 MB growth limit, which system_server
 # exhausted (OutOfMemoryError in AppOpsManager) 11 minutes after boot. This is the standard
-# profile for a 4 GB device.
+# profile for a 4 GB device (required across all build variants, including user).
 $(call inherit-product, frameworks/native/build/phone-xhdpi-4096-dalvik-heap.mk)
 
 # The PS4 ACK has no /dev/ashmem. Select libcutils memfd before Zygote starts.
@@ -238,12 +260,24 @@ PRODUCT_SYSTEM_PROPERTIES += debug.stagefright.c2inputsurface=-1
 # AC-only console. Use Android’s power-loss writeback policy.
 PRODUCT_SYSTEM_PROPERTIES += ro.config.batteryless=true
 
+# Engineering bring-up uses unauthenticated TCP ADB by default so a tester
+# never has to disclose a private host key. Userdebug and user builds require
+# host authentication; an unauthenticated override is rejected below.
+PS4_ADB_AUTH_REQUIRED ?= $(if $(filter eng,$(TARGET_BUILD_VARIANT)),false,true)
+ifneq ($(filter false 0 no,$(strip $(PS4_ADB_AUTH_REQUIRED))),)
+ifneq ($(TARGET_BUILD_VARIANT),eng)
+$(error PS4_ADB_AUTH_REQUIRED=false is only supported on eng builds)
+endif
+PRODUCT_SYSTEM_PROPERTIES += ro.adb.secure=0
+else
 PRODUCT_SYSTEM_PROPERTIES += ro.adb.secure=1
+endif
 
 # adbd takes the USB transport whenever the FunctionFS endpoint exists, and init.usb.rc
 # creates it before adbd starts. This console has no USB gadget, so name the TCP port
 # explicitly; adbd then listens on it whichever transport it selects. Authentication
-# still applies through ro.adb.secure.
+# still applies through ro.adb.secure. With PS4_ADB_AUTH_REQUIRED=false,
+# Android 17's debuggable adbd keeps this listener but skips host-key auth.
 PRODUCT_SYSTEM_PROPERTIES += service.adb.tcp.port=5555
 
 # With ro.adb.secure=1 and no UI to approve a host, adb works only for a key
@@ -256,7 +290,6 @@ $(error PS4_ADB_KEYS names a file that does not exist: $(PS4_ADB_KEYS))
 endif
 
 PRODUCT_ADB_KEYS := $(PS4_ADB_KEYS)
-endif
 endif
 
 # Put the system-as-root image in the PS4 super partition and build a

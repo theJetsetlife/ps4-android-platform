@@ -26,7 +26,7 @@ if [[ -z ${PS4_R8_API37:-} ]]; then
 fi
 
 ruby=device/sony/ps4/ruby
-: "${PS4_KERNEL_IMAGE:?Set PS4_KERNEL_IMAGE to the qualified ACK 6.18.21 bzImage}"
+: "${PS4_KERNEL_IMAGE:?Set PS4_KERNEL_IMAGE to the Product 38 Linux 7.3.0 bzImage}"
 : "${PS4_KERNEL_SHA256:?Set PS4_KERNEL_SHA256 to the expected bzImage SHA-256}"
 [[ -s $PS4_KERNEL_IMAGE ]] || {
     echo "PS4_KERNEL_IMAGE is missing or empty: $PS4_KERNEL_IMAGE" >&2
@@ -64,8 +64,8 @@ if not match:
     raise SystemExit("unexpected bzImage kernel_version string")
 print(match.group(1).decode())
 ' "$PS4_KERNEL_IMAGE")
-[[ $kernel_release == 6.18.21* ]] || {
-    echo "Expected an ACK 6.18.21 kernel, found $kernel_release" >&2
+[[ $kernel_release == 7.3.0* ]] || {
+    echo "Product 38 requires a Linux 7.3.0 kernel, found $kernel_release" >&2
     exit 1
 }
 [[ ! -f vendor/boot28/mesa/Android.bp ]] || {
@@ -107,4 +107,13 @@ space
 build/soong/soong_ui.bash --make-mode droid
 
 cmp "$PS4_KERNEL_IMAGE" "$ANDROID_PRODUCT_OUT/kernel"
-python3 -B "$tools_dir/verify_product.py" "$ANDROID_BUILD_TOP" "$out" "$PS4_KERNEL_SHA256"
+verify_args=("$ANDROID_BUILD_TOP" "$out" "$PS4_KERNEL_SHA256")
+adb_auth_required=${PS4_ADB_AUTH_REQUIRED:-true}
+case ${adb_auth_required,,} in
+    false|0|no)
+        # Unauthenticated ADB is the standard private eng bring-up option.
+        # Keep the normal verifier strict unless this switch was requested.
+        verify_args+=(--allow-unauthenticated-adb)
+        ;;
+esac
+python3 -B "$tools_dir/verify_product.py" "${verify_args[@]}"

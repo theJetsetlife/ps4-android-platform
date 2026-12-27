@@ -160,6 +160,23 @@ int ps4_discover_hdmi(int fd, uint32_t width, uint32_t height, ps4_hdmi *output,
 }
 
 int main() {
+    int waitPipe[2];
+    check(pipe(waitPipe) == 0);
+    ndk::ScopedFileDescriptor retainedAcquire;
+    retainedAcquire.set(dup(waitPipe[0]));
+    const int retainedAcquireFd = retainedAcquire.get();
+    check(retainedAcquireFd >= 0);
+    check(waitForAcquireFence(retainedAcquireFd, 1) == -ETIMEDOUT);
+    check(retainedAcquire.get() == retainedAcquireFd &&
+          fcntl(retainedAcquireFd, F_GETFD) >= 0);
+    check(write(waitPipe[1], "x", 1) == 1);
+    check(!waitForAcquireFence(retainedAcquireFd, 100));
+    check(retainedAcquire.get() == retainedAcquireFd &&
+          fcntl(retainedAcquireFd, F_GETFD) >= 0);
+    retainedAcquire.set(-1);
+    close(waitPipe[0]);
+    close(waitPipe[1]);
+
     ps4_target_cache cache = {};
     check(!pipe(kms));
     activeFd = kms[0];
@@ -488,16 +505,28 @@ int main() {
     check(!display.validateClientComposition(4, {}, validation));
     check(display.present(out, 1, cleanup) == 1);
     display.output.display.pending = display.output.display.current;
-    check(display.close() == -EBUSY && freed == 4);
+    drm_event_vblank completed = {};
+    completed.base.type = DRM_EVENT_FLIP_COMPLETE;
+    completed.base.length = sizeof(completed);
+    completed.user_data = display.output.display.last_cookie;
+    check(write(kms[1], &completed, sizeof(completed)) == sizeof(completed));
+    check(!display.drainPendingFlip(100, cleanup) && !display.output.display.pending);
+    check(!display.close() && freed == 5);
+
+    check(!display.open("simulated", 1920, 1080, mapper, slots, 2, 5, 1));
+    check(display.stageClientTarget(4, command, out) == 1);
+    check(!display.validateClientComposition(4, {}, validation));
+    check(display.present(out, 1, cleanup) == 1);
+    display.output.display.pending = display.output.display.current;
     drm_event malformed = {};
     malformed.type = DRM_EVENT_FLIP_COMPLETE;
     check(write(kms[1], &malformed, sizeof(malformed)) == sizeof(malformed));
-    check(display.dispatch(cleanup) == -EPROTO && freed == 4);
+    check(display.dispatch(cleanup) == -EPROTO && freed == 5);
     check(display.dispatch(cleanup) == -EPROTO);
     check(display.prepare(target, out) == -EPROTO);
     check(display.serviceVsync(true, timestamp) == -EPROTO && !timestamp);
-    check(display.close() == -EPROTO && freed == 4);
-    check(!display.abandon() && freed == 5);
+    check(display.close() == -EPROTO && freed == 5);
+    check(!display.abandon() && freed == 6);
     close(kms[0]);
     close(kms[1]);
 }

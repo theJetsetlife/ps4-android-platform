@@ -8,6 +8,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemProperties;
 import android.text.InputType;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.util.TypedValue;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -36,6 +39,10 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
     private TextView mErrorView;
     private TextView mHistoryView;
     private ProgressBar mProgressBar;
+    private LinearLayout mAvailableCard;
+    private LinearLayout mErrorCard;
+    private LinearLayout mInstallActionsRow;
+    private LinearLayout mRestartActionsRow;
     private Button mBtnCheck;
     private Button mBtnDownloadInstall;
     private Button mBtnPauseResume;
@@ -43,6 +50,7 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
     private Button mBtnLocal;
     private Button mBtnRestartNow;
     private Button mBtnRestartLater;
+    private String mRenderedHistory;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -50,6 +58,7 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
         mManager = OtaUpdateManager.get(this);
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(24);
@@ -58,71 +67,92 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
 
         TextView title = new TextView(this);
         title.setText("System update");
-        title.setTextSize(26f);
+        title.setTextSize(28f);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         root.addView(title);
 
-        mDeviceInfo = new TextView(this);
-        mDeviceInfo.setPadding(0, dp(12), 0, dp(12));
-        mDeviceInfo.setText(buildDeviceSummary());
-        root.addView(mDeviceInfo);
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Check for updates, review the release, and manage installation.");
+        subtitle.setTextSize(14f);
+        subtitle.setTextColor(themeColor(android.R.attr.textColorSecondary, 0xFF777777));
+        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        subtitleParams.topMargin = dp(4);
+        subtitleParams.bottomMargin = dp(20);
+        root.addView(subtitle, subtitleParams);
 
+        LinearLayout deviceCard = addCard(root);
+        addSectionLabel(deviceCard, "CURRENT BUILD");
+        mDeviceInfo = new TextView(this);
+        mDeviceInfo.setTextSize(14f);
+        mDeviceInfo.setLineSpacing(dp(3), 1f);
+        mDeviceInfo.setText(buildDeviceSummary());
+        deviceCard.addView(mDeviceInfo);
+
+        LinearLayout statusCard = addCard(root);
+        addSectionLabel(statusCard, "UPDATE STATUS");
         mStatusView = new TextView(this);
-        mStatusView.setTextSize(17f);
-        mStatusView.setPadding(0, dp(8), 0, dp(8));
-        root.addView(mStatusView);
+        mStatusView.setTextSize(19f);
+        mStatusView.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        mStatusView.setPadding(0, dp(4), 0, dp(8));
+        statusCard.addView(mStatusView);
 
         mProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         mProgressBar.setMax(100);
         mProgressBar.setVisibility(View.GONE);
-        root.addView(mProgressBar);
+        statusCard.addView(mProgressBar, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(8)));
 
+        mAvailableCard = addCard(root);
+        mAvailableCard.setVisibility(View.GONE);
+        addSectionLabel(mAvailableCard, "AVAILABLE UPDATE");
         mAvailableView = new TextView(this);
-        mAvailableView.setPadding(0, dp(8), 0, dp(8));
-        mAvailableView.setVisibility(View.GONE);
-        root.addView(mAvailableView);
+        mAvailableView.setTextSize(14f);
+        mAvailableView.setLineSpacing(dp(3), 1f);
+        mAvailableCard.addView(mAvailableView);
 
+        mErrorCard = addCard(root);
+        mErrorCard.setVisibility(View.GONE);
         mErrorView = new TextView(this);
-        mErrorView.setTextColor(0xFFEF4444);
-        mErrorView.setPadding(0, dp(4), 0, dp(8));
-        mErrorView.setVisibility(View.GONE);
-        root.addView(mErrorView);
+        mErrorView.setTextColor(themeColor(android.R.attr.colorError, 0xFFB3261E));
+        mErrorView.setTextSize(14f);
+        mErrorCard.addView(mErrorView);
 
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        root.addView(actions);
+        addSectionLabel(root, "ACTIONS");
 
-        mBtnCheck = addButton(actions, "Check for updates", v -> {
+        mBtnCheck = addFullWidthButton(root, "Check for updates", v -> {
             Intent svc = new Intent(this, OtaForegroundService.class);
             svc.setAction(OtaForegroundService.ACTION_CHECK);
             startForegroundService(svc);
         });
-        mBtnDownloadInstall = addButton(actions, "Download and install", v -> {
+        mBtnDownloadInstall = addFullWidthButton(root, "Download and install", v -> {
             Intent svc = new Intent(this, OtaForegroundService.class);
             svc.setAction(OtaForegroundService.ACTION_DOWNLOAD_INSTALL);
             startForegroundService(svc);
         });
-        mBtnPauseResume = addButton(actions, "Pause", v -> {
+
+        mInstallActionsRow = addActionRow(root);
+        mBtnPauseResume = addButton(mInstallActionsRow, "Pause", v -> {
             if (mManager.getState() == OtaUpdateManager.State.PAUSED) {
                 mManager.resume();
             } else {
                 mManager.pause();
             }
         });
-        mBtnCancel = addButton(actions, "Cancel", v -> mManager.cancel());
+        mBtnCancel = addButton(mInstallActionsRow, "Cancel", v -> mManager.cancel());
 
-        LinearLayout restartRow = new LinearLayout(this);
-        restartRow.setOrientation(LinearLayout.HORIZONTAL);
-        root.addView(restartRow);
+        mRestartActionsRow = addActionRow(root);
 
-        mBtnRestartNow = addButton(restartRow, "Restart now", v -> mManager.restartNow());
-        mBtnRestartLater = addButton(restartRow, "Restart later", v -> finish());
-        mBtnLocal = addButton(restartRow, "Install local package", v -> promptLocalPackage());
+        mBtnRestartNow = addButton(mRestartActionsRow, "Restart now", v -> mManager.restartNow());
+        mBtnRestartLater = addButton(mRestartActionsRow, "Restart later", v -> finish());
+        mBtnLocal = addFullWidthButton(root, "Install local package", v -> promptLocalPackage());
 
-        // Channel + Endpoint + Scheduled install controls
-        TextView cfgHeader = new TextView(this);
-        cfgHeader.setText("\nUpdate preferences");
-        cfgHeader.setTextSize(18f);
-        root.addView(cfgHeader);
+        addSectionLabel(root, "UPDATE PREFERENCES");
+        LinearLayout preferencesCard = addCard(root);
+        TextView channelLabel = new TextView(this);
+        channelLabel.setText("Update channel");
+        channelLabel.setTextSize(15f);
+        preferencesCard.addView(channelLabel);
 
         Spinner channelSpinner = new Spinner(this);
         channelSpinner.setAdapter(new ArrayAdapter<>(
@@ -141,23 +171,32 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
             @Override
             public void onNothingSelected(AdapterView<?> parent) {}
         });
-        root.addView(channelSpinner);
+        LinearLayout.LayoutParams channelParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        channelParams.topMargin = dp(4);
+        preferencesCard.addView(channelSpinner, channelParams);
 
         Switch schedSwitch = new Switch(this);
-        schedSwitch.setText("Automatically check and schedule updates");
+        schedSwitch.setText("Automatically check for updates");
         schedSwitch.setChecked(mManager.isScheduledInstallEnabled());
         schedSwitch.setOnCheckedChangeListener((b, checked) ->
                 mManager.setScheduledInstallEnabled(checked));
-        root.addView(schedSwitch);
+        addPreferenceSwitch(preferencesCard, schedSwitch);
 
         Button btnEndpoint = new Button(this);
         btnEndpoint.setText("Configure OTA endpoint");
         btnEndpoint.setOnClickListener(v -> promptEndpoint());
-        root.addView(btnEndpoint);
+        LinearLayout.LayoutParams endpointParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        endpointParams.topMargin = dp(8);
+        preferencesCard.addView(btnEndpoint, endpointParams);
 
+        LinearLayout historyCard = addCard(root);
+        addSectionLabel(historyCard, "UPDATE HISTORY");
         mHistoryView = new TextView(this);
-        mHistoryView.setPadding(0, dp(16), 0, dp(16));
-        root.addView(mHistoryView);
+        mHistoryView.setTextSize(13f);
+        mHistoryView.setLineSpacing(dp(3), 1f);
+        historyCard.addView(mHistoryView);
 
         setContentView(scroll);
     }
@@ -186,14 +225,15 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
         boolean showProgress = st == OtaUpdateManager.State.DOWNLOADING
                 || st == OtaUpdateManager.State.INSTALLING
                 || st == OtaUpdateManager.State.VERIFYING
-                || st == OtaUpdateManager.State.PAUSED;
+                || st == OtaUpdateManager.State.PAUSED
+                || st == OtaUpdateManager.State.CANCELLING;
         mProgressBar.setVisibility(showProgress ? View.VISIBLE : View.GONE);
         mProgressBar.setProgress(mgr.getProgressPercent());
 
         OtaManifest mf = mgr.getAvailableManifest();
         OtaManifest.PackageSpec pkg = mgr.getSelectedPackage();
         if (mf != null && pkg != null) {
-            mAvailableView.setVisibility(View.VISIBLE);
+            mAvailableCard.setVisibility(View.VISIBLE);
             mAvailableView.setText(String.format(Locale.US,
                     "Available version: %s (%s)\n"
                             + "Security patch: %s\n"
@@ -204,11 +244,11 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
                     pkg.sizeBytes / (1024.0 * 1024.0),
                     mf.releaseNotes.isEmpty() ? "(no release notes)" : mf.releaseNotes));
         } else {
-            mAvailableView.setVisibility(View.GONE);
+            mAvailableCard.setVisibility(View.GONE);
         }
 
         String err = mgr.getLastError();
-        mErrorView.setVisibility(err != null && !err.isEmpty() ? View.VISIBLE : View.GONE);
+        mErrorCard.setVisibility(err != null && !err.isEmpty() ? View.VISIBLE : View.GONE);
         mErrorView.setText(err);
 
         mBtnCheck.setEnabled(st == OtaUpdateManager.State.IDLE
@@ -216,17 +256,24 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
                 || st == OtaUpdateManager.State.ERROR);
         mBtnDownloadInstall.setVisibility(st == OtaUpdateManager.State.AVAILABLE
                 ? View.VISIBLE : View.GONE);
-        mBtnPauseResume.setVisibility((st == OtaUpdateManager.State.DOWNLOADING
+        boolean isInFlight = st == OtaUpdateManager.State.DOWNLOADING
                 || st == OtaUpdateManager.State.INSTALLING
-                || st == OtaUpdateManager.State.PAUSED) ? View.VISIBLE : View.GONE);
+                || st == OtaUpdateManager.State.VERIFYING
+                || st == OtaUpdateManager.State.PAUSED
+                || st == OtaUpdateManager.State.CANCELLING;
+        boolean canPauseResume = st == OtaUpdateManager.State.DOWNLOADING
+                || st == OtaUpdateManager.State.INSTALLING
+                || st == OtaUpdateManager.State.PAUSED;
+        mInstallActionsRow.setVisibility((canPauseResume || st == OtaUpdateManager.State.VERIFYING)
+                ? View.VISIBLE : View.GONE);
+        mBtnPauseResume.setVisibility(canPauseResume ? View.VISIBLE : View.GONE);
         mBtnPauseResume.setText(st == OtaUpdateManager.State.PAUSED ? "Resume" : "Pause");
-        mBtnCancel.setVisibility((st == OtaUpdateManager.State.DOWNLOADING
-                || st == OtaUpdateManager.State.INSTALLING
-                || st == OtaUpdateManager.State.PAUSED) ? View.VISIBLE : View.GONE);
-        mBtnRestartNow.setVisibility(st == OtaUpdateManager.State.UPDATED_NEED_REBOOT
+        mBtnCancel.setVisibility(isInFlight && st != OtaUpdateManager.State.CANCELLING
                 ? View.VISIBLE : View.GONE);
-        mBtnRestartLater.setVisibility(st == OtaUpdateManager.State.UPDATED_NEED_REBOOT
-                ? View.VISIBLE : View.GONE);
+        boolean needsRestart = st == OtaUpdateManager.State.UPDATED_NEED_REBOOT;
+        mRestartActionsRow.setVisibility(needsRestart ? View.VISIBLE : View.GONE);
+        mBtnRestartNow.setVisibility(needsRestart ? View.VISIBLE : View.GONE);
+        mBtnRestartLater.setVisibility(needsRestart ? View.VISIBLE : View.GONE);
         mBtnLocal.setEnabled(st == OtaUpdateManager.State.IDLE
                 || st == OtaUpdateManager.State.AVAILABLE
                 || st == OtaUpdateManager.State.ERROR);
@@ -243,7 +290,11 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
                 hist.append("  • ").append(row).append("\n");
             }
         }
-        mHistoryView.setText(hist.toString());
+        String history = hist.toString();
+        if (!history.equals(mRenderedHistory)) {
+            mRenderedHistory = history;
+            mHistoryView.setText(history);
+        }
     }
 
     private String buildDeviceSummary() {
@@ -284,19 +335,98 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
                 .setMessage("Enter path to a signed A/B OTA ZIP package:")
                 .setView(input)
                 .setPositiveButton("Install", (d, w) -> {
-                    File f = new File(input.getText().toString().trim());
-                    mManager.applyLocalPackage(f);
+                    String path = input.getText().toString().trim();
+                    Intent svc = new Intent(this, OtaForegroundService.class);
+                    svc.setAction(OtaForegroundService.ACTION_INSTALL_LOCAL);
+                    svc.putExtra(OtaForegroundService.EXTRA_LOCAL_PATH, path);
+                    startForegroundService(svc);
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private LinearLayout addCard(LinearLayout parent) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(18), dp(16), dp(18), dp(16));
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(themeColor(android.R.attr.colorBackgroundFloating, 0xFFF4F4F4));
+        background.setCornerRadius(dp(16));
+        card.setBackground(background);
+        card.setElevation(dp(1));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(16);
+        parent.addView(card, params);
+        return card;
+    }
+
+    private void addSectionLabel(LinearLayout parent, String label) {
+        TextView heading = new TextView(this);
+        heading.setText(label);
+        heading.setTextSize(12f);
+        heading.setLetterSpacing(0.08f);
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        heading.setTextColor(themeColor(android.R.attr.textColorSecondary, 0xFF777777));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(10);
+        parent.addView(heading, params);
+    }
+
+    private LinearLayout addActionRow(LinearLayout parent) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(8);
+        parent.addView(row, params);
+        return row;
+    }
+
+    private Button addFullWidthButton(LinearLayout parent, String label,
+            View.OnClickListener click) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setOnClickListener(click);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(8);
+        parent.addView(button, params);
+        return button;
     }
 
     private Button addButton(LinearLayout row, String label, View.OnClickListener click) {
         Button b = new Button(this);
         b.setText(label);
         b.setOnClickListener(click);
-        row.addView(b);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        params.setMargins(dp(4), 0, dp(4), 0);
+        row.addView(b, params);
         return b;
+    }
+
+    private void addPreferenceSwitch(LinearLayout parent, Switch preferenceSwitch) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(8);
+        parent.addView(preferenceSwitch, params);
+    }
+
+    private int themeColor(int attribute, int fallback) {
+        TypedValue value = new TypedValue();
+        if (!getTheme().resolveAttribute(attribute, value, true)) {
+            return fallback;
+        }
+        if (value.resourceId != 0) {
+            try {
+                return getColor(value.resourceId);
+            } catch (RuntimeException ignored) {
+                return fallback;
+            }
+        }
+        return value.data;
     }
 
     private int dp(int v) {

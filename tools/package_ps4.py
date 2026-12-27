@@ -84,10 +84,10 @@ def loader_args(boot, vbmeta, avbtool):
     return " ".join(words)
 
 
-def loader_volume(folder, product, args, name):
+def loader_volume_from_files(folder, kernel, ramdisk, args, name):
     folder.mkdir()
-    files = {"bzImage": (product / "kernel").read_bytes(),
-             "initramfs.cpio.gz": (product / "ramdisk.img").read_bytes(),
+    files = {"bzImage": kernel.read_bytes(),
+             "initramfs.cpio.gz": ramdisk.read_bytes(),
              "bootargs.txt": (args + "\n").encode(), "vram.txt": b"3072\n"}
     for leaf, data in files.items():
         path = folder / leaf
@@ -103,6 +103,11 @@ def loader_volume(folder, product, args, name):
     return image
 
 
+def loader_volume(folder, product, args, name):
+    return loader_volume_from_files(folder, product / "kernel", product / "ramdisk.img",
+                                    args, name)
+
+
 def check_ext4(path, size):
     run("e2fsck", "-fn", path)
     with path.open("rb") as f:
@@ -114,7 +119,7 @@ def check_ext4(path, size):
     return struct.unpack_from("<I", sb, 48)[0]
 
 
-def storage(stage, product, host):
+def storage_images(stage, product, host):
     meta = stage / "metadata.ext4"
     empty(meta, 64 * MIB)
     run(host / "mke2fs", "-q", "-t", "ext4", "-b", "4096", "-I", "256",
@@ -130,6 +135,11 @@ def storage(stage, product, host):
     # Only reduce the checked, freshly decoded product image. Never resize a disk here.
     run(host / "resize2fs", "-f", seed, "1792M", env=dict(ENV, E2FSPROGS_FAKE_TIME=str(timestamp)))
     check_ext4(seed, DATA_SEED)
+    return meta, seed
+
+
+def storage(stage, product, host):
+    meta, seed = storage_images(stage, product, host)
     return meta, seed
 
 

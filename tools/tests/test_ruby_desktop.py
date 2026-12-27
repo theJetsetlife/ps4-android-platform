@@ -36,8 +36,9 @@ class RubyDesktopTest(unittest.TestCase):
             "all:\n\t@echo $(PRODUCT_PACKAGES) $(PRODUCT_SYSTEM_PROPERTIES) $(PRODUCT_PRODUCT_PROPERTIES) $(PRODUCT_PACKAGE_OVERLAYS) $(PRODUCT_COPY_FILES)\n"
         )
 
-    def evaluate(self):
-        return subprocess.run(["make", "-s"], cwd=self.root, capture_output=True, text=True)
+    def evaluate(self, *variables):
+        return subprocess.run(["make", "-s", *variables], cwd=self.root,
+                              capture_output=True, text=True)
 
     def test_user_facing_desktop_identity_and_ac_status_icon(self):
         source = Path(__file__).resolve().parents[2] / "device/sony/ps4"
@@ -102,6 +103,27 @@ class RubyDesktopTest(unittest.TestCase):
                       "Ps4LocalSearch"):
             self.assertNotIn(token, result.stdout.split())
         self.assertNotIn("privapp-permissions-ps4-ruby", result.stdout)
+
+    def test_adb_auth_switch_is_explicit_and_variant_scoped(self):
+        eng_default = self.evaluate("TARGET_BUILD_VARIANT=eng")
+        self.assertEqual(eng_default.returncode, 0, eng_default.stderr)
+        self.assertIn("ro.adb.secure=0", eng_default.stdout.split())
+        self.assertIn("service.adb.tcp.port=5555", eng_default.stdout.split())
+
+        for variant in ("eng", "userdebug", "user"):
+            with self.subTest(variant=variant):
+                authenticated = self.evaluate(f"TARGET_BUILD_VARIANT={variant}",
+                                              "PS4_ADB_AUTH_REQUIRED=true")
+                self.assertEqual(authenticated.returncode, 0, authenticated.stderr)
+                self.assertIn("ro.adb.secure=1", authenticated.stdout.split())
+                self.assertIn("service.adb.tcp.port=5555", authenticated.stdout.split())
+                self.assertNotIn("ro.adb.secure=0", authenticated.stdout.split())
+
+        for variant in ("userdebug", "user"):
+            no_auth = self.evaluate(f"TARGET_BUILD_VARIANT={variant}",
+                                    "PS4_ADB_AUTH_REQUIRED=false")
+            self.assertNotEqual(no_auth.returncode, 0)
+            self.assertIn("only supported on eng builds", no_auth.stderr)
 
     def test_only_complete_matching_inputs_select_overlay(self):
         digest = hashlib.sha256(b"test").hexdigest()

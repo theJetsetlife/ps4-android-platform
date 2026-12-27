@@ -5,8 +5,10 @@
 #include <cerrno>
 #include <chrono>
 #include <ctime>
+#include <fcntl.h>
 #include <log/log.h>
 #include <poll.h>
+#include <sys/eventfd.h>
 #include <thread>
 #include <unistd.h>
 
@@ -59,9 +61,9 @@ ndk::ScopedAStatus ComposerClient::destroyVirtualDisplay(int64_t) {
 }
 
 ndk::ScopedAStatus ComposerClient::executeCommands(const std::vector<c::DisplayCommand>& in_commands, std::vector<c::CommandResultPayload>* _aidl_return) {
-    std::lock_guard lock(mutex_);
+    std::unique_lock lock(mutex_);
     for (size_t i = 0; i < in_commands.size(); ++i)
-        execute(in_commands[i], static_cast<int32_t>(i), *_aidl_return);
+        execute(in_commands[i], static_cast<int32_t>(i), *_aidl_return, lock);
     return ok();
 }
 
@@ -314,9 +316,12 @@ ndk::ScopedAStatus ComposerClient::setReadbackBuffer(int64_t, const common::Nati
 }
 
 ndk::ScopedAStatus ComposerClient::setVsyncEnabled(int64_t in_display, bool in_enabled) {
-    std::lock_guard lock(mutex_);
-    if (!hasDisplay(in_display)) return error(c::IComposerClient::EX_BAD_DISPLAY);
-    vsync_ = in_enabled;
+    {
+        std::lock_guard lock(mutex_);
+        if (!hasDisplay(in_display)) return error(c::IComposerClient::EX_BAD_DISPLAY);
+        vsync_ = in_enabled;
+    }
+    wakeEventLoop();
     return ok();
 }
 
@@ -400,6 +405,8 @@ int ComposerClient::initialize() {
     if (status) return status;
     hotplugFd_ = ps4_open_hotplug();
     if (hotplugFd_ < 0) return hotplugFd_;
+    wakeupFd_ = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (wakeupFd_ < 0) return -errno;
     status = display_.open("/dev/dri/card0", 0, 0, *mapper_.get(), slots_.data(),
                            slots_.size(), 0, 0);
     if (status) return status;
@@ -423,11 +430,20 @@ int ComposerClient::initialize() {
     return 0;
 }
 
+void ComposerClient::wakeEventLoop() {
+    if (wakeupFd_ < 0) return;
+    const uint64_t one = 1;
+    ssize_t ignored = ::write(wakeupFd_, &one, sizeof(one));
+    (void)ignored;
+}
+
 ComposerClient::~ComposerClient() {
     stopping_ = true;
+    wakeEventLoop();
     if (events_.joinable()) events_.join();
     if (display_.close()) display_.abandon();
     if (hotplugFd_ >= 0) ::close(hotplugFd_);
+    if (wakeupFd_ >= 0) ::close(wakeupFd_);
 }
 
 bool ComposerClient::applyHotplug(bool connected) {
@@ -451,9 +467,17 @@ void ComposerClient::eventLoop() {
     auto reprobeAt = Clock::now();
     auto reprobeUntil = reprobeAt + kReprobeWindow;
     while (!stopping_) {
-        pollfd fds[] = {{display_.cache.kms_fd, POLLIN, 0}, {hotplugFd_, POLLIN, 0}};
-        int ready = poll(fds, 2, 16);
+        pollfd fds[] = {
+            {display_.cache.kms_fd, POLLIN, 0},
+            {hotplugFd_, POLLIN, 0},
+            {wakeupFd_, POLLIN, 0},
+        };
+        int ready = poll(fds, 3, 16);
         if (ready < 0 && errno == EINTR) continue;
+        if (ready > 0 && (fds[2].revents & POLLIN)) {
+            uint64_t drained = 0;
+            while (::read(wakeupFd_, &drained, sizeof(drained)) > 0) {}
+        }
         std::shared_ptr<c::IComposerCallback> callback;
         bool refreshNeeded = false;
         bool connected = false;
@@ -528,7 +552,8 @@ void ComposerClient::eventLoop() {
 }
 
 int ComposerClient::execute(const c::DisplayCommand &command, int32_t index,
-                            std::vector<c::CommandResultPayload> &results) {
+                            std::vector<c::CommandResultPayload> &results,
+                            std::unique_lock<std::mutex> &lock) {
     using Payload = c::CommandResultPayload;
     const size_t start = results.size();
     auto fail = [&](int code) {
@@ -547,15 +572,15 @@ int ComposerClient::execute(const c::DisplayCommand &command, int32_t index,
         if (it == layers_.end()) return fail(c::IComposerClient::EX_BAD_LAYER);
         if (layer.composition && it->second != layer.composition->composition) {
             it->second = layer.composition->composition;
-            display_.invalidateValidation();
-            headlessValidated_ = false;
+            if (it->second != c::Composition::CLIENT) {
+                display_.invalidateValidation();
+                headlessValidated_ = false;
+            }
         }
-        if (layer.displayFrame || layer.sourceCrop || layer.transform || layer.z ||
-            layer.planeAlpha || layer.blendMode || layer.color || layer.dataspace ||
-            layer.colorTransform || layer.brightness) {
-            display_.invalidateValidation();
-            headlessValidated_ = false;
-        }
+        // PS4 DCE8 uses a single primary plane (100% CLIENT composition).
+        // Geometry/alpha/z/transform updates on already-CLIENT layers never
+        // alter composition types, so preserve validation to let
+        // presentOrValidateDisplay fast-path steady-state animation frames.
     }
     if (!physicalConnected_) {
         if (command.clientTarget) {
@@ -611,6 +636,48 @@ int ComposerClient::execute(const c::DisplayCommand &command, int32_t index,
         int status = display_.stageClientTarget(command.display, command, target_);
         if (status < 0) return fail(c::IComposerClient::EX_BAD_PARAMETER);
     }
+    auto doPresent = [&]() -> int {
+        if (cookie_ == UINT64_MAX) return -EOVERFLOW;
+        // Wait for RenderEngine's GPU acquire fence without holding mutex_ so
+        // eventLoop() can deliver hardware VSync and reap prior flips.
+        if (target_.acquire.get() >= 0) {
+            int copy = fcntl(target_.acquire.get(), F_DUPFD_CLOEXEC, 0);
+            if (copy < 0) return -errno;
+            ndk::ScopedFileDescriptor acquire;
+            acquire.set(copy);
+            const uint64_t savedSeq = target_.sequence;
+            lock.unlock();
+            int acquireStatus = waitForAcquireFence(acquire.get(), kPresentTimeoutMs);
+            lock.lock();
+            if (acquireStatus) return acquireStatus;
+            if (!physicalConnected_ || target_.sequence != savedSeq)
+                return -EPIPE;
+            target_.acquire.set(-1);
+        }
+        c::PresentFence fence;
+        fence.display = command.display;
+        int cleanup = 0;
+        // This KMS path exposes flip events, not an Android sync_file
+        // out-fence. Wait for completion before returning the present fence.
+        int status = display_.presentWithFence(target_, ++cookie_, kPresentTimeoutMs,
+                                               fence.fence, cleanup);
+        if (status) return status;
+        results.push_back(Payload::make<Payload::Tag::presentFence>(std::move(fence)));
+        return 0;
+    };
+    if (command.presentOrValidateDisplay && display_.isValidated()) {
+        int status = doPresent();
+        if (!status) {
+            c::PresentOrValidate result;
+            result.display = command.display;
+            result.result = c::PresentOrValidate::Result::Presented;
+            results.push_back(Payload::make<Payload::Tag::presentOrValidateResult>(result));
+            return 0;
+        }
+        // Fall through to validate on stale/not-validated state.
+        if (status != -EPIPE)
+            return fail(c::IComposerClient::EX_NO_RESOURCES);
+    }
     bool validate = command.validateDisplay || command.presentOrValidateDisplay;
     if (validate) {
         std::vector<c::ChangedCompositionLayer> layers;
@@ -634,15 +701,9 @@ int ComposerClient::execute(const c::DisplayCommand &command, int32_t index,
         }
     }
     if (command.presentDisplay && !command.presentOrValidateDisplay) {
-        if (cookie_ == UINT64_MAX) return fail(c::IComposerClient::EX_NO_RESOURCES);
-        c::PresentFence fence;
-        fence.display = command.display;
-        int cleanup = 0;
-        int status = display_.presentWithFence(target_, ++cookie_, kPresentTimeoutMs,
-                                               fence.fence, cleanup);
+        int status = doPresent();
         if (status) return fail(status == -EPIPE ? int(c::IComposerClient::EX_NOT_VALIDATED)
                                                : int(c::IComposerClient::EX_NO_RESOURCES));
-        results.push_back(Payload::make<Payload::Tag::presentFence>(std::move(fence)));
     }
     return 0;
 }

@@ -43,6 +43,10 @@ int presentTarget(PreparedTarget &target, ps4_target_cache &cache, ps4_hdmi &out
                   const drm_mode_modeinfo &mode, bool modeChanged, uint64_t cookie,
                   int &cleanupError);
 
+// Wait for a borrowed acquire-fence fd. The caller retains ownership on both
+// timeout and error, so the same frame can safely be retried.
+int waitForAcquireFence(int fenceFd, int timeoutMs);
+
 // Consume one ready DRM batch. Return 1 on completion, 0 for unrelated events.
 int dispatchTarget(ps4_target_cache &cache, ps4_hdmi &output, int &cleanupError);
 

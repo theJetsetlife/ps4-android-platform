@@ -2,8 +2,11 @@
 # was started by ps4-abl, init has written its request to misc by the time the
 # shutdown trigger runs; ps4-abl-kexec then makes the bootloader's decision and
 # loads the chosen kernel, which the kernel executes at the restart. For a
-# power-off it loads nothing. On failure it falls back to bootloader maintenance
-# mode whenever possible.
+# power-off it loads nothing. If Android image verification/loading fails, the
+# loader can choose Linux-hosted bootloader maintenance mode. If
+# kexec_file_load itself fails, the loader returns and the PS4 kernel restart
+# hook halts instead of issuing a hardware reset; this is a failed reboot and
+# can leave the display dark.
 #
 # Post-boot slot marking is owned exclusively by AOSP's update_verifier and
 # vold checkpoint commit through the AIDL Boot Control HAL

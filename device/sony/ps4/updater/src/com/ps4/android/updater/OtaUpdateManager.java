@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.os.SystemProperties;
 import android.os.UpdateEngine;
 import android.os.UpdateEngineCallback;
@@ -45,6 +46,7 @@ public final class OtaUpdateManager {
         PAUSED,
         VERIFYING,
         INSTALLING,
+        CANCELLING,
         UPDATED_NEED_REBOOT,
         ERROR
     }
@@ -70,6 +72,7 @@ public final class OtaUpdateManager {
     private final SharedPreferences mPrefs;
     private final ExecutorService mExecutor = Executors.newSingleThreadExecutor();
     private final CopyOnWriteArrayList<Listener> mListeners = new CopyOnWriteArrayList<>();
+    private final Object mOperationLock = new Object();
     private final AtomicBoolean mPauseRequested = new AtomicBoolean(false);
     private final AtomicBoolean mCancelRequested = new AtomicBoolean(false);
 
@@ -82,6 +85,11 @@ public final class OtaUpdateManager {
     private volatile OtaManifest.PackageSpec mSelectedPackage;
     private volatile File mActivePackageFile;
     private volatile boolean mEngineSuspended = false;
+    private boolean mOperationActive;
+    private volatile boolean mEngineApplyStarted;
+    // Both the downloader and UpdateEngine can report progress more often than
+    // the UI can draw. Cap progress notifications to four per second.
+    private long mLastProgressNotifyMs;
 
     private OtaUpdateManager(Context appContext) {
         mAppContext = appContext;
@@ -93,56 +101,97 @@ public final class OtaUpdateManager {
     private void bindUpdateEngine() {
         try {
             mUpdateEngine = new UpdateEngine();
-            mUpdateEngine.bind(new UpdateEngineCallback() {
+            boolean bound = mUpdateEngine.bind(new UpdateEngineCallback() {
                 @Override
                 public void onStatusUpdate(int status, float percent) {
                     mProgressPercent = Math.round(percent * 100f);
-                    switch (status) {
-                        case UpdateEngine.UpdateStatusConstants.DOWNLOADING:
-                            mState = State.INSTALLING;
-                            mStatusMessage = "Installing update (" + mProgressPercent + "%)";
-                            break;
-                        case UpdateEngine.UpdateStatusConstants.VERIFYING:
-                            mState = State.VERIFYING;
-                            mStatusMessage = "Verifying updated slot (" + mProgressPercent + "%)";
-                            break;
-                        case UpdateEngine.UpdateStatusConstants.FINALIZING:
-                            mState = State.INSTALLING;
-                            mStatusMessage = "Finalizing update (" + mProgressPercent + "%)";
-                            break;
-                        case UpdateEngine.UpdateStatusConstants.UPDATED_NEED_REBOOT:
-                            mState = State.UPDATED_NEED_REBOOT;
-                            mProgressPercent = 100;
-                            mStatusMessage = "Update ready. Restart to boot the new slot via kexec.";
-                            recordHistory("STAGED", Build.DISPLAY + " -> pending reboot");
-                            break;
-                        case UpdateEngine.UpdateStatusConstants.IDLE:
-                            if (mState == State.INSTALLING || mState == State.VERIFYING) {
-                                mState = State.IDLE;
-                            }
-                            break;
-                        default:
-                            break;
+                    boolean progressUpdate = false;
+                    synchronized (mOperationLock) {
+                        // UpdateEngine can deliver another progress callback after
+                        // cancel() has changed the visible state. Keep the
+                        // cancellation state until the completion callback decides
+                        // whether cancellation or installation actually won.
+                        boolean cancelling = mCancelRequested.get()
+                                && mState == State.CANCELLING
+                                && (status == UpdateEngine.UpdateStatusConstants.DOWNLOADING
+                                || status == UpdateEngine.UpdateStatusConstants.VERIFYING
+                                || status == UpdateEngine.UpdateStatusConstants.FINALIZING);
+                        if (cancelling) {
+                            progressUpdate = true;
+                        } else switch (status) {
+                            case UpdateEngine.UpdateStatusConstants.DOWNLOADING:
+                                mOperationActive = true;
+                                mState = State.INSTALLING;
+                                mStatusMessage = "Installing update (" + mProgressPercent + "%)";
+                                progressUpdate = true;
+                                break;
+                            case UpdateEngine.UpdateStatusConstants.VERIFYING:
+                                mOperationActive = true;
+                                mState = State.VERIFYING;
+                                mStatusMessage = "Verifying updated slot (" + mProgressPercent + "%)";
+                                progressUpdate = true;
+                                break;
+                            case UpdateEngine.UpdateStatusConstants.FINALIZING:
+                                mOperationActive = true;
+                                mState = State.INSTALLING;
+                                mStatusMessage = "Finalizing update (" + mProgressPercent + "%)";
+                                progressUpdate = true;
+                                break;
+                            case UpdateEngine.UpdateStatusConstants.UPDATED_NEED_REBOOT:
+                                mState = State.UPDATED_NEED_REBOOT;
+                                mProgressPercent = 100;
+                                mStatusMessage = "Update ready. Restart to boot the new slot via kexec.";
+                                recordHistory("STAGED", Build.DISPLAY + " -> pending reboot");
+                                break;
+                            case UpdateEngine.UpdateStatusConstants.IDLE:
+                                if (!mOperationActive
+                                        && (mState == State.INSTALLING || mState == State.VERIFYING)) {
+                                    mState = State.IDLE;
+                                }
+                                break;
+                            default:
+                                break;
+                        }
                     }
-                    notifyListeners();
+                    if (progressUpdate) {
+                        notifyProgressListenersThrottled();
+                    } else {
+                        notifyListeners();
+                    }
                 }
 
                 @Override
                 public void onPayloadApplicationComplete(int errorCode) {
-                    if (errorCode == UpdateEngine.ErrorCodeConstants.SUCCESS) {
-                        mState = State.UPDATED_NEED_REBOOT;
-                        mProgressPercent = 100;
-                        mLastError = "";
-                        mStatusMessage = "Update installed to inactive slot. Restart to complete.";
-                    } else {
-                        mState = State.ERROR;
-                        mLastError = describeErrorCode(errorCode);
-                        mStatusMessage = "Update failed: " + mLastError;
-                        recordHistory("FAILED", mLastError);
+                    synchronized (mOperationLock) {
+                        if (errorCode == UpdateEngine.ErrorCodeConstants.SUCCESS) {
+                            mState = State.UPDATED_NEED_REBOOT;
+                            mProgressPercent = 100;
+                            mLastError = "";
+                            mStatusMessage = "Update installed to inactive slot. Restart to complete.";
+                        } else if (mCancelRequested.get()) {
+                            mState = State.IDLE;
+                            mProgressPercent = 0;
+                            mLastError = "";
+                            mStatusMessage = "Update cancelled.";
+                        } else {
+                            mState = State.ERROR;
+                            mLastError = describeErrorCode(errorCode);
+                            mStatusMessage = "Update failed: " + mLastError;
+                            recordHistory("FAILED", mLastError);
+                        }
+                        mCancelRequested.set(false);
+                        mPauseRequested.set(false);
+                        mEngineSuspended = false;
+                        mEngineApplyStarted = false;
+                        mOperationActive = false;
                     }
                     notifyListeners();
                 }
             });
+            if (!bound) {
+                mUpdateEngine = null;
+                throw new IllegalStateException("UpdateEngine refused callback binding");
+            }
         } catch (Throwable t) {
             Log.e(TAG, "Failed to bind UpdateEngine", t);
             mLastError = "UpdateEngine unavailable: " + t.getMessage();
@@ -161,6 +210,53 @@ public final class OtaUpdateManager {
     private void notifyListeners() {
         for (Listener l : mListeners) {
             l.onStateChanged(this);
+        }
+    }
+
+    private void notifyProgressListenersThrottled() {
+        long now = SystemClock.elapsedRealtime();
+        synchronized (this) {
+            if (now - mLastProgressNotifyMs < 250) {
+                return;
+            }
+            mLastProgressNotifyMs = now;
+        }
+        notifyListeners();
+    }
+
+    private boolean beginOperation(State initialState, String statusMessage,
+            State... allowedStates) {
+        synchronized (mOperationLock) {
+            if (mOperationActive) {
+                return false;
+            }
+            boolean allowed = false;
+            for (State state : allowedStates) {
+                if (mState == state) {
+                    allowed = true;
+                    break;
+                }
+            }
+            if (!allowed) {
+                return false;
+            }
+            mOperationActive = true;
+            mEngineApplyStarted = false;
+            mPauseRequested.set(false);
+            mCancelRequested.set(false);
+            mState = initialState;
+            mLastError = "";
+            mStatusMessage = statusMessage;
+        }
+        notifyListeners();
+        return true;
+    }
+
+    private void finishOperation() {
+        synchronized (mOperationLock) {
+            mEngineApplyStarted = false;
+            mEngineSuspended = false;
+            mOperationActive = false;
         }
     }
 
@@ -195,6 +291,9 @@ public final class OtaUpdateManager {
 
     public void setScheduledInstallEnabled(boolean enabled) {
         mPrefs.edit().putBoolean(KEY_SCHEDULED, enabled).apply();
+        if (!ScheduledUpdateReceiver.setScheduledCheckEnabled(mAppContext, enabled) && enabled) {
+            mLastError = "Unable to schedule automatic update checks.";
+        }
         notifyListeners();
     }
 
@@ -248,14 +347,16 @@ public final class OtaUpdateManager {
         });
     }
 
-    public void checkForUpdates() {
+    public boolean checkForUpdates() {
+        final String channel = getChannel();
+        if (!beginOperation(State.CHECKING,
+                "Checking " + channel + " channel for updates...",
+                State.IDLE, State.AVAILABLE, State.ERROR)) {
+            return false;
+        }
         mExecutor.execute(() -> {
-            mState = State.CHECKING;
-            mLastError = "";
-            mStatusMessage = "Checking " + getChannel() + " channel for updates...";
-            notifyListeners();
             try {
-                String url = String.format(Locale.US, getEndpointTemplate(), getChannel());
+                String url = String.format(Locale.US, getEndpointTemplate(), channel);
                 String raw = ResumableDownloader.fetchText(url);
                 String pubkey = mAppContext.getString(R.string.ota_manifest_pubkey_pem);
                 long minSeq = mPrefs.getLong(KEY_MIN_SEQUENCE, 0L);
@@ -281,23 +382,23 @@ public final class OtaUpdateManager {
                 mState = State.ERROR;
                 mLastError = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
                 mStatusMessage = "Update check failed: " + mLastError;
+            } finally {
+                finishOperation();
+                notifyListeners();
             }
-            notifyListeners();
         });
+        return true;
     }
 
     public void downloadAndInstall() {
         final OtaManifest.PackageSpec pkg = mSelectedPackage;
-        if (pkg == null) {
+        if (pkg == null || !requireUpdateEngineForInstall()
+                || !beginOperation(State.DOWNLOADING,
+                "Downloading " + pkg.filename + "...", State.AVAILABLE, State.PAUSED)) {
             return;
         }
-        mPauseRequested.set(false);
-        mCancelRequested.set(false);
         mExecutor.execute(() -> {
-            mState = State.DOWNLOADING;
-            mLastError = "";
-            mStatusMessage = "Downloading " + pkg.filename + "...";
-            notifyListeners();
+            boolean engineApplyAccepted = false;
             try {
                 File otaDir = new File("/data/ota_package");
                 if (!otaDir.exists() || !otaDir.canWrite()) {
@@ -312,13 +413,14 @@ public final class OtaUpdateManager {
                             mProgressPercent = total > 0
                                     ? (int) Math.min(100, (done * 100L) / total) : 0;
                             mStatusMessage = "Downloading (" + mProgressPercent + "%)";
-                            notifyListeners();
+                            notifyProgressListenersThrottled();
                         });
                 if (mCancelRequested.get()) {
                     dest.delete();
                     mState = State.IDLE;
                     mProgressPercent = 0;
                     mStatusMessage = "Download cancelled.";
+                    mCancelRequested.set(false);
                     notifyListeners();
                     return;
                 }
@@ -332,32 +434,78 @@ public final class OtaUpdateManager {
                 // downloaded OTA package must be world-readable (0644) for file:// ingestion.
                 dest.setReadable(true, false);
                 applyLocalOtaFileInternal(dest);
+                engineApplyAccepted = true;
             } catch (Exception e) {
-                Log.e(TAG, "Download/install failed", e);
-                mState = State.ERROR;
-                mLastError = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-                mStatusMessage = "Failed: " + mLastError;
-                recordHistory("FAILED", mLastError);
+                if (mCancelRequested.get()) {
+                    mState = State.IDLE;
+                    mProgressPercent = 0;
+                    mLastError = "";
+                    mStatusMessage = "Update cancelled.";
+                    mCancelRequested.set(false);
+                } else {
+                    Log.e(TAG, "Download/install failed", e);
+                    mState = State.ERROR;
+                    mLastError = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                    mStatusMessage = "Failed: " + mLastError;
+                    recordHistory("FAILED", mLastError);
+                }
                 notifyListeners();
+            } finally {
+                if (!engineApplyAccepted) {
+                    finishOperation();
+                }
             }
         });
     }
 
     public void applyLocalPackage(File zipFile) {
-        mPauseRequested.set(false);
-        mCancelRequested.set(false);
+        if (!requireUpdateEngineForInstall()
+                || !beginOperation(State.VERIFYING, "Inspecting local OTA package...",
+                State.IDLE, State.AVAILABLE, State.ERROR)) {
+            return;
+        }
         mExecutor.execute(() -> {
+            boolean engineApplyAccepted = false;
             try {
                 applyLocalOtaFileInternal(zipFile);
+                engineApplyAccepted = true;
             } catch (Exception e) {
-                Log.e(TAG, "Local OTA install failed", e);
-                mState = State.ERROR;
-                mLastError = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-                mStatusMessage = "Local install failed: " + mLastError;
-                recordHistory("FAILED", "Local: " + mLastError);
+                if (mCancelRequested.get()) {
+                    mState = State.IDLE;
+                    mProgressPercent = 0;
+                    mLastError = "";
+                    mStatusMessage = "Update cancelled.";
+                    mCancelRequested.set(false);
+                } else {
+                    Log.e(TAG, "Local OTA install failed", e);
+                    mState = State.ERROR;
+                    mLastError = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                    mStatusMessage = "Local install failed: " + mLastError;
+                    recordHistory("FAILED", "Local: " + mLastError);
+                }
                 notifyListeners();
+            } finally {
+                if (!engineApplyAccepted) {
+                    finishOperation();
+                }
             }
         });
+    }
+
+    private boolean requireUpdateEngineForInstall() {
+        if (mUpdateEngine != null) {
+            return true;
+        }
+        synchronized (mOperationLock) {
+            if (mOperationActive) {
+                return false;
+            }
+            mState = State.ERROR;
+            mLastError = "UpdateEngine service is not bound.";
+            mStatusMessage = "Cannot install update: " + mLastError;
+        }
+        notifyListeners();
+        return false;
     }
 
     private void applyLocalOtaFileInternal(File zipFile) throws Exception {
@@ -370,16 +518,42 @@ public final class OtaUpdateManager {
         mState = State.VERIFYING;
         mStatusMessage = "Inspecting OTA package payload...";
         notifyListeners();
+        if (mCancelRequested.get()) {
+            throw new java.io.IOException("Update cancelled");
+        }
         ResumableDownloader.PayloadInfo info = ResumableDownloader.inspectOtaZip(zipFile);
+        if (mCancelRequested.get()) {
+            throw new java.io.IOException("Update cancelled");
+        }
         mState = State.INSTALLING;
         mProgressPercent = 0;
         mStatusMessage = "Applying OTA payload to inactive slot...";
         notifyListeners();
-        mUpdateEngine.applyPayload(
-                "file://" + zipFile.getAbsolutePath(),
-                info.payloadOffset,
-                info.payloadSize,
-                info.headerKeyValuePairs);
+        synchronized (mOperationLock) {
+            if (mCancelRequested.get()) {
+                throw new java.io.IOException("Update cancelled");
+            }
+            mEngineApplyStarted = true;
+        }
+        try {
+            mUpdateEngine.applyPayload(
+                    "file://" + zipFile.getAbsolutePath(),
+                    info.payloadOffset,
+                    info.payloadSize,
+                    info.headerKeyValuePairs);
+        } catch (RuntimeException e) {
+            synchronized (mOperationLock) {
+                mEngineApplyStarted = false;
+            }
+            throw e;
+        }
+        if (mCancelRequested.get()) {
+            try {
+                mUpdateEngine.cancel();
+            } catch (RuntimeException e) {
+                Log.w(TAG, "cancel after applyPayload: " + e.getMessage());
+            }
+        }
     }
 
     public void pause() {
@@ -413,33 +587,82 @@ public final class OtaUpdateManager {
                 Log.e(TAG, "resume failed", e);
             }
         } else {
+            // A paused downloader has returned from its worker but intentionally
+            // kept the operation reservation so another update cannot start.
+            // Release it here; downloadAndInstall immediately reacquires the
+            // reservation while preserving the partial file for HTTP Range resume.
+            finishOperation();
             downloadAndInstall();
         }
     }
 
     public void cancel() {
-        mCancelRequested.set(true);
-        mPauseRequested.set(false);
-        if (mUpdateEngine != null && (mState == State.INSTALLING || mState == State.PAUSED
-                || mState == State.UPDATED_NEED_REBOOT)) {
-            try {
-                if (mState == State.UPDATED_NEED_REBOOT) {
-                    mUpdateEngine.resetStatus();
-                } else {
-                    mUpdateEngine.cancel();
-                }
-            } catch (Exception e) {
-                Log.w(TAG, "cancel/resetStatus: " + e.getMessage());
-            }
+        State state = mState;
+        if (state == State.DOWNLOADING) {
+            mCancelRequested.set(true);
+            mPauseRequested.set(false);
+            mState = State.CANCELLING;
+            mStatusMessage = "Cancelling download...";
+            notifyListeners();
+            return;
         }
-        mEngineSuspended = false;
-        mState = State.IDLE;
-        mProgressPercent = 0;
-        mStatusMessage = "Update cancelled.";
-        notifyListeners();
+        if (state == State.PAUSED && !mEngineSuspended) {
+            mCancelRequested.set(false);
+            mPauseRequested.set(false);
+            File active = mActivePackageFile;
+            if (active != null) {
+                active.delete();
+            }
+            mState = State.IDLE;
+            mProgressPercent = 0;
+            mStatusMessage = "Update cancelled.";
+            finishOperation();
+            notifyListeners();
+            return;
+        }
+        if (state == State.UPDATED_NEED_REBOOT && mUpdateEngine != null) {
+            try {
+                mUpdateEngine.resetStatus();
+                mState = State.IDLE;
+                mProgressPercent = 0;
+                mStatusMessage = "Staged update cancelled.";
+            } catch (Exception e) {
+                mLastError = "Unable to cancel staged update: " + e.getMessage();
+                mStatusMessage = mLastError;
+            }
+            notifyListeners();
+            return;
+        }
+        if (state == State.INSTALLING || state == State.VERIFYING
+                || (state == State.PAUSED && mEngineSuspended)) {
+            mCancelRequested.set(true);
+            mPauseRequested.set(false);
+            mState = State.CANCELLING;
+            mStatusMessage = "Cancelling update...";
+            notifyListeners();
+            if (mEngineApplyStarted && mUpdateEngine != null) {
+                try {
+                    mUpdateEngine.cancel();
+                } catch (RuntimeException e) {
+                    synchronized (mOperationLock) {
+                        if (mState == State.CANCELLING) {
+                            mCancelRequested.set(false);
+                            mState = state;
+                            mStatusMessage = "Cancel failed: " + e.getMessage();
+                        }
+                    }
+                    notifyListeners();
+                }
+            }
+            return;
+        }
     }
 
     public void restartNow() {
+        if (mState != State.UPDATED_NEED_REBOOT) {
+            Log.w(TAG, "Ignoring reboot request without a staged update");
+            return;
+        }
         PowerManager pm = mAppContext.getSystemService(PowerManager.class);
         if (pm != null) {
             pm.reboot("ota");

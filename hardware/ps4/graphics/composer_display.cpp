@@ -82,6 +82,11 @@ int ComposerDisplay::setPowerMode(
     if (!powered_)
         return 0;
 
+    int drainCleanup = 0;
+    int drainStatus = drainPendingFlip(1000, drainCleanup);
+    if (drainStatus)
+        return drainStatus;
+
     const uint32_t connector = output.connector;
     const uint32_t crtc = output.display.crtc;
     const uint64_t cookie = output.display.last_cookie;
@@ -103,6 +108,10 @@ int ComposerDisplay::close() {
     if (fd_.get() >= 0 && cache.event_error)
         return cache.event_error;
     if (fd_.get() >= 0 && output.connector) {
+        int drainCleanup = 0;
+        int drainStatus = drainPendingFlip(1000, drainCleanup);
+        if (drainStatus)
+            return drainStatus;
         uint32_t retired = 0;
         int status = ps4_disable_hdmi(&output, fd_.get(), &retired);
         if (status)
@@ -274,6 +283,70 @@ void ComposerDisplay::invalidateValidation() {
     validation_ = Validation::Required;
 }
 
+int ComposerDisplay::drainPendingFlip(int timeoutMs, int &cleanupError) {
+    cleanupError = 0;
+    if (!output.display.pending)
+        return 0;
+    if (timeoutMs <= 0 || cache.kms_fd < 0)
+        return -EINVAL;
+    int status = waitForTarget(cache, output, output.display.last_cookie, timeoutMs, cleanupError);
+    return status < 0 ? status : 0;
+}
+
+int ComposerDisplay::waitForNextVsync(int timeoutMs, int &cleanupError) {
+    using namespace std::chrono;
+    if (timeoutMs <= 0 || cache.kms_fd < 0)
+        return -EINVAL;
+    const auto deadline = steady_clock::now() + milliseconds(timeoutMs);
+    auto remaining = [&]() {
+        const auto ms = ceil<milliseconds>(deadline - steady_clock::now()).count();
+        return ms > 0 ? static_cast<int>(ms) : 0;
+    };
+    auto drainVsync = [&]() {
+        while (output.display.vsync_pending) {
+            const int ms = remaining();
+            if (!ms)
+                return -ETIMEDOUT;
+            pollfd event = {cache.kms_fd, POLLIN, 0};
+            const int ready = poll(&event, 1, ms);
+            if (ready < 0) {
+                if (errno == EINTR)
+                    continue;
+                return -errno;
+            }
+            if (!ready)
+                return -ETIMEDOUT;
+            int cleanup = 0;
+            const int result = dispatch(cleanup);
+            if (cleanup)
+                cleanupError = cleanup;
+            if (result < 0 && result != -EAGAIN && result != -EINTR)
+                return result;
+        }
+        return 0;
+    };
+
+    int status = drainVsync();
+    if (status)
+        return status;
+    const int64_t saved = takeVsyncTimestamp(output.display);
+    if (vsyncCookie_ == UINT64_MAX) {
+        output.display.vsync_timestamp_ns = saved;
+        return -EOVERFLOW;
+    }
+    status = ps4_arm_vsync(&output.display, cache.kms_fd, ++vsyncCookie_);
+    if (!status) {
+        status = drainVsync();
+        if (status)
+            ps4_cancel_vsync(&output.display);
+        else if (!output.display.vsync_timestamp_ns)
+            status = -EIO;
+    }
+    const int64_t observed = takeVsyncTimestamp(output.display);
+    output.display.vsync_timestamp_ns = observed ? observed : saved;
+    return status;
+}
+
 int ComposerDisplay::acceptDisplayChanges() {
     if (fd_.get() < 0 || !connected_)
         return -ENODEV;
@@ -326,6 +399,12 @@ int ComposerDisplay::presentWithFence(PreparedTarget &prepared, uint64_t cookie,
             return -EPIPE;
         if (!output.display.current || modeChanged_)
             return -EINVAL;
+    }
+    if (output.display.pending) {
+        int ms = remaining();
+        int status = ms ? drainPendingFlip(ms, cleanupError) : -ETIMEDOUT;
+        if (status < 0)
+            return status;
     }
     // Check sync-file export before committing a frame to the display.
     int exported = ps4_completed_present_fence(cache.kms_fd);
@@ -383,48 +462,10 @@ int ComposerDisplay::presentWithFence(PreparedTarget &prepared, uint64_t cookie,
         if (status < 0)
             return status;
     } else {
-        // SETCRTC has no flip event. Observe a subsequent vblank before
-        // returning the fence, preserving any service-owned vsync sample.
-        auto drainVsync = [&]() {
-            while (output.display.vsync_pending) {
-                int ms = remaining();
-                if (!ms)
-                    return -ETIMEDOUT;
-                pollfd event = {cache.kms_fd, POLLIN, 0};
-                int ready = poll(&event, 1, ms);
-                if (ready < 0) {
-                    if (errno == EINTR)
-                        continue;
-                    return -errno;
-                }
-                if (!ready)
-                    return -ETIMEDOUT;
-                int cleanup = 0;
-                int result = dispatch(cleanup);
-                if (cleanup)
-                    cleanupError = cleanup;
-                if (result < 0 && result != -EAGAIN && result != -EINTR)
-                    return result;
-            }
-            return 0;
-        };
-        status = drainVsync();
-        if (status)
-            return status;
-        int64_t saved = takeVsyncTimestamp(output.display);
-        if (vsyncCookie_ == UINT64_MAX) {
-            output.display.vsync_timestamp_ns = saved;
-            return -EOVERFLOW;
-        }
-        status = ps4_arm_vsync(&output.display, cache.kms_fd, ++vsyncCookie_);
-        if (!status) {
-            status = drainVsync();
-            if (status)
-                ps4_cancel_vsync(&output.display);
-            else if (!output.display.vsync_timestamp_ns)
-                status = -EIO;
-        }
-        output.display.vsync_timestamp_ns = saved;
+        // SETCRTC has no flip event. Wait a subsequent vblank before returning
+        // the fence, preserving any service-owned VSync sample.
+        const int ms = remaining();
+        status = ms ? waitForNextVsync(ms, cleanupError) : -ETIMEDOUT;
         if (status)
             return status;
     }

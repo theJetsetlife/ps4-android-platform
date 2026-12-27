@@ -213,6 +213,11 @@ storage**:
 4. `update_engine` independently verifies the A/B payload cryptographic signature
    against `/system/etc/security/otacerts.zip` before modifying the inactive slot.
 
+For local updater testing, use the [loopback OTA test server](LOCAL-OTA-TESTING.md).
+It serves an unsigned `dev` manifest and full OTA ZIP only on `127.0.0.1`, reached
+from the PS4 through `adb reverse`; release manifests and package signatures are
+not rewritten or published through this test path.
+
 ## 7. Release signing & eng-to-release key migration
 
 Release tooling lives in `tools/release/`:

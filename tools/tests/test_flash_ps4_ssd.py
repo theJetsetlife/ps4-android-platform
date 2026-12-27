@@ -119,6 +119,17 @@ class FlashPs4SsdTest(unittest.TestCase):
         with self.assertRaises(PermissionError):
             flasher.prepare_device_for_write(nvme)
 
+    def test_split_zstd_parts_reassemble_for_explicit_part00(self):
+        first = self.root / "ps4-android17-cp2a-eng.raw.zst.part00"
+        second = self.root / "ps4-android17-cp2a-eng.raw.zst.part01"
+        first.write_bytes(b"first-")
+        second.write_bytes(b"second")
+
+        assembled = flasher.reassemble_split_parts(first)
+
+        self.assertEqual(assembled.name, "ps4-android17-cp2a-eng.raw.zst")
+        self.assertEqual(assembled.read_bytes(), b"first-second")
+
 
 if __name__ == "__main__":
     unittest.main()

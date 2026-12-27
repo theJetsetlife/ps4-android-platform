@@ -7,6 +7,11 @@ Android over HDMI with SELinux Enforcing and AVB/dm-verity active.[^hardware]
 
 [Documentation](docs/README.md) · [Rebuild from source](reproduce/README.md) · [Payload source](payload/README.md) · [Continue development](docs/HANDOFF.md) · [Test history](docs/HISTORY.md)
 
+Release image instructions: [FLASHING-README.md](FLASHING-README.md). This
+major modification is delivered as a full-disk raw image flashed to an SSD;
+it has no OTA installation path. This restriction applies to this modification
+only; the Settings updater remains available for later compatible updates.
+
 ## What works today
 
 **Product 38 (OpenBook + Linux 7.3 + Digitalis ARM64) is boot-validated on the PS4 Slim**,
@@ -78,6 +83,7 @@ The **only** upload restrictions are:
 - **Working on graphics?** Start with the [display guide](docs/DISPLAY-INTEGRATION.md).
   Vulkan uses RADV and OpenGL ES uses RadeonSI. Both share minigbm buffers
   with Android's compositor, which presents through Composer3 and DRM/KMS.
+- **Testing an OTA locally?** Use the [loopback OTA test guide](docs/LOCAL-OTA-TESTING.md).
 - **Changing the platform?** Read the [engineering requirements](requests.md)
   and [contributor workflow](AGENTS.md). Keep the checkout separate from AOSP.
 

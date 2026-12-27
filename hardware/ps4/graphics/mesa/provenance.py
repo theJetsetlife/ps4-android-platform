@@ -6,17 +6,30 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 
 MANIFEST = "0f75e1b6c1a74142563cebbc254004c984893892"
 MESA = "875160ed32cc5bc32777fa04870a0a57ed38c987"
 MESA_PS4_PATCH = Path(__file__).resolve().parent / "patches/ps4-mesa-android17-875160.patch"
+REPO_ROOT = Path(__file__).resolve().parents[4]
+# Product 38 applies these fixes to the same pinned Mesa checkout. Several
+# hunks overlap the older PS4 overlay, so replay the stack with Git's
+# three-way machinery and compare the resulting merged tree.
+MESA_PRODUCT38_PATCHES = (
+    MESA_PS4_PATCH,
+    REPO_ROOT / "patches/android17/mesa3d-ps4-liverpool-gcn2-fixes.patch",
+    REPO_ROOT / "patches/android17/mesa3d-ps4-radv-vram-heap.patch",
+    REPO_ROOT / "patches/android17/mesa3d-radeonsi-utrace-fini-null.patch",
+    REPO_ROOT / "patches/android17/mesa3d-radv-astc-bc3.patch",
+)
 MINIGBM = "ce79bbee67b3e2ea7abb110e1415e9ceceaa6471"
 MINIGBM_PS4_PATCH = MESA_PS4_PATCH.with_name("ps4-minigbm-android17-ce79bb.patch")
 # The five libraries build.sh stages and Android.mk installs.
 ARTIFACTS = ("libgallium_dri.so", "libEGL_mesa.so", "libGLESv1_CM_mesa.so",
              "libGLESv2_mesa.so", "vulkan.radeon.so")
-SOURCE_KEYS = ("manifest", "mesa", "mesa_ps4_patch_sha256", "minigbm", "minigbm_ps4_patch_sha256")
+SOURCE_KEYS = ("manifest", "mesa", "mesa_ps4_patch_sha256", "mesa_product38_patch_stack_sha256",
+               "minigbm", "minigbm_ps4_patch_sha256")
 
 # Ignore filesystem monitors and caches that can hide working-tree changes,
 # and the user's global attributes, whose clean filters can rewrite them.
@@ -142,6 +155,59 @@ def check_overlay(directory, patch, *, apply_args, context, added=(), apply=True
     return hashlib.sha256(expected).hexdigest()
 
 
+def patch_stack_digest(patches):
+    digest = hashlib.sha256()
+    for patch in patches:
+        digest.update(patch.name.encode())
+        digest.update(b"\0")
+        digest.update(patch.read_bytes())
+    return digest.hexdigest()
+
+
+def expected_patch_stack(directory, patches):
+    """Replay a patch stack on a temporary worktree and return its exact diff."""
+    with tempfile.TemporaryDirectory(prefix=".ps4-mesa-stack-", dir=directory.parent) as temporary:
+        subprocess.run(GIT + ["worktree", "add", "--detach", "--quiet", temporary, MESA],
+                       cwd=directory, check=True)
+        try:
+            for patch in patches:
+                subprocess.run(GIT + ["apply", "--3way", str(patch)],
+                               cwd=temporary, check=True)
+            return subprocess.check_output(DIFF + ["HEAD", "--", "."], cwd=temporary)
+        finally:
+            subprocess.run(GIT + ["worktree", "remove", "--force", temporary],
+                           cwd=directory, check=True)
+
+
+def check_overlay_stack(directory, patches, *, apply=True):
+    """Apply and verify a merged, reproducible overlay stack."""
+    hidden = hidden_index_entries(directory)
+    if hidden:
+        raise SystemExit(f"{directory}: assume-unchanged or skip-worktree entries hide "
+                         f"changes ({', '.join(hidden[:5])}); clear them before the overlay stack")
+    attributes = local_attributes(directory)
+    if attributes:
+        raise SystemExit(f"{directory}: {attributes} can hide changes; remove its rules "
+                         "before the overlay stack")
+    status = worktree_status(directory)
+    ignored = sorted(path for code, path in status if code == "!!" and not harmless_ignored(path))
+    if ignored:
+        raise SystemExit(f"{directory}: ignored files may enter the build "
+                         f"({', '.join(ignored[:5])}); expected only the overlay stack")
+    if apply and not any(code != "!!" for code, _ in status):
+        for patch in patches:
+            subprocess.run(GIT + ["apply", "--3way", str(patch)], cwd=directory, check=True)
+        status = worktree_status(directory)
+    new = sorted(path for code, path in status if code == "??" or code[0] == "A")
+    if new:
+        raise SystemExit(f"{directory}: unexpected new files ({', '.join(new[:5])})")
+    actual = subprocess.check_output(DIFF + ["HEAD", "--", "."], cwd=directory)
+    expected = expected_patch_stack(directory, patches)
+    if not actual or without_index_lines(actual) != without_index_lines(expected):
+        raise SystemExit(f"{directory}: expected only the Product 38 Mesa overlay stack")
+    return patch_stack_digest(patches)
+
+
 def minigbm_sources(top, root, apply=True):
     projects = root.findall("./project[@path='external/minigbm']")
     if len(projects) != 1 or projects[0].get("revision") != MINIGBM:
@@ -160,8 +226,10 @@ def mesa_sources(top, root, apply=True):
         raise SystemExit(f"Effective manifest must pin external/mesa3d to {MESA}")
     directory = top / "external/mesa3d"
     check_head(directory, MESA)
-    digest = check_overlay(directory, MESA_PS4_PATCH, context=3, apply_args=(), apply=apply)
-    return {"mesa": MESA, "mesa_ps4_patch_sha256": digest}
+    stack_digest = check_overlay_stack(directory, MESA_PRODUCT38_PATCHES, apply=apply)
+    return {"mesa": MESA,
+            "mesa_ps4_patch_sha256": hashlib.sha256(MESA_PS4_PATCH.read_bytes()).hexdigest(),
+            "mesa_product38_patch_stack_sha256": stack_digest}
 
 
 def sources(top, apply=True):
@@ -258,6 +326,7 @@ def verify(work):
     expected = {
         "manifest": MANIFEST, "mesa": MESA, "minigbm": MINIGBM,
         "mesa_ps4_patch_sha256": hashlib.sha256(MESA_PS4_PATCH.read_bytes()).hexdigest(),
+        "mesa_product38_patch_stack_sha256": patch_stack_digest(MESA_PRODUCT38_PATCHES),
         "minigbm_ps4_patch_sha256": hashlib.sha256(MINIGBM_PS4_PATCH.read_bytes()).hexdigest(),
     }
     stale = sorted(key for key, value in expected.items() if record.get(key) != value)

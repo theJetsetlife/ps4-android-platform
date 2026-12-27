@@ -84,19 +84,19 @@ private:
     bool hasDisplay(int64_t id) const { return id == kDisplay && connected_; }
     void ensureFallbackConfig();
     void eventLoop();
+    void wakeEventLoop();
     // Apply a probed connection change under mutex_. Returns true if a refresh
     // callback should be sent to SurfaceFlinger after releasing mutex_.
     bool applyHotplug(bool connected);
     int execute(const c::DisplayCommand &command, int32_t index,
-                std::vector<c::CommandResultPayload> &results);
+                std::vector<c::CommandResultPayload> &results,
+                std::unique_lock<std::mutex> &lock);
     // Declared first so it is destroyed last, after every other member.
     ClosedNotifier closed_;
     // Serializes onHotplugEvent delivery (IComposerCallback contract). Lock
     // order: hotplugMutex_ before mutex_; never hold mutex_ across Binder.
-    // mutex_ is held across the whole of executeCommands, including the
-    // acquire-fence, flip and vblank waits in presentWithFence (bounded by
-    // kPresentTimeoutMs). Vsync and hotplug processing in the event thread
-    // and every other display call wait behind a present for that long.
+    // executeCommands unlocks mutex_ while awaiting GPU acquire fences, then
+    // waits for scanout completion before returning a valid present fence.
     std::mutex hotplugMutex_;
     std::mutex mutex_;
     MapperLibrary mapper_;
@@ -116,6 +116,7 @@ private:
     uint64_t reportedSeq_ = 0;    // guarded by hotplugMutex_
     bool vsync_ = false;
     int hotplugFd_ = -1;
+    int wakeupFd_ = -1;
     int64_t nextLayer_ = 1;
     uint64_t cookie_ = 0;
     static constexpr int kPresentTimeoutMs = 1000;
