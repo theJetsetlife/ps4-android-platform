@@ -297,7 +297,7 @@ VENDOR_PROPERTIES = {
 }
 
 
-def system_properties(security_patch):
+def system_properties(security_patch, adb_auth_required=True):
     return {
         "ro.product.system.name": "ps4_android",
         "ro.product.system.model": "PlayStation 4",
@@ -307,7 +307,7 @@ def system_properties(security_patch):
         "ro.build.version.sdk": "37",
         "ro.build.version.security_patch": security_patch,
         "ro.build.type": "eng",
-        "ro.adb.secure": "1",
+        "ro.adb.secure": "1" if adb_auth_required else "0",
         "sys.use_memfd": "true",
         "ro.config.batteryless": "true",
     }
@@ -317,8 +317,8 @@ def verify_vendor_properties(path):
     verify_properties(path, VENDOR_PROPERTIES)
 
 
-def verify_system_properties(path, security_patch):
-    verify_properties(path, system_properties(security_patch))
+def verify_system_properties(path, security_patch, adb_auth_required=True):
+    verify_properties(path, system_properties(security_patch, adb_auth_required))
 
 
 def erofs_lookup(image, path):
@@ -654,7 +654,8 @@ def verify_desktop_app_policy(path):
                 raise ValueError(f"Desktop FULL user policy for {package} failed at {tag}")
 
 
-def verify_system(out, product, security_patch, adb_key=None, ruby_services=False):
+def verify_system(out, product, security_patch, adb_key=None, ruby_services=False,
+                  adb_auth_required=True):
     # This product nests product, system_ext and vendor in /system.
     image = product / "system.img"
     subprocess.run(["fsck.erofs", image], check=True)
@@ -706,7 +707,9 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
     compare("lib64/libhwui.so")
     if adb_key is not None:
         compare("product/etc/security/adb_keys", adb_key)
-    verify_system_properties(product / "system/build.prop", security_patch)
+    expected_system = system_properties(security_patch, adb_auth_required)
+    verify_system_properties(product / "system/build.prop", security_patch,
+                             adb_auth_required)
     compare("etc/aconfig_flags.pb")
     verify_vulkan_flags(out, product / "system/etc/aconfig_flags.pb")
     compare("vendor/build.prop")
@@ -717,7 +720,7 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
             raise ValueError("Unexpected debug ART APEX in the PS4 image")
     packed = {f"/system/{path}": packed_text(image, f"/system/{path}")
               for path in LATER_PROPERTY_FILES}
-    verify_no_overrides(packed, system_properties(security_patch))
+    verify_no_overrides(packed, expected_system)
     verify_no_overrides({name: packed[name] for name in packed
                          if name.removeprefix("/system/") in VENDOR_PROPERTY_FILES},
                         VENDOR_PROPERTIES)
@@ -812,6 +815,8 @@ def main():
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("kernel_sha256")
     parser.add_argument("--expected-adb-key", type=Path, help="Require this host public key in the packed product")
+    parser.add_argument("--allow-unauthenticated-adb", action="store_true",
+                        help="Accept ro.adb.secure=0 for a private eng/userdebug bring-up image")
     args = parser.parse_args()
     out = args.out_dir.resolve()
     product = out / "target/product/ps4"
@@ -828,7 +833,8 @@ def main():
         if configured_key.read_bytes() != args.expected_adb_key.read_bytes():
             raise ValueError("Configured ADB public key differs from the requested host key")
     services = args.android_build_top / "vendor/sony/ps4/ruby-services/Android.bp"
-    verify_system(out, product, security_patch, configured_key, services.is_file())
+    verify_system(out, product, security_patch, configured_key, services.is_file(),
+                  not args.allow_unauthenticated_adb)
     images = ("boot.img", "init_boot.img", "system.img")
     subprocess.run(["sha256sum", *(product / name for name in images)], check=True)
     print("Payload checks only. Verify freshness, AVB, reproducibility and loader compatibility separately.")
