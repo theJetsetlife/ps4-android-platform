@@ -26,7 +26,12 @@ import subprocess
 import sys
 import time
 from typing import BinaryIO
+import urllib.error
+import urllib.request
 import zlib
+
+DEFAULT_RELEASE_REPO = "theJetsetlife/ps4-android-platform"
+DEFAULT_RELEASE_ASSET = "ps4-android17-cp2a-eng.raw.zst"
 
 SECTOR = 512
 KIB = 1024
@@ -250,28 +255,39 @@ def verify_written_gpt(fd: int, disk_bytes: int, expected_userdata_gib: int) -> 
 
 
 class ZstdStream:
-    """Stream .zst files using stdlib compression.zstd (Python 3.14+) or zstd CLI."""
+    """Stream .zst files using stdlib compression.zstd (Python 3.14+), zstandard, or zstd CLI."""
 
     def __init__(self, path: Path):
         self._proc: subprocess.Popen[bytes] | None = None
+        self._raw_file: BinaryIO | None = None
         self._stream: BinaryIO
         try:
             from compression import zstd as std_zstd  # type: ignore[import-not-found]
 
             self._stream = std_zstd.open(path, "rb")
         except ImportError:
-            exe = shutil.which("zstd")
-            if not exe:
-                raise RuntimeError("Install 'zstd' (or use Python 3.14+) to flash .zst images")
-            self._proc = subprocess.Popen([exe, "-dc", str(path)], stdout=subprocess.PIPE)
-            assert self._proc.stdout is not None
-            self._stream = self._proc.stdout
+            try:
+                import zstandard  # type: ignore[import-not-found]
+
+                self._raw_file = path.open("rb")
+                self._stream = zstandard.ZstdDecompressor().stream_reader(self._raw_file)
+            except ImportError:
+                exe = shutil.which("zstd")
+                if not exe:
+                    raise RuntimeError(
+                        "Install 'zstd', 'pip install zstandard', or use Python 3.14+ to flash .zst images"
+                    )
+                self._proc = subprocess.Popen([exe, "-dc", str(path)], stdout=subprocess.PIPE)
+                assert self._proc.stdout is not None
+                self._stream = self._proc.stdout
 
     def read(self, n: int = -1) -> bytes:
         return self._stream.read(n)
 
     def close(self) -> None:
         self._stream.close()
+        if self._raw_file is not None:
+            self._raw_file.close()
         if self._proc is not None:
             self._proc.terminate()
             self._proc.wait()
@@ -281,6 +297,115 @@ class ZstdStream:
 
     def __exit__(self, *exc: object) -> None:
         self.close()
+
+
+def _release_asset_url(asset: str, tag: str = "latest", repo: str = DEFAULT_RELEASE_REPO) -> str:
+    if tag == "latest":
+        return f"https://github.com/{repo}/releases/latest/download/{asset}"
+    return f"https://github.com/{repo}/releases/download/{tag}/{asset}"
+
+
+def _download_file(url: str, dest: Path, *, required: bool = True) -> bool:
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    req = urllib.request.Request(url, headers={"User-Agent": "ps4-android-flasher/2.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            total = int(resp.headers.get("Content-Length") or 0)
+            written = 0
+            start = time.monotonic()
+            with tmp.open("wb") as out:
+                while True:
+                    chunk = resp.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    written += len(chunk)
+                    if total > 0:
+                        elapsed = max(time.monotonic() - start, 0.001)
+                        pct = (written * 100.0) / total
+                        mib_s = (written / MIB) / elapsed
+                        print(
+                            f"\rDownloading {dest.name}: {pct:5.1f}% "
+                            f"({written / MIB:.1f}/{total / MIB:.1f} MiB, {mib_s:.1f} MiB/s)",
+                            end="",
+                            flush=True,
+                        )
+            if total > 0:
+                print()
+        tmp.replace(dest)
+        return True
+    except (urllib.error.URLError, OSError) as exc:
+        if tmp.exists():
+            tmp.unlink()
+        if required:
+            raise RuntimeError(f"Failed to download {url}: {exc}") from exc
+        return False
+
+
+def reassemble_split_parts(first_part: Path) -> Path:
+    """Join <name>.part00, .part01, ... into <name> if not already assembled."""
+    name = first_part.name
+    if not name.endswith(".part00"):
+        return first_part
+    base = first_part.with_name(name[: -len(".part00")])
+    parts: list[Path] = []
+    idx = 0
+    while True:
+        cand = first_part.with_name(f"{base.name}.part{idx:02d}")
+        if not cand.is_file():
+            break
+        parts.append(cand)
+        idx += 1
+    if not parts:
+        return first_part
+    total_bytes = sum(p.stat().st_size for p in parts)
+    if base.is_file() and base.stat().st_size == total_bytes:
+        return base
+    print(f"Reassembling {len(parts)} parts into {base.name} ({total_bytes / GIB:.2f} GiB) ...")
+    tmp = base.with_suffix(base.suffix + ".part")
+    written = 0
+    with tmp.open("wb") as out:
+        for p in parts:
+            with p.open("rb") as src:
+                while True:
+                    buf = src.read(CHUNK_BYTES)
+                    if not buf:
+                        break
+                    out.write(buf)
+                    written += len(buf)
+    tmp.replace(base)
+    print(f"Reassembled {base.name} ({written / GIB:.2f} GiB).")
+    return base
+
+
+def download_release_image(
+    dest_dir: Path, *, tag: str = "latest", repo: str = DEFAULT_RELEASE_REPO
+) -> Path:
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    image_path = dest_dir / DEFAULT_RELEASE_ASSET
+    sha_path = dest_dir / (DEFAULT_RELEASE_ASSET + ".sha256")
+    print(f"Downloading {DEFAULT_RELEASE_ASSET} from GitHub release ({tag}) ...")
+    _download_file(_release_asset_url(sha_path.name, tag=tag, repo=repo), sha_path, required=False)
+    if _download_file(_release_asset_url(image_path.name, tag=tag, repo=repo), image_path, required=False):
+        return image_path
+    # Fallback for releases split into <asset>.part00, .part01, ... (GitHub 2 GiB asset limit).
+    downloaded_parts: list[Path] = []
+    for idx in range(20):
+        part_name = f"{DEFAULT_RELEASE_ASSET}.part{idx:02d}"
+        part_path = dest_dir / part_name
+        if not _download_file(
+            _release_asset_url(part_name, tag=tag, repo=repo),
+            part_path,
+            required=(idx == 0),
+        ):
+            break
+        downloaded_parts.append(part_path)
+    if not downloaded_parts:
+        raise RuntimeError(f"Could not download {DEFAULT_RELEASE_ASSET} from GitHub release ({tag})")
+    assembled = reassemble_split_parts(downloaded_parts[0])
+    for part in downloaded_parts:
+        part.unlink(missing_ok=True)
+    return assembled
 
 
 def open_image_stream(path: Path) -> BinaryIO | ZstdStream:
@@ -750,6 +875,10 @@ def auto_find_image(search_dir: Path) -> Path | None:
                 found.append(p)
     if len(found) == 1:
         return found[0]
+    if not found:
+        split_parts = sorted(search_dir.glob("ps4-android17-*.raw.zst.part00"))
+        if len(split_parts) == 1 and split_parts[0].is_file():
+            return reassemble_split_parts(split_parts[0])
     return None
 
 
@@ -856,6 +985,16 @@ def main() -> None:
     )
     parser.add_argument("--sha256", help="Expected SHA-256 of the input image file")
     parser.add_argument("--skip-sha256", action="store_true", help="Skip SHA-256 check of input image")
+    parser.add_argument(
+        "--download",
+        action="store_true",
+        help=f"Download {DEFAULT_RELEASE_ASSET} from GitHub Releases into the current directory before flashing",
+    )
+    parser.add_argument(
+        "--release-tag",
+        default="latest",
+        help="GitHub release tag to use with --download (default: latest)",
+    )
     parser.add_argument("--yes", action="store_true", help="Skip interactive confirmation prompt (requires --device)")
     args = parser.parse_args()
 
@@ -867,13 +1006,20 @@ def main() -> None:
         return
 
     image_path: Path | None = args.image
+    if args.download and image_path is None:
+        image_path = download_release_image(Path.cwd(), tag=args.release_tag)
     if image_path is None:
         image_path = auto_find_image(Path.cwd()) or auto_find_image(Path(__file__).resolve().parent)
         if image_path is None:
-            raw_in = input("Enter path to PS4 Android .raw image: ").strip().strip("'\"")
+            raw_in = input(
+                "No local PS4 Android image found. Enter path to .raw/.raw.zst image, or type [D] to download latest release: "
+            ).strip().strip("'\"")
             if not raw_in:
                 sys.exit("No image specified.")
-            image_path = Path(raw_in)
+            if raw_in.lower() == "d":
+                image_path = download_release_image(Path.cwd(), tag=args.release_tag)
+            else:
+                image_path = Path(raw_in)
     image_path = image_path.expanduser().resolve()
     if not image_path.is_file():
         sys.exit(f"Image file not found: {image_path}")
