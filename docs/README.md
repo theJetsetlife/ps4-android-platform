@@ -9,6 +9,7 @@
 | Rebuild from a clean checkout | [Replay guide](../reproduce/README.md) |
 | Understand each revision | [35 base](../reproduce/product35/README.md) · [36 desktop](../reproduce/product36/README.md) · [37 launcher](../reproduce/product37/README.md) · [38 OpenBook + Linux 7.3](../reproduce/product38/README.md) |
 | Resume a build | [Job ownership](../BUILDING.md#nvme-resume) · [Output mapping](../BUILDING.md#output-directory-for-every-build) · [Incremental images](../BUILDING.md#incremental-image-build) |
+| Capture boot diagnostics | [Netconsole and ADB together](NETCONSOLE-ADB.md) |
 | Investigate a warning | [Compiler diagnostics](BUILD-DEPRECATIONS.md) · [Android patches](../patches/android17/README.md) · [Kernel patches](../patches/kernel/README.md) |
 | Check the loader and disk | [Bootloader (ps4-abl)](BOOT-INTEGRATION.md#bootloader-ps4-abl) · [Reboot (kexec)](BOOT-INTEGRATION.md#reboot-ps4-abl-on-linux) · [Boot integration](BOOT-INTEGRATION.md) · [Private packaging](BOOT-INTEGRATION.md#packaging-a-private-test-image) · [Universal SSD flasher](../tools/flash_ps4_ssd.py) |
 
