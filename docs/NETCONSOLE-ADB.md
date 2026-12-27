@@ -109,11 +109,39 @@ The console has no host-approval UI, so the tester's public key must already
 be in the image. If the key is absent or mismatched, the host will report
 `unauthorized`; there is no approval prompt to accept on the console.
 
-Use the repository's Product 38 replay wrapper from a clean platform clone.
-It accepts the tester's public key as a local input, stages it into the fresh
-Android checkout as `device/sony/ps4/adbkey.pub`, and the full image build
-exports that file as `PS4_ADB_KEYS`. This avoids editing or committing a
-host-specific key path in the platform repository. Review the
+If the image already contains the tester's public key, no Android image
+rebuild is needed. The diagnostic ELF build in the next section is separate
+and only needs rebuilding when its receiver IP or MAC changes.
+
+If the image does not contain that key, add the public key to an existing
+verified Product 38 AOSP build tree and rebuild the image targets. This is an
+incremental Android build; it does not require replaying the whole source
+checkout or rebuilding the Linux kernel. From the AOSP root, keep the key
+local and outside Git, then export `PS4_ADB_KEYS` before lunch:
+
+```sh
+TESTER_ADB_PUBLIC_KEY="REPLACE_WITH_TESTER_PUBLIC_KEY"
+install -D -m 0644 "$TESTER_ADB_PUBLIC_KEY" device/sony/ps4/adbkey.pub
+export PS4_ADB_KEYS=device/sony/ps4/adbkey.pub
+
+source build/envsetup.sh
+lunch ps4_android-cp2a-eng
+m -j6 selinux_policy check-vintf-all bootimage initbootimage systemimage \
+    vbmetaimage superimage userdataimage fastboot_info
+```
+
+Package and verify the resulting image with the existing build's procedure.
+Use the full [incremental image build instructions](../BUILDING.md#incremental-image-build)
+and run `tools/verify_product.py` with `--expected-adb-key` as shown in
+[BUILDING.md](../BUILDING.md#development-ssd-with-authenticated-tcp-adb).
+If several testers need access, include each tester's public-key line in the
+image's ADB key input before building.
+
+For an independent clean-source replay, the Product 38 wrapper also accepts
+the public key as a local input. It stages the key into its fresh Android
+checkout as `device/sony/ps4/adbkey.pub`, then builds the full image. This
+replay is useful for reproducing the entire build; it is not required just to
+add a tester key to an existing build tree. Review the
 [replay prerequisites and inputs](../reproduce/README.md#inputs) first.
 
 ```sh
@@ -131,8 +159,8 @@ The replay wrapper requires the platform checkout to be clean, the build
 workspace to be new, the pinned NDK and host prerequisites, Ruby inputs, and
 firmware matching all hashes in `reproduce/product35/firmware.sha256`. The
 public key stays outside Git and the wrapper records the platform revision,
-kernel input, build log, and package hashes. Build the full Product 38 image;
-an updater-only build does not install a new ADB key into Android.
+kernel input, build log, and package hashes. An updater-only build does not
+install a new ADB key into Android.
 
 Verify the complete replay and the exact tester key before handing off the
 image:
