@@ -34,6 +34,7 @@ All patch checksums are locked in [patches.sha256](patches.sha256) and checked b
 | `external/mesa3d` | `mesa3d-ps4-liverpool-gcn2-fixes.patch` | Liverpool 128 KiB/TCC L2 cache, 14-bit SDMA 2.0 limits, and 2-SE VGT workarounds |
 | `external/mesa3d` | `mesa3d-ps4-radv-vram-heap.patch` | Disable APU fake heap inflation on Liverpool/Gladius to report exact 3,072 MiB VRAM |
 | `external/mesa3d` | `mesa3d-radeonsi-utrace-fini-null.patch` | Guard `si_utrace_fini`/`u_trace_fini` against NULL dereference under GPU `-ENOMEM` |
+| `external/mesa3d` | `mesa3d-radv-astc-bc3.patch` | Transcode 4x4/8x8/12x12 ASTC textures to hardware BC3 (8 bpp) in RADV compute decode (4x VRAM reduction) |
 | `packages/modules/Virtualization` | `ps4-terminal-default-enabled.patch` | Default-enable `VmTerminalApp` (`com.android.virtualization.terminal`) |
 | `hardware/interfaces` | `audio-aidl-hdmi-external-port.patch` | Support dynamic external `AUDIO_DEVICE_OUT_HDMI` port in `ModulePrimary` and ALSA `{0, 3}` routing in `StreamPrimary` |
 | `packages/modules/Bluetooth` | `bluetooth-mt7668-sniff-subrating.patch` | Handle MT7668 `CommandStatus` on `HCI_Sniff_Subrating` without aborting GD HCI |
@@ -96,3 +97,4 @@ Applied in order on top of PS4 Linux 7.3.0 base commit `d43da64c7ce678a14384409d
 12. `patches/kernel/android-mainline-7.3.0-ps4-restart-no-reset.patch`
 13. `patches/kernel/android-mainline-7.3.0-ps4-kexec-baikal-and-quiesce.patch`
 14. `patches/kernel/android-mainline-7.3.0-ps4-kexec-reliability.patch`
+15. `patches/kernel/android-mainline-7.3.0-ps4-kexec-and-dce8-polish.patch`

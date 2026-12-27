@@ -2,20 +2,23 @@
 
 ## Current checkpoint
 
-**December 26, 2026 · Android 17 · `ps4_android-cp2a-eng` · Product 38 · kernel `#24` (on SSD, booted) · ps4-abl 2.0 + A/B OTA + Live Hardware QA**
+**December 26, 2026 · Android 17 · `ps4_android-cp2a-eng` · Product 38 · kernel `#28` (slot `_b`, live OTA validated) · ps4-abl 2.0 + A/B OTA + Mesa RADV ASTC→BC3**
 
-The original PS4 (`CUH-1115A`, Aeolia, 9.00) boots through `ps4-abl 2.0` into
-Android 17 (`7.3.0-ps4-boot-test+ #24`, `SELinux=Enforcing`, `slot=_a`,
-`dm-verity` active, `ro.boot.verifiedbootstate=green`, `ro.boot.flash.locked=1`,
-`ro.oem_unlock_supported=1`, `ro.boot.hypervisor.vm.supported=0` via live CPUID
-SVM probing, zero `bootanim` AVCs). All 24 AIDL HALs (including `IBootControl`,
-`IOemLock`, `IDrmFactory/clearkey`), `update_engine`, `update_verifier` (marking
-slot `_a` successful on `sys.boot_completed=1`), `PersistentDataBlockService`,
-`Ps4SystemUpdater` (Settings → System → System update), HDMI screen recording,
-Mesa RADV exact 3,072 MiB VRAM heap, Mesa RadeonSI `u_trace_fini` NULL-deref
-fix (`libgallium_dri.so`), and Berberis ARM64 non-FMA3 Jaguar JIT
-(`libberberis_arm64.so`, zero FMA3 `0x1f......` JIT breaks) are **flashed and
-physically validated** on hardware.
+The original PS4 (`CUH-1115A`, Aeolia, 9.00) is running **slot `_b`** updated
+over-the-air from Internet Archive (`https://archive.org/download/ps4-android17-ota/`):
+Android 17 (`7.3.0-ps4-boot-test+ #28`, `SELinux=Enforcing`, `slot=_b`,
+`dm-verity` active on `system_b`, `ro.boot.verifiedbootstate=green`,
+`ro.boot.flash.locked=1`, `ro.oem_unlock_supported=1`,
+`ro.boot.hypervisor.vm.supported=0` via live CPUID SVM probing — confirmed
+hardware-disabled on `CUH-1115A` `DG1002FGF84HT` even with `MSR 0xc0011005`
+bit 34 = 1 and `MSR 0xc0010114` `SVMDIS=0`). `update_engine` streamed all
+1,946 payload operations (`boot_b`, `init_boot_b`, `recovery_b`, `system_b`,
+`vbmeta_b`), verified all 5 partition hashes + `otacerts.zip`, marked slot `_b`
+active, and `update_verifier` marked slot `_b` successful (`b_succ=1`) at
+`sys.boot_completed=1` (28 s boot). Mesa RADV **ASTC → BC3** hardware-compressed
+transcoding (`mesa3d-radv-astc-bc3.patch`, `vulkan.radeon.so` SHA-256
+`842103e31f5602a9a17bffdc0bdecf0113150f6af102b17be9a06c8c2649542b`) is live on
+slot `_b`.
 
 Rebooting and A/B OTA transitions are exclusively kexec-based
 ([OTA & Bootloader architecture](OTA-AND-BOOTLOADER.md),
@@ -35,16 +38,16 @@ live kexec transition matrix testing on `#24` is the next physical check.
 | Built & host-tested (pending live `#24` kexec run) | Kernel `#24` Linux→Linux `kexec` handoff fixes (patch 14: `< 0x7efe8000` low-RAM kexec cap, early GPU IH/CP/RLC/MEC/SDMA halt + `0x30005` GRBM reset before `disable_iommus()`, preserved PCI Bus Master on `00:00.*`/`00:01.*`/`00:14.{4,6}`, `sky2` D0 retention, Aeolia/Baikal HPET shutdown, drained ICC LED reply) |
 | Open hardware validation | Full live `kexec` transition matrix (`System ↔ Bootloader ↔ FastbootD ↔ Recovery ↔ Rescue`) on kernel `#24` (CUH-1115A), end-to-end live A/B OTA slot `_a → _b → _a` reboot, and PS4 Slim (`CUH-2215B` Baikal) hardware validation |
 
-| Artifact (development image; flashed to SSD & SHA-256 read-back verified) | SHA-256 |
+| Artifact (verified on live PS4 Fat slot `_b` via Internet Archive OTA `ps4-android17-ota`) | SHA-256 |
 | --- | --- |
-| Linux `7.3.0-ps4-boot-test+` `#24` `bzImage` (patches 1-14; on SSD, booted) | `a675a50f613edb83704eb66f1e3455869ecb9cd32c28bda075a1f6c1c878065b` |
-| `EFI-SYSTEM.img` (128 MiB FAT32, `#24` + updated `vbmeta` digest; on SSD) | `f65cefc7af8fa1b736be58fdd1ee6f28149e55c914b57494bc750b6f8a06fb57` |
-| `boot_a` (`boot.img`, 128 MiB v4 + AVB hash footer; on SSD) | `a05a9a6a511c5f0dc8cf874247bc2f06cdfa19b4ac71a895a17114ea1c25b2f6` |
-| `vbmeta_a` (`vbmeta_a.img`, 8 MiB padded SHA256_RSA4096; on SSD) | `443c74127ed7e8f8d6921be64fcc7ed78051ca7040eeb1583d9b79f751a75212` |
-| `system.img` (`super` `system_a`, 3.6 GiB EROFS + AVB hashtree; on SSD) | `3f61d86b4e66920c6e7e1707fc6f68e99ee0e5292e31f37ff851bf492dcce739` |
-| `init_boot_a` (`init_boot.img`, 16 MiB; on SSD) | `4f1ab02dfc196f5d35edfdb1db3fcf459b0d0fb530d70acc3bd3eabe01022b05` |
-| Linux `7.3.0-ps4-boot-test+` `#23` `bzImage` (patches 1-13; superseded) | `79376622ceb95e85d479fb8a270122a33e5b9651ba0b4b10fc9f00612720ba85` |
-| Linux `7.3.0-ps4-boot-test+` `#22` `bzImage` (patches 1-12; superseded) | `8992af3932073716e8b7f3c7c5c6a9d16e5202a1c586befe5c10485306390579` |
+| Linux `7.3.0-ps4-boot-test+` `#28` `bzImage` (patches 1-15; live on slot `_b`) | `35d41ccc670c2e846ccb210896f046c524bf1e9990ae215ce8ab935e3ead7593` |
+| `vulkan.radeon.so` (Mesa RADV ASTC→BC3 4x VRAM patch; live on slot `_b`) | `842103e31f5602a9a17bffdc0bdecf0113150f6af102b17be9a06c8c2649542b` |
+| `boot_b` (`boot.img`, 128 MiB v4 + AVB hash footer; OTA slot `_b`) | `8a308ab47d2fdbc7bfd1376bfdcedf4532736b2078ae5ae22ab28fc7dfcad3de` |
+| `vbmeta_b` (`vbmeta.img`, SHA256_RSA4096; OTA slot `_b`) | `c2b809255c39e10883ef30022108508cf7b0315866259921a7534b7dc26cb740` |
+| `system_b` (`system.img`, 3.7 GiB EROFS + AVB hashtree; OTA slot `_b`) | `c683ebc1531e707cd541361b3eab50117c491643da60e4a5a14c494d38b369f8` |
+| `init_boot_b` (`init_boot.img`, 16 MiB; OTA slot `_b`) | `4f1ab02dfc196f5d35edfdb1db3fcf459b0d0fb530d70acc3bd3eabe01022b05` |
+| `recovery_b` (`recovery.img`, 32 MiB; OTA slot `_b`) | `91a05f704de59c39ca18f7a2daacc4f2044b28c81873b7c24dfd4daa735915d3` |
+| Linux `7.3.0-ps4-boot-test+` `#24` `bzImage` (patches 1-14; superseded) | `a675a50f613edb83704eb66f1e3455869ecb9cd32c28bda075a1f6c1c878065b` |
 
 ### Changes since the December 24 checkpoint
 

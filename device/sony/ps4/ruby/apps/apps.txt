@@ -45,6 +45,7 @@ SmartDisplayPrebuilt
 SmbDocumentsProviderPrebuilt
 SoundPickerPrebuilt_desktop_3.4
 talkback
+TaskManagerPrebuilt
 TextEditor
 VerifierPrebuiltClassic
 VoiceAccessPrebuilt

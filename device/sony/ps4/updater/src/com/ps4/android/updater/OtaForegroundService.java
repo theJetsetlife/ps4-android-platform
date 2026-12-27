@@ -22,6 +22,8 @@ public final class OtaForegroundService extends Service implements OtaUpdateMana
     private OtaUpdateManager mManager;
     private NotificationManager mNm;
 
+    private boolean mListening;
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -32,12 +34,15 @@ public final class OtaForegroundService extends Service implements OtaUpdateMana
             mNm.createNotificationChannel(ch);
         }
         mManager = OtaUpdateManager.get(this);
-        mManager.addListener(this);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         startForeground(NOTIF_ID, buildNotification(mManager));
+        if (!mListening) {
+            mListening = true;
+            mManager.addListener(this);
+        }
         if (intent != null && ACTION_CHECK.equals(intent.getAction())) {
             mManager.checkForUpdates();
         } else if (intent != null && ACTION_DOWNLOAD_INSTALL.equals(intent.getAction())) {

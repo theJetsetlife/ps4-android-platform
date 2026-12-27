@@ -13,9 +13,14 @@ on init
 service ps4_abl_bootloader /system/bin/ps4-abl-bootloader --via-init
     seclabel u:r:recovery:s0
     user root
-    group root
+    group root graphics inet
     disabled
     oneshot
+
+on boot
+    # Unbind fbcon so kernel console messages do not overwrite Recovery,
+    # FastbootD, or the OEM Bootloader framebuffer UI (netconsole stays live).
+    write /sys/class/vtconsole/vtcon1/bind 0
 
 on boot && property:ro.boot.ps4.bootloader_mode=1
     stop recovery

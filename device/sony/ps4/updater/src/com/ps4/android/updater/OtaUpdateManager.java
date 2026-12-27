@@ -225,6 +225,16 @@ public final class OtaUpdateManager {
                     + nowTimestamp();
             mPrefs.edit().putString(KEY_LAST_SUCCESS, summary).apply();
             recordHistory("SUCCEEDED", "Booted " + summary);
+            // Clean up applied OTA ZIPs in /data/ota_package once booted into the new build.
+            File otaDir = new File("/data/ota_package");
+            File[] zips = otaDir.listFiles();
+            if (zips != null) {
+                for (File f : zips) {
+                    if (f.isFile() && f.getName().endsWith(".zip")) {
+                        f.delete();
+                    }
+                }
+            }
         }
         mPrefs.edit().putString(KEY_LAST_FINGERPRINT, cur).apply();
         mExecutor.execute(() -> {
@@ -318,6 +328,9 @@ public final class OtaUpdateManager {
                     notifyListeners();
                     return;
                 }
+                // update_engine runs without CAP_DAC_READ_SEARCH/CAP_DAC_OVERRIDE, so the
+                // downloaded OTA package must be world-readable (0644) for file:// ingestion.
+                dest.setReadable(true, false);
                 applyLocalOtaFileInternal(dest);
             } catch (Exception e) {
                 Log.e(TAG, "Download/install failed", e);
@@ -351,6 +364,9 @@ public final class OtaUpdateManager {
         if (mUpdateEngine == null) {
             throw new IllegalStateException("UpdateEngine service not bound");
         }
+        // update_engine runs without CAP_DAC_READ_SEARCH/CAP_DAC_OVERRIDE, so the
+        // OTA package must be world-readable (0644) for file:// ingestion.
+        zipFile.setReadable(true, false);
         mState = State.VERIFYING;
         mStatusMessage = "Inspecting OTA package payload...";
         notifyListeners();

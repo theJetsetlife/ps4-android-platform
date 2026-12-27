@@ -25,7 +25,7 @@ Applied in order on top of PS4 Linux `7.3.0` base commit
    `WiredAccessoryManager`, and calibrate Liverpool's `DENTIST` effective audio
    DTO VCO (`3,192,374 kHz`) to lock HDA DMA to exact wallclock rate.
 
-Patches 1-14 are locked in [reproduce/product38/patches.sha256](../../reproduce/product38/patches.sha256)
+Patches 1-15 are locked in [reproduce/product38/patches.sha256](../../reproduce/product38/patches.sha256)
 and verified by `python3 -B reproduce/check.py`.
 
 ## Patches 6-9 (prebuilt `#19`)
@@ -101,6 +101,14 @@ Both need `CONFIG_KEXEC_FILE=y`.
     a 250 ms blue+white LED checkpoint before `relocate_kernel()`. Boot-validated
     on PS4 Fat (`CUH-1115A`); live kexec transition testing on `#24` and PS4
     Slim (`CUH-2215B`) validation remain open.
+15. [android-mainline-7.3.0-ps4-kexec-and-dce8-polish.patch](android-mainline-7.3.0-ps4-kexec-and-dce8-polish.patch)
+    (`#28`): refines kexec shutdown quiescing across `sky2`, `pci-driver`,
+    `xhci-aeolia`, `amdgpu_drv`, and `arch/x86/platform/ps4/kexec.c`, and
+    demotes per-frame `PS4 DCE8 deferred pending flip` / `latched on ...`
+    page-flip IRQ messages in `dce_v8_0.c` from `pr_info` to `pr_debug` so
+    netconsole UDP traffic does not fire inside the GPU flip IRQ handler during
+    gameplay. Boot-validated on PS4 Fat (`CUH-1115A`) on slot `_b` via live
+    A/B OTA from Internet Archive.
 
 The original PS4 (Aeolia) also needs `initcall_blacklist=mwifiex_sdio_init` on the
 kernel command line (set in `device/sony/ps4/BoardConfig.mk`): the built-in

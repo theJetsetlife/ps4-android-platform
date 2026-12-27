@@ -1,0 +1,155 @@
+diff --git a/arch/x86/include/asm/ps4.h b/arch/x86/include/asm/ps4.h
+index 89f8eb1f7..0595e8cdc 100644
+--- a/arch/x86/include/asm/ps4.h
++++ b/arch/x86/include/asm/ps4.h
+@@ -64,6 +64,7 @@ extern void ps4sb_icc_led_atomic(u8 blue, u8 white);
+ extern void ps4_kexec_prepare(void);
+ extern void ps4_kexec_quiesce_gpu(void);
+ extern void ps4_kexec_quiesce(void);
++extern void ps4_kexec_stop_sky2(void);
+ 
+ 
+ #else
+diff --git a/arch/x86/platform/ps4/kexec.c b/arch/x86/platform/ps4/kexec.c
+index 790050b23..f6e1122ff 100644
+--- a/arch/x86/platform/ps4/kexec.c
++++ b/arch/x86/platform/ps4/kexec.c
+@@ -194,6 +194,6 @@ void ps4_kexec_quiesce(void)
+ 		return;
+ 	ps4_kexec_quiesce_gpu();
+ 	hpet_stop_all();
+-	ps4sb_icc_led_atomic(0xff, 0xff);
+-	mdelay(250);
++	ps4sb_icc_led_atomic(0x00, 0xff);
++	ps4_kexec_stop_sky2();
+ }
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+index 6c408cdca..4f9580bb8 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -2615,8 +2615,8 @@ amdgpu_pci_shutdown(struct pci_dev *pdev)
+ 	if (kexec_in_progress &&
+ 	    boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4) {
+ 		ps4_kexec_quiesce_gpu();
+-		if (pdev->msi_enabled)
+-			pci_disable_msi(pdev);
++		if (pdev->irq > 0)
++			disable_irq_nosync(pdev->irq);
+ 		return;
+ 	}
+ #endif
+diff --git a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
+index 91fa31bc2..296f38511 100644
+--- a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
+@@ -3409,13 +3409,13 @@ static void dce_v8_0_finish_flip(struct amdgpu_device *adev, unsigned int crtc_i
+ 		/* Keep both the old BO and our vblank reference until latch. */
+ 		if (RREG32(mmGRPH_UPDATE) & GRPH_UPDATE__GRPH_SURFACE_UPDATE_PENDING_MASK) {
+ 			if (!works->ps4_flip_deferred)
+-				pr_info_ratelimited("PS4 DCE8 deferred pending flip\n");
++				pr_debug("PS4 DCE8 deferred pending flip\n");
+ 			works->ps4_flip_deferred = true;
+ 			goto unlock;
+ 		}
+ 		if (works->ps4_flip_deferred)
+-			pr_info_ratelimited("PS4 DCE8 latched on %s\n",
+-					    vblank ? "vblank" : "flip IRQ");
++			pr_debug("PS4 DCE8 latched on %s\n",
++				 vblank ? "vblank" : "flip IRQ");
+ 	}
+ #endif
+ 
+diff --git a/drivers/net/ethernet/marvell/sky2.c b/drivers/net/ethernet/marvell/sky2.c
+index 7c021b4a3..84938f33b 100644
+--- a/drivers/net/ethernet/marvell/sky2.c
++++ b/drivers/net/ethernet/marvell/sky2.c
+@@ -5328,11 +5328,46 @@ static SIMPLE_DEV_PM_OPS(sky2_pm_ops, sky2_suspend, sky2_resume);
+ #define SKY2_PM_OPS NULL
+ #endif
+ 
++#ifdef CONFIG_X86_PS4
++static struct sky2_hw *ps4_kexec_sky2_hw;
++
++void ps4_kexec_stop_sky2(void)
++{
++	struct sky2_hw *hw = ps4_kexec_sky2_hw;
++
++	if (!hw || !hw->regs)
++		return;
++	ps4_kexec_sky2_hw = NULL;
++	/* Mask interrupts and assert controller reset to halt all RX/TX DMA. */
++	sky2_write32(hw, B0_IMSK, 0);
++	sky2_read32(hw, B0_IMSK);
++	sky2_write8(hw, B0_CTST, CS_RST_SET);
++	sky2_read8(hw, B0_CTST);
++}
++#endif
++
+ static void sky2_shutdown(struct pci_dev *pdev)
+ {
+ 	struct sky2_hw *hw = pci_get_drvdata(pdev);
+ 	int port;
+ 
++#ifdef CONFIG_X86_PS4
++	/*
++	 * PS4 kexec on Aeolia (identity IOMMU): defer halting sky2 until the
++	 * final line of ps4_kexec_quiesce() so netconsole telemetry stays live
++	 * across device_shutdown() and machine_shutdown(), while keeping GbE
++	 * out of sky2_power_aux / PCI_D3hot.
++	 */
++	if (kexec_in_progress &&
++	    boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4 &&
++	    !ps4_is_baikal()) {
++		timer_delete_sync(&hw->watchdog_timer);
++		cancel_work_sync(&hw->restart_work);
++		ps4_kexec_sky2_hw = hw;
++		return;
++	}
++#endif
++
+ 	for (port = 0; port < hw->ports; port++) {
+ 		struct net_device *ndev = hw->dev[port];
+ 
+@@ -5345,10 +5380,8 @@ static void sky2_shutdown(struct pci_dev *pdev)
+ 	}
+ #ifdef CONFIG_X86_PS4
+ 	/*
+-	 * PS4 kexec: dev_close() already stopped RX/TX DMA rings. Mask
+-	 * interrupts and stop timers, but leave Aeolia/Baikal GbE in D0
+-	 * (do not power-gate via sky2_power_aux / PCI_D3hot) so the next
+-	 * kernel probes it cleanly.
++	 * PS4 kexec on Baikal: dev_close() already stopped RX/TX DMA rings.
++	 * Mask interrupts and stop timers, leaving Baikal GbE in D0.
+ 	 */
+ 	if (kexec_in_progress &&
+ 	    boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4) {
+diff --git a/drivers/pci/pci-driver.c b/drivers/pci/pci-driver.c
+index 7f9f6e5ef..fad061f29 100644
+--- a/drivers/pci/pci-driver.c
++++ b/drivers/pci/pci-driver.c
+@@ -587,7 +587,8 @@ static void pci_device_shutdown(struct device *dev)
+ 		    (PCI_SLOT(pci_dev->devfn) == 0x00 ||
+ 		     PCI_SLOT(pci_dev->devfn) == 0x01 ||
+ 		     (PCI_SLOT(pci_dev->devfn) == 0x14 &&
+-		      (PCI_FUNC(pci_dev->devfn) == 4 ||
++		      (PCI_FUNC(pci_dev->devfn) == 1 ||
++		       PCI_FUNC(pci_dev->devfn) == 4 ||
+ 		       PCI_FUNC(pci_dev->devfn) == 6))))
+ 			return;
+ #endif
+diff --git a/drivers/usb/host/xhci-aeolia.c b/drivers/usb/host/xhci-aeolia.c
+index b258f75bc..f339caa14 100644
+--- a/drivers/usb/host/xhci-aeolia.c
++++ b/drivers/usb/host/xhci-aeolia.c
+@@ -553,11 +553,6 @@ static void xhci_hcd_pci_shutdown(struct pci_dev *dev)
+ 	struct usb_hcd	   *hcd;
+ 	int idx;
+ 
+-	if (dev->device == PCI_DEVICE_ID_SONY_AEOLIA_XHCI) {
+-		usb_hcd_pci_shutdown(dev);
+-		return;
+-	}
+-
+ 	axhci = pci_get_drvdata(dev);
+ 	if (!axhci)
+ 		return;

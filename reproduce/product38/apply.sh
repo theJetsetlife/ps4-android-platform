@@ -33,6 +33,7 @@ apply_patch frameworks/libs/native_bridge_support "$android/berberis-vulkan-null
 apply_patch external/mesa3d                       "$android/mesa3d-ps4-liverpool-gcn2-fixes.patch"
 apply_patch external/mesa3d                       "$android/mesa3d-ps4-radv-vram-heap.patch"
 apply_patch external/mesa3d                       "$android/mesa3d-radeonsi-utrace-fini-null.patch"
+apply_patch external/mesa3d                       "$android/mesa3d-radv-astc-bc3.patch"
 apply_patch packages/modules/Virtualization       "$android/ps4-terminal-default-enabled.patch"
 apply_patch hardware/interfaces                   "$android/audio-aidl-hdmi-external-port.patch"
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-mt7668-sniff-subrating.patch"

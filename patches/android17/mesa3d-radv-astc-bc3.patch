@@ -1,0 +1,358 @@
+diff --git a/src/amd/vulkan/meta/radv_meta_astc_decode.c b/src/amd/vulkan/meta/radv_meta_astc_decode.c
+index 4cc867bf63c..ef3ccd94db5 100644
+--- a/src/amd/vulkan/meta/radv_meta_astc_decode.c
++++ b/src/amd/vulkan/meta/radv_meta_astc_decode.c
+@@ -107,10 +107,12 @@ radv_meta_decode_astc(struct radv_cmd_buffer *cmd_buffer, struct radv_image *ima
+    offset = vk_image_sanitize_offset(&image->vk, offset);
+ 
+    struct radv_image_view src_iview, dst_iview;
++   VkFormat dst_view_fmt =
++      vk_texcompress_astc_is_bc3(image->vk.format) ? VK_FORMAT_R32G32B32A32_UINT : VK_FORMAT_R8G8B8A8_UINT;
+    image_view_init(device, image, VK_FORMAT_R32G32B32A32_UINT, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_USAGE_SAMPLED_BIT,
+                    subresource->mipLevel, subresource->baseArrayLayer,
+                    vk_image_subresource_layer_count(&image->vk, subresource), &src_iview);
+-   image_view_init(device, image, VK_FORMAT_R8G8B8A8_UINT, VK_IMAGE_ASPECT_PLANE_1_BIT, VK_IMAGE_USAGE_STORAGE_BIT,
++   image_view_init(device, image, dst_view_fmt, VK_IMAGE_ASPECT_PLANE_1_BIT, VK_IMAGE_USAGE_STORAGE_BIT,
+                    subresource->mipLevel, subresource->baseArrayLayer,
+                    vk_image_subresource_layer_count(&image->vk, subresource), &dst_iview);
+ 
+diff --git a/src/compiler/glsl/astc_decoder.glsl b/src/compiler/glsl/astc_decoder.glsl
+index ec00cc5ab41..8c287dad29d 100644
+--- a/src/compiler/glsl/astc_decoder.glsl
++++ b/src/compiler/glsl/astc_decoder.glsl
+@@ -52,6 +52,9 @@ layout(set = 0, binding = 6) uniform utextureBuffer LUTTritQuintDecode;
+ layout(set = 0, binding = 7) uniform utextureBuffer LUTPartitionTable;
+ 
+ layout(constant_id = 2) const bool DECODE_8BIT = false;
++layout(constant_id = 3) const bool ENCODE_BC3 = false;
++
++shared uint s_bc3_rgba[4][144];
+ 
+ layout(push_constant, std430) uniform pc {
+    ivec2 texel_blk_start;
+@@ -1251,10 +1254,221 @@ ivec4 void_extent_color(uvec4 payload, out int decode_mode)
+     return ivec4(r, g, b, a);
+ }
+ 
++#ifdef VULKAN
++uvec4 decode_astc_pixel_8bit(ivec4 coord)
++{
++    ivec2 pixel_coord = ivec2(gl_LocalInvocationID.xy);
++    uvec4 payload;
++    if (is_3Dimage)
++        payload = texelFetch(PayloadInput3D, ivec3(coord.zw, gl_WorkGroupID.z), 0);
++    else
++        payload = texelFetch(PayloadInput2Darray, ivec3(coord.zw, gl_WorkGroupID.z), 0);
++
++    BlockMode block_mode = decode_block_mode(payload);
++    if (decode_error)
++        return error_color;
++
++    ivec4 final_color;
++    int decode_mode;
++    if (block_mode.void_extent)
++    {
++        final_color = void_extent_color(payload, decode_mode);
++        if (decode_error)
++            return error_color;
++    }
++    else
++    {
++        int weight_cost_bits;
++        ivec4 weights = decode_weights(payload, block_mode, normalize_coord(pixel_coord), weight_cost_bits);
++
++        int partition_index = 0;
++        if (block_mode.num_partitions > 1)
++        {
++            int lut_x = pixel_coord.x + int(gl_WorkGroupSize.x) * (block_mode.seed & 31);
++            int lut_y = pixel_coord.y + int(gl_WorkGroupSize.y) * (block_mode.seed >> 5);
++            int lut_width = int(gl_WorkGroupSize.x) * 32;
++            partition_index = int(texelFetch(LUTPartitionTable, lut_y * lut_width + lut_x).x);
++            partition_index = (partition_index >> (2 * block_mode.num_partitions - 4)) & 3;
++        }
++
++        int available_endpoint_bits = max(128 - block_mode.config_bits - weight_cost_bits, 0);
++        int num_endpoint_pairs = compute_num_endpoint_pairs(block_mode.num_partitions, block_mode.cem);
++        if (num_endpoint_pairs > 9)
++            return error_color;
++
++        ivec4 endpoint_quant = ivec4(texelFetch(LUTRemainingBitsToEndpointQuantizer,
++                128 * (num_endpoint_pairs - 1) + available_endpoint_bits));
++
++        int num_endpoint_values = num_endpoint_pairs * 2;
++        available_endpoint_bits =
++            endpoint_quant.x * num_endpoint_values +
++            idiv5_ceil(endpoint_quant.y * 8 * num_endpoint_values) +
++            idiv3_ceil(endpoint_quant.z * 7 * num_endpoint_values);
++
++        if (all(equal(endpoint_quant.xyz, ivec3(0))))
++            return error_color;
++
++        int endpoint_bit_offset = block_mode.primary_config_bits;
++        ivec4 ep0, ep1;
++        int cem = block_mode.cem;
++        int base_endpoint_index;
++        decode_cem_base_endpoint(payload, weight_cost_bits, cem, base_endpoint_index,
++                                 block_mode.num_partitions, partition_index);
++
++        decode_endpoint(ep0, ep1, decode_mode, payload, endpoint_bit_offset, endpoint_quant,
++                        cem, base_endpoint_index, available_endpoint_bits);
++        if (decode_error)
++            return error_color;
++
++        final_color = interpolate_endpoint(ep0, ep1, weights, decode_mode);
++    }
++
++    return clamp(uvec4(final_color >> 8), uvec4(0u), uvec4(255u));
++}
++
++uint pack_rgb565(ivec3 c)
++{
++    uint r = uint(clamp(c.r, 0, 255)) >> 3;
++    uint g = uint(clamp(c.g, 0, 255)) >> 2;
++    uint b = uint(clamp(c.b, 0, 255)) >> 3;
++    return (r << 11) | (g << 5) | b;
++}
++
++ivec3 unpack_rgb565(uint c565)
++{
++    int r5 = int((c565 >> 11) & 31u);
++    int g6 = int((c565 >> 5) & 63u);
++    int b5 = int(c565 & 31u);
++    return ivec3((r5 << 3) | (r5 >> 2),
++                 (g6 << 2) | (g6 >> 4),
++                 (b5 << 3) | (b5 >> 2));
++}
++
++void encode_bc3_block(uint z, ivec2 base_local, ivec2 base_coord)
++{
++    int blk_w = int(gl_WorkGroupSize.x);
++    int max_dx = max(0, min(3, texel_end.x - 1 - base_coord.x));
++    int max_dy = max(0, min(3, texel_end.y - 1 - base_coord.y));
++
++    ivec4 px[16];
++    ivec3 c_min = ivec3(255);
++    ivec3 c_max = ivec3(0);
++    int a_min = 255;
++    int a_max = 0;
++
++    for (int dy = 0; dy < 4; dy++)
++    {
++        int sy = base_local.y + min(dy, max_dy);
++        for (int dx = 0; dx < 4; dx++)
++        {
++            int sx = base_local.x + min(dx, max_dx);
++            uint packed = s_bc3_rgba[z][sy * blk_w + sx];
++            ivec4 c = ivec4(int(packed & 255u),
++                            int((packed >> 8) & 255u),
++                            int((packed >> 16) & 255u),
++                            int((packed >> 24) & 255u));
++            px[dy * 4 + dx] = c;
++            c_min = min(c_min, c.rgb);
++            c_max = max(c_max, c.rgb);
++            a_min = min(a_min, c.a);
++            a_max = max(a_max, c.a);
++        }
++    }
++
++    /* BC3 Alpha block (bytes 0..7): 8-alpha interpolation mode (a0 >= a1) */
++    uint a0 = uint(a_max);
++    uint a1 = uint(a_min);
++    uint a_lo = a0 | (a1 << 8);
++    uint a_hi = 0u;
++    int a_range = a_max - a_min;
++    if (a_range > 0)
++    {
++        for (int i = 0; i < 16; i++)
++        {
++            int t = clamp(((a_max - px[i].a) * 7 + (a_range >> 1)) / a_range, 0, 7);
++            uint ai = (t == 0) ? 0u : ((t == 7) ? 1u : uint(t + 1));
++            int bit = 16 + i * 3;
++            if (bit < 32)
++            {
++                a_lo |= (ai << bit);
++                if (bit + 3 > 32)
++                    a_hi |= (ai >> (32 - bit));
++            }
++            else
++            {
++                a_hi |= (ai << (bit - 32));
++            }
++        }
++    }
++
++    /* BC3 Color block (bytes 8..15): 1/16 bounding-box inset + 4-color mode */
++    ivec3 inset = (c_max - c_min) >> 4;
++    c_min = min(c_min + inset, ivec3(255));
++    c_max = max(c_max - inset, ivec3(0));
++
++    uint c0 = pack_rgb565(c_max);
++    uint c1 = pack_rgb565(c_min);
++    if (c0 < c1)
++    {
++        uint tmp = c0;
++        c0 = c1;
++        c1 = tmp;
++    }
++
++    ivec3 pal[4];
++    pal[0] = unpack_rgb565(c0);
++    pal[1] = unpack_rgb565(c1);
++    pal[2] = (2 * pal[0] + pal[1] + 1) / 3;
++    pal[3] = (pal[0] + 2 * pal[1] + 1) / 3;
++
++    uint c_lo = c0 | (c1 << 16);
++    uint c_hi = 0u;
++    if (c0 != c1)
++    {
++        for (int i = 0; i < 16; i++)
++        {
++            ivec3 col = px[i].rgb;
++            ivec3 d0 = col - pal[0]; int best_d = d0.r * d0.r + d0.g * d0.g + d0.b * d0.b; uint best_i = 0u;
++            ivec3 d1 = col - pal[1]; int dist1 = d1.r * d1.r + d1.g * d1.g + d1.b * d1.b; if (dist1 < best_d) { best_d = dist1; best_i = 1u; }
++            ivec3 d2 = col - pal[2]; int dist2 = d2.r * d2.r + d2.g * d2.g + d2.b * d2.b; if (dist2 < best_d) { best_d = dist2; best_i = 2u; }
++            ivec3 d3 = col - pal[3]; int dist3 = d3.r * d3.r + d3.g * d3.g + d3.b * d3.b; if (dist3 < best_d) { best_i = 3u; }
++            c_hi |= (best_i << (i * 2));
++        }
++    }
++
++    uvec4 bc3_block = uvec4(a_lo, a_hi, c_lo, c_hi);
++    ivec3 dst_coord = ivec3(base_coord >> 2, int(gl_WorkGroupID.z));
++    if (is_3Dimage)
++        imageStore(OutputImage3D, dst_coord, bc3_block);
++    else
++        imageStore(OutputImage2Darray, dst_coord, bc3_block);
++}
++#endif /* VULKAN */
++
+ void main()
+ {
+     ivec4 coord = build_coord();
+ #ifdef VULKAN
++    if (ENCODE_BC3)
++    {
++        ivec2 pixel_coord = ivec2(gl_LocalInvocationID.xy);
++        uint z = gl_LocalInvocationID.z;
++        int idx = pixel_coord.y * int(gl_WorkGroupSize.x) + pixel_coord.x;
++        uint packed = 0u;
++        if (all(lessThan(coord.xy, texel_end.xy)))
++        {
++            uvec4 rgba = decode_astc_pixel_8bit(coord);
++            packed = rgba.r | (rgba.g << 8) | (rgba.b << 16) | (rgba.a << 24);
++        }
++        s_bc3_rgba[z][idx] = packed;
++        barrier();
++        if ((pixel_coord.x & 3) == 0 && (pixel_coord.y & 3) == 0 &&
++            all(lessThan(coord.xy, texel_end.xy)))
++        {
++            encode_bc3_block(z, pixel_coord, coord.xy);
++        }
++        return;
++    }
+     if (any(greaterThanEqual(coord.xy, texel_end.xy)))
+         return;
+ #else /* VULKAN */
+diff --git a/src/vulkan/runtime/vk_texcompress_astc.c b/src/vulkan/runtime/vk_texcompress_astc.c
+index 69d409137b7..3b15288dba3 100644
+--- a/src/vulkan/runtime/vk_texcompress_astc.c
++++ b/src/vulkan/runtime/vk_texcompress_astc.c
+@@ -429,12 +429,13 @@ create_astc_decode_pipeline(struct vk_device *device,
+ 
+    t_i = get_partition_table_index(format);
+ 
+-   uint32_t special_data[3] = {
++   uint32_t special_data[4] = {
+       vk_format_get_blockwidth(format),
+       vk_format_get_blockheight(format),
+       true,
++      vk_texcompress_astc_is_bc3(format),
+    };
+-   VkSpecializationMapEntry special_map_entry[3] = {{
++   VkSpecializationMapEntry special_map_entry[4] = {{
+                                                        .constantID = 0,
+                                                        .offset = 0,
+                                                        .size = 4,
+@@ -448,12 +449,17 @@ create_astc_decode_pipeline(struct vk_device *device,
+                                                        .constantID = 2,
+                                                        .offset = 8,
+                                                        .size = 4,
++                                                    },
++                                                    {
++                                                       .constantID = 3,
++                                                       .offset = 12,
++                                                       .size = 4,
+                                                     }};
+ 
+    VkSpecializationInfo specialization_info = {
+-      .mapEntryCount = 3,
++      .mapEntryCount = 4,
+       .pMapEntries = special_map_entry,
+-      .dataSize = 12,
++      .dataSize = 16,
+       .pData = special_data,
+    };
+ 
+diff --git a/src/vulkan/runtime/vk_texcompress_astc.h b/src/vulkan/runtime/vk_texcompress_astc.h
+index ca57e2cb5d0..319163cee56 100644
+--- a/src/vulkan/runtime/vk_texcompress_astc.h
++++ b/src/vulkan/runtime/vk_texcompress_astc.h
+@@ -96,41 +96,54 @@ vk_texcompress_astc_emulation_format(VkFormat format)
+ {
+    /* TODO: From VK_EXT_astc_Decode_mode spec, VK_FORMAT_R16G16B16A16_SFLOAT is the default
+     * option. VK_FORMAT_R8G8B8A8_UNORM is only acceptable image quality option.
++    *
++    * On constrained-VRAM GPUs (e.g. PS4 GCN2 Liverpool), transcoding 4x4/8x8/12x12
++    * ASTC blocks to hardware BC3 (8 bpp) cuts decoded VRAM usage by 4x compared to
++    * uncompressed RGBA8 (32 bpp) while preserving full resolution and alpha.
+     */
+    switch (format) {
+    case VK_FORMAT_ASTC_4x4_UNORM_BLOCK:
++   case VK_FORMAT_ASTC_8x8_UNORM_BLOCK:
++   case VK_FORMAT_ASTC_12x12_UNORM_BLOCK:
++      return VK_FORMAT_BC3_UNORM_BLOCK;
++   case VK_FORMAT_ASTC_4x4_SRGB_BLOCK:
++   case VK_FORMAT_ASTC_8x8_SRGB_BLOCK:
++   case VK_FORMAT_ASTC_12x12_SRGB_BLOCK:
++      return VK_FORMAT_BC3_SRGB_BLOCK;
+    case VK_FORMAT_ASTC_5x4_UNORM_BLOCK:
+    case VK_FORMAT_ASTC_5x5_UNORM_BLOCK:
+    case VK_FORMAT_ASTC_6x5_UNORM_BLOCK:
+    case VK_FORMAT_ASTC_6x6_UNORM_BLOCK:
+    case VK_FORMAT_ASTC_8x5_UNORM_BLOCK:
+    case VK_FORMAT_ASTC_8x6_UNORM_BLOCK:
+-   case VK_FORMAT_ASTC_8x8_UNORM_BLOCK:
+    case VK_FORMAT_ASTC_10x5_UNORM_BLOCK:
+    case VK_FORMAT_ASTC_10x6_UNORM_BLOCK:
+    case VK_FORMAT_ASTC_10x8_UNORM_BLOCK:
+    case VK_FORMAT_ASTC_10x10_UNORM_BLOCK:
+    case VK_FORMAT_ASTC_12x10_UNORM_BLOCK:
+-   case VK_FORMAT_ASTC_12x12_UNORM_BLOCK:
+       return VK_FORMAT_R8G8B8A8_UNORM;
+-   case VK_FORMAT_ASTC_4x4_SRGB_BLOCK:
+    case VK_FORMAT_ASTC_5x4_SRGB_BLOCK:
+    case VK_FORMAT_ASTC_5x5_SRGB_BLOCK:
+    case VK_FORMAT_ASTC_6x5_SRGB_BLOCK:
+    case VK_FORMAT_ASTC_6x6_SRGB_BLOCK:
+    case VK_FORMAT_ASTC_8x5_SRGB_BLOCK:
+    case VK_FORMAT_ASTC_8x6_SRGB_BLOCK:
+-   case VK_FORMAT_ASTC_8x8_SRGB_BLOCK:
+    case VK_FORMAT_ASTC_10x5_SRGB_BLOCK:
+    case VK_FORMAT_ASTC_10x6_SRGB_BLOCK:
+    case VK_FORMAT_ASTC_10x8_SRGB_BLOCK:
+    case VK_FORMAT_ASTC_10x10_SRGB_BLOCK:
+    case VK_FORMAT_ASTC_12x10_SRGB_BLOCK:
+-   case VK_FORMAT_ASTC_12x12_SRGB_BLOCK:
+       return VK_FORMAT_R8G8B8A8_SRGB;
+    default:
+       return VK_FORMAT_UNDEFINED;
+    }
+ }
+ 
++static inline bool
++vk_texcompress_astc_is_bc3(VkFormat format)
++{
++   VkFormat emu = vk_texcompress_astc_emulation_format(format);
++   return emu == VK_FORMAT_BC3_UNORM_BLOCK || emu == VK_FORMAT_BC3_SRGB_BLOCK;
++}
++
+ #endif /* VK_TEXCOMPRESS_ASTC_H */

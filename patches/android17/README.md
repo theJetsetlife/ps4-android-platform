@@ -15,6 +15,14 @@ Product 36 (superseding `ruby-37-launch.patch`) via `./reproduce/product38/apply
   add missing ARM32-to-x86 `AIBinder_Class_set paranoid` / `libbinder_ndk` custom trampolines.
 - [mesa3d-ps4-liverpool-gcn2-fixes.patch](mesa3d-ps4-liverpool-gcn2-fixes.patch) (`external/mesa3d`):
   Liverpool 128 KiB/TCC L2 cache, 14-bit SDMA 2.0 limits, and 2-SE VGT workarounds.
+- [mesa3d-ps4-radv-vram-heap.patch](mesa3d-ps4-radv-vram-heap.patch) (`external/mesa3d`):
+  disable APU fake VRAM heap inflation on Liverpool/Gladius so RADV reports exact 3,072 MiB VRAM.
+- [mesa3d-radeonsi-utrace-fini-null.patch](mesa3d-radeonsi-utrace-fini-null.patch) (`external/mesa3d`):
+  guard `si_utrace_fini`/`u_trace_fini` against NULL dereference on GPU `-ENOMEM`.
+- [mesa3d-radv-astc-bc3.patch](mesa3d-radv-astc-bc3.patch) (`external/mesa3d`):
+  transcode `4x4`, `8x8`, and `12x12` ASTC textures to hardware-sampled BC3 (`8 bpp`)
+  inside RADV's compute ASTC decode pass, cutting decoded ASTC VRAM footprint by 4x on
+  PS4 GCN2 (preventing 358–375 MiB per-atlas RGBA8 blowups in ASTC-heavy mobile games).
 - [ruby-login-known-signer.patch](ruby-login-known-signer.patch) (`frameworks/base`):
   authorize Ruby Login `INTERACT_ACROSS_USERS_FULL` via `knownSigner`.
 - [ruby-desktop-drag-and-idesktopmode.patch](ruby-desktop-drag-and-idesktopmode.patch) (`frameworks/base`):
