@@ -1,136 +1,349 @@
-# Capture PS4 netconsole and ADB logs together
+# Capture PS4 kernel and Android logs with netconsole + ADB
 
-This guide records early Linux kernel messages and Android userspace logs in
-parallel. Netconsole carries kernel `printk` messages over UDP. ADB `logcat`
-records Android logs after `adbd` becomes reachable. Neither stream replaces
-the other.
+This guide configures a Product 38 development image and its current
+`googlebook-loader.elf` payload so one wired host captures both Linux kernel
+messages and authenticated Android logs from the same boot. It explains how
+to build the matching image and diagnostic payload, prepare the host, start
+both captures before boot, and interpret what arrives.
 
-This guide covers the receiving host and log capture. It assumes the test
-kernel already has netconsole built in and the diagnostic boot configuration
-already supplies the netconsole and Ethernet address arguments. It does not
-change boot media, ADB authentication, or reboot behavior.
+Netconsole starts at kernel boot and can report failures before Android is
+available. ADB connects when Android's authenticated `adbd` service is
+running. Keep the UDP receiver and ADB wait/logcat process running together
+for the entire boot.
 
-## Replace these values locally
+## Current boot path
 
-The strings below are placeholders, not usable addresses. Replace each on the
-capture host; do not commit or post the replacement values publicly.
+Product 38 uses `ps4-abl` from the ELF payload to verify and boot Android's
+`boot` and `init_boot` partitions. The current path does not read the old
+`EFI-SYSTEM/bootargs.txt` file. Build the development ELF with the receiver
+address described below; do not prepare a legacy EFI diagnostic volume for
+this product. See [boot integration](BOOT-INTEGRATION.md) for the boot path.
 
-| Placeholder | Replace with | Find it on |
-| --- | --- | --- |
-| `REPLACE_WITH_CONSOLE_IP` | PS4 wired Ethernet IPv4 address | The console's existing Orbis network configuration or the router's DHCP lease list |
-| `REPLACE_WITH_RECEIVER_IP` | IPv4 address of the host receiving UDP | The host's wired interface |
-| `REPLACE_WITH_RECEIVER_MAC` | MAC address of that same host interface | The host's wired interface |
+The development ELF reads the console's active Orbis IPv4 address and
+netmask, then adds early `ip=` and `netconsole=` arguments to the Linux boot
+command line. Android uses the same wired interface (`eth0`). The receiver's
+address and MAC are compiled into the diagnostic ELF; the console address is
+detected when the ELF runs.
 
-On a Linux capture host, `ip -brief -4 address` shows interface addresses and
-`ip -brief link` shows interface names and MAC addresses. Use the wired
-interface on the same LAN as the PS4. If the receiver is across a router, the
-netconsole destination MAC may need to be the local gateway's MAC instead.
+There are two roles:
 
-## Check the test image first
+- **Image maintainer:** stages the tester's public ADB key and builds and
+  verifies the full Android image.
+- **Tester or maintainer:** builds or receives the matching diagnostic ELF,
+  starts both host captures, and only then starts the test boot.
 
-The kernel command-line format is:
+## Replace these placeholders locally
+
+Every `REPLACE_WITH_*` value is a placeholder. Substitute real values in
+local shell commands only. Do not commit personal addresses, MAC addresses,
+ADB keys, or per-console identifiers.
+
+| Placeholder | Meaning |
+| --- | --- |
+| `REPLACE_WITH_CONSOLE_IP` | Stable Orbis IPv4 address used during this test |
+| `REPLACE_WITH_NETMASK` | Netmask Orbis has assigned to the wired interface |
+| `REPLACE_WITH_RECEIVER_IP` | IPv4 address of the capture host's wired interface |
+| `REPLACE_WITH_RECEIVER_MAC` | MAC address of that same host interface |
+| `REPLACE_WITH_TESTER_PUBLIC_KEY` | Local path to the tester's `adbkey.pub` |
+| `REPLACE_WITH_PS4_PAYLOAD_SDK` | Local path to the PS4 payload SDK used by `make` |
+| `REPLACE_WITH_PLATFORM_REPO` | Checkout containing this repository's `tools/` directory |
+| `REPLACE_WITH_ANDROID_NDK_R30` | Installed Android NDK `30.0.16248370` directory |
+| `REPLACE_WITH_BUILD_WORKSPACE` | New, nonexistent directory for this replay |
+| `REPLACE_WITH_RUBY_TREE` | Extracted Ruby 17068098 source tree |
+| `REPLACE_WITH_FIRMWARE_ROOT` | Local firmware tree matching the Product 38 hash list |
+
+## 1. Set up the wired network
+
+On the capture host, identify the wired interface and its IPv4 address and
+MAC address:
+
+```sh
+ip -brief -4 address
+ip -brief link
+```
+
+Connect the host and PS4 to the same wired LAN for the test. The host must
+have a stable IPv4 address. Use a DHCP reservation or a static Orbis network
+configuration so the console gets a known address and netmask. Confirm the
+Orbis side has a working wired IPv4 connection before launching the ELF.
+The payload detects the address and mask already assigned by Orbis; it does
+not configure the Orbis network itself.
+
+The target passed to `NETCONSOLE` is the **capture host** destination in
+`port@IPv4/MAC` form. The payload sets the console source to UDP port `6665`
+and sends to the destination port supplied here, normally `6666`. Use the
+host MAC for the wired interface on the same LAN. If the receiver is on a
+different subnet, the destination MAC may need to be the next-hop router;
+keep both systems on the same subnet for the first test.
+
+## 2. Create a dedicated tester ADB key
+
+Run this on the tester's capture host. It creates a separate key so the
+tester's normal Android key remains untouched. `adb keygen FILE` writes the
+private key to `FILE` and its public key to `FILE.pub`.
+
+```sh
+umask 077
+TEST_KEY_DIR="$HOME/.android/ps4-debug"
+TEST_KEY="$TEST_KEY_DIR/adbkey"
+mkdir -p "$TEST_KEY_DIR"
+
+if [ ! -s "$TEST_KEY" ]; then
+    adb keygen "$TEST_KEY"
+fi
+
+test -s "$TEST_KEY"
+test -s "$TEST_KEY.pub"
+chmod 0600 "$TEST_KEY"
+```
+
+Give the image maintainer **only** `adbkey.pub`. Keep `adbkey` on the
+tester-owned host. Never send or commit the private key. If multiple hosts
+need access, the image maintainer can install one authorized public-key line
+per host.
+
+## 3. Build an image that authorizes the tester
+
+The eng image requires ADB authentication and sets `adbd` to TCP port `5555`.
+The console has no host-approval UI, so the tester's public key must already
+be in the image. If the key is absent or mismatched, the host will report
+`unauthorized`; there is no approval prompt to accept on the console.
+
+Use the repository's Product 38 replay wrapper from a clean platform clone.
+It accepts the tester's public key as a local input, stages it into the fresh
+Android checkout as `device/sony/ps4/adbkey.pub`, and the full image build
+exports that file as `PS4_ADB_KEYS`. This avoids editing or committing a
+host-specific key path in the platform repository. Review the
+[replay prerequisites and inputs](../reproduce/README.md#inputs) first.
+
+```sh
+set -eo pipefail
+export ANDROID_NDK_HOME="REPLACE_WITH_ANDROID_NDK_R30"
+export PS4_REPLAY_ADB_PUBLIC_KEY="REPLACE_WITH_TESTER_PUBLIC_KEY"
+WORK="REPLACE_WITH_BUILD_WORKSPACE"
+RUBY="REPLACE_WITH_RUBY_TREE"
+FIRMWARE="REPLACE_WITH_FIRMWARE_ROOT"
+
+./reproduce/build.sh 38 "$WORK" "$RUBY" "$FIRMWARE" 2>&1 | tee "$WORK.log"
+```
+
+The replay wrapper requires the platform checkout to be clean, the build
+workspace to be new, the pinned NDK and host prerequisites, Ruby inputs, and
+firmware matching all hashes in `reproduce/product35/firmware.sha256`. The
+public key stays outside Git and the wrapper records the platform revision,
+kernel input, build log, and package hashes. Build the full Product 38 image;
+an updater-only build does not install a new ADB key into Android.
+
+Verify the complete replay and the exact tester key before handing off the
+image:
+
+```sh
+python3 -B reproduce/check.py --aosp "$WORK/android" --ack "$WORK/ack"
+PS4_KERNEL_SHA256=$(sha256sum "$WORK/kernel/out/arch/x86/boot/bzImage" | awk '{print $1}')
+python3 -B tools/verify_product.py \
+  "$WORK/android" "$WORK/android/out-ps4" "$PS4_KERNEL_SHA256" \
+  --expected-adb-key "$PS4_REPLAY_ADB_PUBLIC_KEY"
+cat "$WORK/package/sha256.json"
+```
+
+The verifier fails if the expected key is not selected. The product installs
+the authorized key under `/system/product/etc/security/adb_keys`. Keep ADB
+authentication enabled; fix the image key input if the tester gets
+`unauthorized`.
+
+## 4. Build the matching diagnostic ELF
+
+The tracked Linux 7.3 kernel config enables `CONFIG_NETCONSOLE=y`,
+`CONFIG_NETCONSOLE_DYNAMIC=y`, and `CONFIG_NETPOLL=y`. Confirm the kernel
+selected for the image was built from the intended verified inputs. A
+tracked config by itself does not prove the contents of an unrelated kernel
+prebuilt.
+
+Build the ELF from the repository source with the capture host's receiver
+IPv4 and wired MAC. `NETCONSOLE` is the destination only; the payload adds
+the `netconsole=` prefix and the console's live source address. Changing
+`NETCONSOLE` does not itself invalidate the Makefile target, so clean before
+rebuilding it with another receiver value.
+
+```sh
+PS4_PAYLOAD_SDK="REPLACE_WITH_PS4_PAYLOAD_SDK"
+RECEIVER_IP="REPLACE_WITH_RECEIVER_IP"
+RECEIVER_MAC="REPLACE_WITH_RECEIVER_MAC"
+
+make -C payload/googlebook-loader-elf clean
+make -C payload/googlebook-loader-elf \
+  PS4_PAYLOAD_SDK="$PS4_PAYLOAD_SDK" \
+  NETCONSOLE="6666@$RECEIVER_IP/$RECEIVER_MAC"
+
+cd payload/googlebook-loader-elf
+sha256sum -c build/googlebook-loader.elf.sha256
+```
+
+Record the repository commit, SDK/toolchain version, receiver IP/MAC, and
+ELF SHA-256 with the test results. The built file is
+`payload/googlebook-loader-elf/build/googlebook-loader.elf`. Build details
+and the supported send methods are in the
+[payload README](../payload/googlebook-loader-elf/README.md).
+
+The payload detects the console's current non-loopback IPv4 address and
+netmask in Orbis. It passes Linux an early static `ip=` argument with DHCP
+waiting disabled, plus netconsole arguments equivalent to:
 
 ```text
 netconsole=6665@REPLACE_WITH_CONSOLE_IP/eth0,6666@REPLACE_WITH_RECEIVER_IP/REPLACE_WITH_RECEIVER_MAC
+ip=REPLACE_WITH_CONSOLE_IP::0.0.0.0:REPLACE_WITH_NETMASK::eth0:off
 ```
 
-The PS4 sends UDP from port `6665` to the host's UDP port `6666`. The test
-kernel must include `CONFIG_NETCONSOLE=y` and `CONFIG_NETPOLL=y`; the boot
-configuration must also bring up `eth0` with an address before Android's
-network services start. The normal release image may not contain diagnostic
-netconsole settings. Confirm the exact image and its boot arguments before a
-test. A missing UDP stream does not prove that Linux failed to boot: netconsole
-starts only after the network driver is usable and UDP messages can be lost.
+These lines illustrate the generated arguments; the payload fills in the
+console IP and netmask at runtime. A same-subnet LAN works without a gateway.
+The host must be reachable at the compiled receiver address, and the
+receiver MAC must belong to the selected host interface.
 
-The tracked Linux 7.3 config enables netconsole and netpoll, but that config
-does not prove that an unrelated or unqualified prebuilt kernel contains those
-options. Check the exact image or its reproducible build configuration.
+## 5. Start both host captures before boot
 
-## Start both captures before boot
-
-Use one host for the UDP receiver and ADB. Connect its wired interface and the
-PS4's Ethernet port to the same trusted LAN. Keep the host awake and allow
-inbound UDP port `6666` on that private interface if its firewall blocks it.
-
-### Terminal 1: start netconsole capture
-
-Run this first and leave it running:
+Install Android platform-tools (`adb`) and `socat` on the capture host:
 
 ```sh
-mkdir -p "$HOME/ps4-captures/run-001"
-cd "$HOME/ps4-captures/run-001"
-socat -u UDP-RECV:6666,reuseaddr - | tee -a netconsole.log
+adb version
+socat -V
 ```
 
-If `socat` is unavailable, a BSD-style netcat can listen with:
+Allow inbound UDP port `6666` from the PS4 on the private wired interface.
+Keep the test on a trusted local network; do not forward the ADB or
+netconsole ports from the public Internet. Netconsole is unauthenticated UDP
+and can drop packets.
+
+Create a private directory for the run:
 
 ```sh
-nc -u -l 6666 | tee -a netconsole.log
+umask 077
+RUN_DIR="$HOME/ps4-captures/run-001"
+mkdir -p "$RUN_DIR"
+date --iso-8601=seconds | tee "$RUN_DIR/capture-start.txt"
 ```
 
-### Terminal 2: wait for ADB and save logcat
+The terminals below may be separate shells. Set `RUN_DIR` in each one as
+shown so both logs land in the same directory.
 
-Replace `REPLACE_WITH_CONSOLE_IP` with the same PS4 Ethernet address from the
-table above. This loop reconnects until the console's TCP ADB transport is
-available, then keeps `logcat` running:
+### Terminal 1: start the UDP receiver
+
+Start this first and leave it running:
 
 ```sh
-PS4_IP='REPLACE_WITH_CONSOLE_IP'
-ADB_SERIAL="${PS4_IP}:5555"
+RUN_DIR="$HOME/ps4-captures/run-001"
+mkdir -p "$RUN_DIR"
+socat -u UDP-RECV:6666,reuseaddr - | tee -a "$RUN_DIR/netconsole.log"
+```
 
+If `socat` is unavailable, a BSD-style netcat can listen instead:
+
+```sh
+nc -u -l 6666 | tee -a "$RUN_DIR/netconsole.log"
+```
+
+### Terminal 2: wait for authenticated ADB and save logcat
+
+Use the private key matching the public key included in the image. Set
+`ADB_VENDOR_KEYS` **before** starting this dedicated local ADB server. The
+separate server port keeps this test key away from the host's default ADB
+server.
+
+```sh
+RUN_DIR="$HOME/ps4-captures/run-001"
+mkdir -p "$RUN_DIR"
+TEST_KEY="$HOME/.android/ps4-debug/adbkey"
+export ADB_VENDOR_KEYS="$TEST_KEY"
+ADB_SERVER_PORT=5038
+PS4_IP="REPLACE_WITH_CONSOLE_IP"
+ADB_SERIAL="$PS4_IP:5555"
+
+adb -P "$ADB_SERVER_PORT" start-server
+```
+
+Start this loop and leave it running. It keeps trying while the console is
+still booting. Once authenticated ADB appears, it switches to continuous
+logcat capture:
+
+```sh
 while :; do
-    adb connect "$ADB_SERIAL" >/dev/null 2>&1 || true
-    ADB_STATE=$(adb -s "$ADB_SERIAL" get-state 2>/dev/null || true)
-    if [ "$ADB_STATE" = "device" ]; then
+    adb -P "$ADB_SERVER_PORT" connect "$ADB_SERIAL" >/dev/null 2>&1 || true
+    STATE=$(adb -P "$ADB_SERVER_PORT" devices |
+        awk -v serial="$ADB_SERIAL" '$1 == serial { print $2; exit }')
+
+    if [ "$STATE" = "device" ]; then
         break
+    fi
+    if [ "$STATE" = "unauthorized" ]; then
+        echo "ADB key is not authorized by this image; stop and fix the image key input." >&2
+        exit 1
     fi
     sleep 1
 done
 
-adb -s "$ADB_SERIAL" logcat -b all -v monotonic | tee -a "$HOME/ps4-captures/run-001/adb-logcat.log"
+adb -P "$ADB_SERVER_PORT" -s "$ADB_SERIAL" \
+    logcat -b all -v monotonic | tee -a "$RUN_DIR/adb-logcat.log"
 ```
 
-If ADB reports `unauthorized`, the capture host's public key is not authorized
-by that test image. Use an already-authorized development host; do not share a
-private ADB key. For a USB ADB transport, use `adb wait-for-device` and omit
-`adb connect` and the TCP serial.
+Use another unused local ADB server port if `5038` is occupied. The `-P`
+value is the local ADB server port on the capture host. The console's
+`adbd` transport remains TCP port `5555`. Do not run `adb tcpip`; the eng
+image configures the listener at boot.
 
-### Start the boot test
+### Start the test boot
 
-Only after Terminal 1 is listening and Terminal 2 is waiting, start the
-authorized boot test. Keep both terminals running together. Netconsole records
-messages before ADB is available; logcat starts as soon as ADB connects. If the
-screen stays blank but ADB connects, preserve both streams and the HDMI capture
-video so kernel, Android, and display timing can be compared.
+Start the boot only after Terminal 1 is receiving and Terminal 2 is waiting.
+Keep both terminals open together. Then start the matching diagnostic ELF
+using the project's existing nexHEN loader procedure. For the `elfldr`
+TCP listener on port `9021`, the payload README gives this send form:
 
-When the test ends, stop each logger with Ctrl+C. Keep the raw files local.
-Before sharing excerpts, remove local IP and MAC addresses, serials, account
-data, keys, and unrelated user content. Do not post a full flash dump or raw
-device diagnostic archive publicly.
+```sh
+PLATFORM_REPO="REPLACE_WITH_PLATFORM_REPO"
+cd "$PLATFORM_REPO"
+PS4_IP="REPLACE_WITH_CONSOLE_IP"
+nc -q0 "$PS4_IP" 9021 < payload/googlebook-loader-elf/build/googlebook-loader.elf
+```
 
-## Read the result
+The receiver's UDP address and MAC are embedded in this ELF. Use the same
+host interface and address that Terminal 1 is listening on. Do not start the
+payload before both capture processes are ready.
 
-| Observation | What it narrows down |
+When the operator ends the run, stop each logger with Ctrl+C. Keep both logs,
+the Android image identity, kernel identity, payload hash, and network
+interface details together under the same run ID. Review logs for account,
+serial, or other identifying data before sharing them publicly.
+
+## 6. Confirm boot state and interpret the logs
+
+After ADB connects, record the image identity, kernel release, slot, and
+Android boot-complete property:
+
+```sh
+adb -P "$ADB_SERVER_PORT" -s "$ADB_SERIAL" shell getprop ro.build.fingerprint
+adb -P "$ADB_SERVER_PORT" -s "$ADB_SERIAL" shell uname -r
+adb -P "$ADB_SERVER_PORT" -s "$ADB_SERIAL" shell getprop ro.boot.slot_suffix
+adb -P "$ADB_SERVER_PORT" -s "$ADB_SERIAL" shell getprop sys.boot_completed
+```
+
+An ADB connection proves that `adbd` is available; `sys.boot_completed=1`
+confirms Android reported its boot complete. Interpret both streams together:
+
+| Observation | Meaning and next check |
 | --- | --- |
-| Netconsole and ADB both connect; HDMI remains blank | Linux and Android reached userspace; continue investigating the display bridge, encoder, and Composer path. This alone does not confirm a particular register value. |
-| Netconsole logs stop before Android and ADB never connects | Inspect the last kernel lines for a driver, init, storage, or kexec handoff failure. |
-| ADB connects but netconsole is empty | Check the exact kernel config and boot arguments, then the receiver IP/MAC, Ethernet interface, and host firewall. |
-| Neither stream appears | Check the Ethernet link and addresses first. The result alone cannot distinguish an early boot failure from an incorrectly configured capture path. |
+| Netconsole arrives, then ADB connects | The kernel and Android's ADB service ran. Check `sys.boot_completed` to confirm framework boot completion. |
+| Netconsole arrives, ADB never connects | Linux ran far enough to log. Check whether Android reached `adbd`, the image contains the matching public key, TCP port `5555` is reachable, and the console IP matches the Orbis address detected by the payload. |
+| ADB connects, netconsole is empty | Android reached `adbd`. Check the exact kernel's netconsole/netpoll config, ELF receiver IP/MAC, Orbis Ethernet address, host firewall, and that this diagnostic ELF was used. |
+| Neither stream arrives | Check physical link, Orbis IPv4 configuration, subnet/VLAN, host interface, receiver address, and whether the test boot used the matching ELF. Empty captures alone do not prove the kernel failed to boot. |
+| ADB says `unauthorized` | The image did not authorize the private key used by this host. Compare the public key supplied to the image build with the matching local private key, then rebuild and verify the image. |
 
-For a display-register A/B test, record the exact kernel SHA-256 and change only
-one register value between images. Keep a separate HDMI capture for each run.
+Netconsole is the kernel timeline, including failures before Android starts.
+Logcat is the Android userspace timeline after authenticated ADB becomes
+available. A missing logcat file before ADB connects is expected; the
+netconsole receiver should already be recording.
 
-## Limits
+## Source references
 
-Netconsole is UDP: it has no delivery guarantee, encryption, or authentication.
-Use a trusted private LAN and do not expose the receiver port to the public
-Internet. Kernel messages can contain device and network details, so review and
-sanitize logs before sharing them.
-
-If no second host is available, netconsole cannot be received. ADB can still
-capture Android logs after it starts, but it cannot replace early kernel
-output. A local pstore/ramoops file is only an alternative when the exact
-kernel and reserved-memory configuration have both been verified.
-
-See the [Linux kernel netconsole documentation](https://docs.kernel.org/networking/netconsole.html)
-for the complete command-line format and transport limits.
+- [Product 38 build and ADB key verification](../BUILDING.md)
+- [PS4 product ADB properties](../device/sony/ps4/ps4_android.mk)
+- [ELF payload build and send instructions](../payload/googlebook-loader-elf/README.md)
+- [Payload implementation of early network arguments](../payload/ps4-abl/platform/orbis/abl_orbis.c)
+- [Current boot integration](BOOT-INTEGRATION.md)
