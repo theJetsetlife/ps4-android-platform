@@ -2,7 +2,7 @@
 
 This guide configures a Product 38 development image and its current
 `googlebook-loader.elf` payload so one wired host captures both Linux kernel
-messages and authenticated Android logs from the same boot. It explains how
+messages and Android logs from the same boot. It explains how
 to build the matching image and diagnostic payload, prepare the host, start
 both captures before boot, and interpret what arrives.
 
@@ -12,11 +12,14 @@ running. Keep the UDP receiver and ADB wait/logcat process running together
 for the entire boot.
 
 ADB is optional. A developer can capture kernel netconsole without any ADB
-key or Android image rebuild. Network ADB works only when the Android image
-already trusts a public key whose matching private key the developer controls.
-Never give a developer your private ADB key. If no developer-owned key is
-already authorized and you do not want to provision one, follow the
-netconsole steps and skip the ADB-specific steps below.
+key or Android image rebuild. The normal eng/userdebug image uses authenticated
+TCP ADB: the image trusts a public key whose matching private key stays with
+the developer. Never give a developer your private ADB key. For an isolated
+private engineering bring-up image, the product also has an explicit
+`PS4_ADB_AUTH_REQUIRED=false` switch. That switch sets `ro.adb.secure=0` and
+leaves TCP ADB on port `5555` without host-key authentication; it is supported
+only for `eng`/`userdebug` builds and is never the default. If neither mode is
+needed, follow the netconsole steps and skip the ADB-specific steps below.
 
 ## Current boot path
 
@@ -112,7 +115,7 @@ If the developer is authorized for ADB, give the image maintainer **only**
 private key. If no new developer keys are being provisioned, skip Sections 2
 and 3 and use netconsole-only capture.
 
-## 3. Build an image that authorizes the tester
+## 3. Configure ADB authentication for the tester
 
 The eng image requires ADB authentication and sets `adbd` to TCP port `5555`.
 The console has no host-approval UI, so the tester's public key must already
@@ -147,6 +150,37 @@ and run `tools/verify_product.py` with `--expected-adb-key` as shown in
 [BUILDING.md](../BUILDING.md#development-ssd-with-authenticated-tcp-adb).
 If several testers need access, include each tester's public-key line in the
 image's ADB key input before building.
+
+### Private engineering image without host-key authentication
+
+When the console and capture host are on a trusted, isolated lab network, an
+`eng`/`userdebug` image can deliberately disable ADB host-key authentication.
+This keeps every private ADB key off the image and avoids an authorization
+prompt that the PS4 cannot display. It is a build-time choice, not an `adb`
+command and not a runtime property override:
+
+```sh
+unset PS4_ADB_KEYS
+export PS4_ADB_AUTH_REQUIRED=false
+
+source build/envsetup.sh
+lunch ps4_android-cp2a-eng       # or a userdebug lunch target
+
+# Confirm the product variables before spending time on the image build.
+get_build_var PRODUCT_SYSTEM_PROPERTIES | tr ' ' '\n' |
+    grep -E '^(ro\.adb\.secure=0|service\.adb\.tcp\.port=5555)$'
+
+m -j6 selinux_policy check-vintf-all bootimage initbootimage systemimage \
+    vbmetaimage superimage userdataimage fastboot_info
+```
+
+The build must fail if `PS4_ADB_AUTH_REQUIRED=false` is paired with a `user`
+variant. After flashing an image built this way, do **not** set
+`ADB_VENDOR_KEYS`; `adb connect REPLACE_WITH_CONSOLE_IP:5555` should become
+`device` without an `unauthorized` state. Keep port `5555` on the private LAN
+only. Do not publish this image or expose that port to an untrusted network.
+For a normal shared or distributed build, leave the switch at its default
+(`true`) and use the authenticated-key procedure above.
 
 For an independent clean-source replay, the Product 38 wrapper also accepts
 the public key as a local input. It stages the key into its fresh Android
@@ -280,12 +314,12 @@ If `socat` is unavailable, a BSD-style netcat can listen instead:
 nc -u -l 6666 | tee -a "$RUN_DIR/netconsole.log"
 ```
 
-### Terminal 2: wait for authenticated ADB and save logcat
+### Terminal 2: wait for ADB and save logcat
 
-Use the private key matching the public key included in the image. Set
-`ADB_VENDOR_KEYS` **before** starting this dedicated local ADB server. The
-separate server port keeps this test key away from the host's default ADB
-server.
+For the normal authenticated image, use the private key matching the public
+key included in the image. Set `ADB_VENDOR_KEYS` **before** starting this
+dedicated local ADB server. The separate server port keeps this test key away
+from the host's default ADB server:
 
 ```sh
 RUN_DIR="$HOME/ps4-captures/run-001"
@@ -298,6 +332,22 @@ ADB_SERIAL="$PS4_IP:5555"
 
 adb -P "$ADB_SERVER_PORT" start-server
 ```
+
+For a private `PS4_ADB_AUTH_REQUIRED=false` image, use the same commands but
+omit the key entirely:
+
+```sh
+unset ADB_VENDOR_KEYS
+ADB_SERVER_PORT=5038
+PS4_IP="REPLACE_WITH_CONSOLE_IP"
+ADB_SERIAL="$PS4_IP:5555"
+adb -P "$ADB_SERVER_PORT" start-server
+```
+
+The polling loop below is identical in both modes. In no-auth mode an
+`unauthorized` result indicates that the running image is not the no-auth
+image that was intended, so stop and identify the booted build before
+continuing.
 
 Start this loop and leave it running. It keeps trying while the console is
 still booting. Once authenticated ADB appears, it switches to continuous
