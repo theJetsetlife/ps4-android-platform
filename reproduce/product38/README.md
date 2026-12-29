@@ -8,16 +8,22 @@ SELinux MLS policies, and default-enabled AVF Linux Terminal.
 
 ## Applying Product 38 patches
 
-Use the [replay wrapper](../README.md) with argument `38`, or apply [apply.sh](apply.sh)
-to a Product 36 staged AOSP checkout (superseding [Product 37](../product37/README.md))
-before running `reproduce/product35/stage.py`:
+Use the [replay wrapper](../README.md) with argument `38` (which now invokes
+[kernel.sh](kernel.sh) to reconstruct and compile Linux `7.3.0` `#43` directly
+from public `android-mainline` commit `f560422e05b78b2bd66b55ff70e3a4de104e0c65`
+plus [mainline-7.3-ps4-base.patch.xz](mainline-7.3-ps4-base.patch.xz),
+[kernel-series.txt](kernel-series.txt), and [firmware.sha256](firmware.sha256)),
+or apply [apply.sh](apply.sh) to a Product 36 staged AOSP checkout (superseding
+[Product 37](../product37/README.md)) before running
+`reproduce/product35/stage.py`:
 
 ```bash
 ./reproduce/product38/apply.sh "$ANDROID_BUILD_TOP"
 ```
 
-All patch checksums are locked in [patches.sha256](patches.sha256) and checked by
-`python3 -B reproduce/check.py`.
+All patch checksums are locked in [patches.sha256](patches.sha256) and checked
+by `python3 -B reproduce/check.py` (pass `--mainline "$MAINLINE_REPO"` to
+verify exact Kernel `#43` source tree hash `05e6dcacdfb481bf2d2eb1170fd1474c81646961`).
 
 ## Android 17 patch stack
 

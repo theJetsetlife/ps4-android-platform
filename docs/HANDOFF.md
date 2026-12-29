@@ -67,10 +67,13 @@ Key changes since the R5 draft (`ps4.r5.20261228`, kernel `#39`):
   copies it into `/mnt/ps4-eap/`. Normal (proven-slot) boots are unaffected.
   Fix in the next OTA by moving `/mnt/ps4-eap` mount + `--capture-eap-key` to
   `on post-fs` before `--fallback`.
-- **Reproducibility script limits:** `reproduce/build.sh` has never been run
-  start-to-finish, and `reproduce/build.sh 38` still calls the Product 35 ACK
-  6.18.21 kernel step (`reproduce/product35/kernel.sh`) rather than building
-  Linux 7.3.0.
+- **Reproducibility script status:** `reproduce/build.sh 38` now invokes
+  `reproduce/product38/kernel.sh` + `reproduce/product38/firmware.sha256`
+  (reconstructing Linux 7.3.0 `#43` from public `android-mainline` commit
+  `f560422e05b78b2bd66b55ff70e3a4de104e0c65` + `mainline-7.3-ps4-base.patch.xz`
+  + all 24 kernel patches; exact git tree `05e6dcac...` verified by
+  `reproduce/check.py --mainline`). A full start-to-finish clean-host
+  `reproduce/build.sh 38` (`repo sync` + fresh AOSP build) has not yet been run.
 - **Not yet tested on this build:** PS4 Slim and Pro; Bluetooth LE 42 s
   disconnect (some BLE accessories; BLE regression test waived for this
   release); QEMU replay skipped for `ps4.r5.3.1` (physical CUH-1115A validation

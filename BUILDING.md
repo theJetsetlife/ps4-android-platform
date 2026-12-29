@@ -8,10 +8,13 @@ describe the original investigations.
 
 ## Product 38
 
-Use [reproduce/product38/README.md](reproduce/product38/README.md). Note that
-`./reproduce/build.sh 38` has not been run start-to-finish and still invokes
-the Product 35 ACK 6.18.21 kernel step; build the Linux 7.3.0 kernel separately
-with the command below and supply it when packaging.
+Use [reproduce/product38/README.md](reproduce/product38/README.md) and
+`./reproduce/build.sh 38 "$work" "$ruby" "$fw"`. Target `38` now uses
+`reproduce/product38/kernel.sh` and `reproduce/product38/firmware.sha256` to
+reconstruct and build Linux `7.3.0` (`#43`) from public `android-mainline`
+commit `f560422e05b78b2bd66b55ff70e3a4de104e0c65` (source-tree reconstruction is
+verified byte-for-byte by `python3 -B reproduce/check.py --mainline`, though a
+full start-to-finish clean-host `build.sh 38` run has not yet been executed).
 
 Key build requirements learned during Product 38 bring-up:
 

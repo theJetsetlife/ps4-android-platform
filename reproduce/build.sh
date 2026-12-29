@@ -15,13 +15,17 @@ fw=$(realpath -e "$4")
 : "${ANDROID_NDK_HOME:?supply the absolute path to NDK r30}"
 grep -Eq '^Pkg.Revision *= *30\.0\.16248370[[:space:]]*$' "$ANDROID_NDK_HOME/source.properties"
 [[ "$ANDROID_NDK_HOME" == /* && "$work" != *[[:space:]]* ]]
-for tool in repo git bwrap python3 dump.erofs ninja; do command -v "$tool" >/dev/null; done
+for tool in repo git bwrap python3 dump.erofs ninja xz; do command -v "$tool" >/dev/null; done
 if [[ -n $(git -C "$PS4_PLATFORM" status --porcelain) ]]; then
     echo "Use a clean platform checkout to record the exact revision." >&2
     exit 1
 fi
 python3 -B "$PS4_PLATFORM/reproduce/check.py"
-(cd "$fw" && sha256sum -c "$kit/firmware.sha256")
+if [[ "$version" == 38 ]]; then
+    (cd "$fw" && sha256sum -c "$PS4_PLATFORM/reproduce/product38/firmware.sha256")
+else
+    (cd "$fw" && sha256sum -c "$kit/firmware.sha256")
+fi
 mkdir -- "$work"
 git -C "$PS4_PLATFORM" rev-parse HEAD > "$work/platform.commit"
 echo "$version" > "$work/product"
@@ -43,11 +47,21 @@ elif [[ "$version" == 38 ]]; then
     "$PS4_PLATFORM/reproduce/product38/apply.sh" "$top"
 fi
 python3 -B "$kit/stage.py" "$top" "$ruby" "${key[@]}"
-git init "$work/ack"
-git -C "$work/ack" fetch --depth=1 https://android.googlesource.com/kernel/common 3938c8d97142d5cf31543aa96f864a2cf832dda0
-"$kit/kernel.sh" "$work/ack" "$fw" "$top" "$work/kernel"
-python3 -B "$kit/verify_kernel.py" "$work/kernel/out"
-kernel="$work/kernel/out/arch/x86/boot/bzImage"
+if [[ "$version" == 38 ]]; then
+    git init "$work/mainline"
+    git -C "$work/mainline" fetch --depth=1 https://android.googlesource.com/kernel/common f560422e05b78b2bd66b55ff70e3a4de104e0c65
+    "$PS4_PLATFORM/reproduce/product38/kernel.sh" "$work/mainline" "$fw" "$top" "$work/kernel"
+    cp "$work/kernel/staged/bzImage" "$work/kernel/staged/mwifiex.ko" \
+       "$work/kernel/staged/mwifiex_sdio.ko" "$work/kernel/staged/wifi-kernel.json" \
+       "$top/device/sony/ps4/kernel/prebuilt-7.3/"
+    kernel="$top/device/sony/ps4/kernel/prebuilt-7.3/bzImage"
+else
+    git init "$work/ack"
+    git -C "$work/ack" fetch --depth=1 https://android.googlesource.com/kernel/common 3938c8d97142d5cf31543aa96f864a2cf832dda0
+    "$kit/kernel.sh" "$work/ack" "$fw" "$top" "$work/kernel"
+    python3 -B "$kit/verify_kernel.py" "$work/kernel/out"
+    kernel="$work/kernel/out/arch/x86/boot/bzImage"
+fi
 PS4_KERNEL_SHA256=$(sha256sum "$kernel" | cut -d' ' -f1)
 export PS4_KERNEL_SHA256
 export PS4_R8_API37="$work/r8"
@@ -59,7 +73,11 @@ source "$work/venv/bin/activate"
 python3 -m pip install meson==1.12.1 Mako==1.4.3 MarkupSafe==3.0.4 packaging==26.4 ply==3.11 PyYAML==6.0.4
 export MESON="$work/venv/bin/meson"
 "$kit/build.sh" "$top" "$kernel" "$work/package"
-python3 -B "$PS4_PLATFORM/reproduce/product36/verify.py" "$top/out-ps4"
+if [[ "$version" == 38 ]]; then
+    python3 -B "$PS4_PLATFORM/tools/verify_product.py" "$top/out-ps4"
+else
+    python3 -B "$PS4_PLATFORM/reproduce/product36/verify.py" "$top/out-ps4"
+fi
 product="$top/out-ps4/target/product/ps4"
 ui=system/system_ext/priv-app/SystemUI/SystemUI.apk
 dump.erofs --cat --path="/$ui" "$product/system.img" | cmp - "$product/$ui"
