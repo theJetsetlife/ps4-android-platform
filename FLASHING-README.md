@@ -37,6 +37,14 @@ containing all the parts and scripts before selecting the SSD.
 sha256sum -c SHA256SUMS
 ```
 
+## First start
+
+The first start takes about 7 minutes. A still splash picture stays on the TV
+for most of that time while Android unpacks its system modules. It looks
+frozen, but it is not. **Do not switch the PS4 off.** An interrupted first
+start has to unpack the modules again. Wait at least 15 minutes before you
+treat it as a fault. Later restarts take under a minute.
+
 ## Capture kernel logs
 
 Connect the PS4 and computer by Ethernet to the same LAN. Confirm the console

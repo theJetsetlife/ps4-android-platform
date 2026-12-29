@@ -1,0 +1,148 @@
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/WindowManagerLockscreenVisibilityManager.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/WindowManagerLockscreenVisibilityManager.kt
+@@ -123,6 +123,9 @@
+     /** Params for the going away animation, including the callback to use once it is complete. */
+     private var goingAwayRemoteAnimationParams: SurfaceTransition.Params? = null
+ 
++    /** The last value passed to [setUsingGoingAwayRemoteAnimation]. */
++    private var isUsingGoingAwayRemoteAnimation = false
++
+     private val enableNewKeyguardShellTransitions: Boolean =
+         Flags.ensureKeyguardDoesTransitionStartingBugFix()
+ 
+@@ -202,6 +205,9 @@
+             reason = reason,
+             reshowIfAlreadyShowing = reshowIfAlreadyShowing,
+         )
++        if (!lockscreenShowing) {
++            endGoingAwayAnimationIfUnused()
++        }
+     }
+ 
+     /**
+@@ -267,6 +273,7 @@
+         val apps = params.apps
+         if (apps?.isNotEmpty() == true) {
+             keyguardSurfaceBehindAnimator.applyParamsToSurface(apps[0])
++            endGoingAwayAnimationIfUnused()
+         } else {
+             // Nothing to do here if we have no apps, end the animation, which will cancel it and WM
+             // will make *something* visible.
+@@ -276,6 +283,32 @@
+         return true
+     }
+ 
++    /**
++     * Ends the going away remote animation if the lockscreen is hidden and nothing uses the
++     * animation.
++     *
++     * [setUsingGoingAwayRemoteAnimation] ends it when a scene transition to Gone finishes. A scene
++     * that snaps to Gone, such as on boot with the lockscreen disabled, runs no transition. WM
++     * would then keep waiting for this animation, with the app behind the lockscreen not visible,
++     * until something else transitions to Gone.
++     *
++     * The check is posted, so that a transition that starts at the same time can report first that
++     * it uses the animation.
++     */
++    private fun endGoingAwayAnimationIfUnused() {
++        if (!SceneContainerFlag.isEnabled) return
++        executor.execute {
++            if (
++                goingAwayRemoteAnimationParams != null &&
++                    isLockscreenShowing == false &&
++                    !isUsingGoingAwayRemoteAnimation
++            ) {
++                Log.d(TAG, "Lockscreen is hidden and nothing uses the remote animation. Ending it.")
++                endKeyguardGoingAwayAnimation()
++            }
++        }
++    }
++
+     fun onKeyguardGoingAwayRemoteAnimationCancelled() {
+         // If WM cancelled the animation, we need to end immediately even if we're still using the
+         // animation.
+@@ -292,6 +325,7 @@
+      * animation running until the spring ends.
+      */
+     fun setUsingGoingAwayRemoteAnimation(usingTarget: Boolean) {
++        isUsingGoingAwayRemoteAnimation = usingTarget
+         if (!usingTarget) {
+             endKeyguardGoingAwayAnimation()
+         }
+--- a/packages/SystemUI/multivalentTests/src/com/android/systemui/keyguard/ui/binder/WindowManagerLockscreenVisibilityManagerTest.kt
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/keyguard/ui/binder/WindowManagerLockscreenVisibilityManagerTest.kt
+@@ -30,6 +30,7 @@
+ import com.android.systemui.SysuiTestCase
+ import com.android.systemui.deviceentry.domain.interactor.DeviceEntryInteractor
+ import com.android.systemui.flags.DisableSceneContainer
++import com.android.systemui.flags.EnableSceneContainer
+ import com.android.systemui.keyguard.WindowManagerLockscreenVisibilityManager
+ import com.android.systemui.keyguard.domain.interactor.KeyguardDismissTransitionInteractor
+ import com.android.systemui.keyguard.domain.interactor.KeyguardShowWhileAwakeInteractor
+@@ -313,6 +314,66 @@
+     }
+ 
+     @Test
++    @EnableSceneContainer
++    fun remoteAnimationFinished_ifSceneSnappedToGone() {
++        whenever(selectedUserInteractor.getSelectedUserId()).thenReturn(0)
++        underTest.setLockscreenShowing(true)
++        underTest.setUsingGoingAwayRemoteAnimation(false)
++        // Both change at once and no transition runs, so nothing reports the end of one.
++        underTest.setSurfaceBehindVisibility(true)
++        underTest.setLockscreenShowing(false)
++
++        val params = mock<Params>()
++        whenever(params.apps).thenReturn(arrayOf(mock<AnimatedSurface>()))
++        underTest.onKeyguardGoingAwayRemoteAnimationStart(params)
++        executor.runAllReady()
++
++        verify(params).invokeCallback()
++    }
++
++    @Test
++    @EnableSceneContainer
++    fun remoteAnimationFinished_ifSceneSnapsToGoneWhileItRuns() {
++        whenever(selectedUserInteractor.getSelectedUserId()).thenReturn(0)
++        underTest.setLockscreenShowing(true)
++        underTest.setUsingGoingAwayRemoteAnimation(false)
++        underTest.setSurfaceBehindVisibility(true)
++
++        val params = mock<Params>()
++        whenever(params.apps).thenReturn(arrayOf(mock<AnimatedSurface>()))
++        underTest.onKeyguardGoingAwayRemoteAnimationStart(params)
++        executor.runAllReady()
++        verify(params, never()).invokeCallback()
++
++        underTest.setLockscreenShowing(false)
++        executor.runAllReady()
++        verify(params).invokeCallback()
++    }
++
++    @Test
++    @EnableSceneContainer
++    fun remoteAnimationKeepsRunning_untilTransitionToGoneEnds() {
++        whenever(selectedUserInteractor.getSelectedUserId()).thenReturn(0)
++        underTest.setLockscreenShowing(true)
++        underTest.setSurfaceBehindVisibility(true)
++        underTest.setUsingGoingAwayRemoteAnimation(true)
++
++        val params = mock<Params>()
++        whenever(params.apps).thenReturn(arrayOf(mock<AnimatedSurface>()))
++        underTest.onKeyguardGoingAwayRemoteAnimationStart(params)
++        executor.runAllReady()
++        verify(params, never()).invokeCallback()
++
++        underTest.setLockscreenShowing(false)
++        executor.runAllReady()
++        verify(params, never()).invokeCallback()
++
++        underTest.setUsingGoingAwayRemoteAnimation(false)
++        executor.runAllReady()
++        verify(params).invokeCallback()
++    }
++
++    @Test
+     fun remoteAnimationNotInstantlyFinished_wmRequestsAnimationOnBoot() {
+         val mockedCallback = mock<IRemoteAnimationFinishedCallback>()
+ 

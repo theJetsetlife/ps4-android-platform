@@ -58,19 +58,44 @@ interrupted first start looks like a hang. Wait 15 minutes before collecting
 GBLOG. While Ethernet supplies internet access, Android leaves Wi-Fi enabled
 but unconnected.
 
+#### OTA from R5 to `ps4.r5.1.20261228` (CUH-1115A, Aeolia)
+
+`ps4.r5.1` is R5 with the lock screen fix and a regenerated vendor
+`build.prop`. The kernel is still #39. The PS4 took it from a local server
+through **Settings > System > System update** as a full OTA of 2,868,987,959 bytes
+with an unsigned development manifest.
+
+| Check | Result |
+|---|---|
+| Interrupted download | Resumed with HTTP Range after each lost connection |
+| Install to the inactive slot | `ErrorCode::kSuccess`, about 12 minutes |
+| Restart by the updater | kexec into slot `_b`, boot reason `reboot,ota` |
+| Verified boot and slot | Green, slot `_b` marked successful |
+| Build number | `ps4.r5.1.20261228` for system and vendor |
+| Lock screen after start | Going-away animation ended after 0.28 s, about 8 s before the fix |
+| Wi-Fi with Ethernet unplugged | Connected, internet reachable |
+| Cold start of R5 before the update | `boot_completed` after 39 s with Ethernet connected |
+
+The packed modules were not unpacked again. Their versions match R5.
+
 Open items:
 
+- Without an Ethernet carrier the kernel waits two minutes for the network
+  before the display starts. The loader passes `ip=` for netconsole, and the
+  kernel's IP autoconfiguration waits 120 s for a carrier by default. The
+  screen shows no progress during that time. Set `carrier_timeout` with `ip=`
+  in the loader and in `ps4-abl-kexec`.
+- Chrome stopped responding once in the first minutes after the update, while
+  the system was busy. It opened normally afterwards.
 - mwifiex repeats `CMD_RESP: cmd 0x23f error, result=0x2`. The cause is unknown.
 - Recorder exits with `Cannot start Recorder on unsupported device`. Calendar
   crashed once on the first start with a CalendarProvider permission denial.
 - The release loader's multicast netconsole did not reach a Wi-Fi receiver on
   the same network. GBLOG held the kernel log.
-- `ro.vendor.build.version.incremental` and the vendor fingerprint read
-  `ps4.belize3.20261228`. An earlier build in the same output directory wrote
-  the vendor `build.prop`, and the incremental build did not regenerate it. The
-  Wi-Fi modules, module blocklist, init script, supplicant overlay and fstab on
-  the console match this tree. Regenerate the file and check every partition's
-  build number before the next image.
+- The R5 image still reports `ps4.belize3.20261228` as its vendor build number.
+  An earlier build in the same output directory wrote the vendor `build.prop`,
+  and the incremental build did not regenerate it. `tools/verify_product.py`
+  now requires the vendor build number to match the system's.
 - PS4 Slim and Pro have not run #39.
 
 ### Stability audit — 2026-12-27

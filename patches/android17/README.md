@@ -58,6 +58,11 @@ Product 36 (superseding `ruby-37-launch.patch`) via `./reproduce/product38/apply
   `Nl80211Utils.createWiphyFeatures()` used the bit positions 29 and 30 as masks, so
   almost every driver looked able to scan with a random MAC address. The kernel refused
   each scan on the original PS4's Marvell card and Android listed no networks.
+- [systemui-lockscreen-snap-to-gone.patch](systemui-lockscreen-snap-to-gone.patch) (`frameworks/base`):
+  when the lock screen scene snaps to Gone at boot, no transition reports the end of the
+  going-away animation, so WindowManager keeps the app behind it hidden. SystemUI now ends
+  an animation that nothing uses. On the original PS4 the animation ended after
+  0.28 s instead of about 8 s (one start). Its unit tests have not been run.
 - [init-reboot-rescue-target.patch](init-reboot-rescue-target.patch) (`system/core`):
   handle `sys.powerctl=reboot,rescue` (`adb reboot rescue`) in `init/reboot.cpp` by
   writing `boot-rescue` into the BCB (`misc`) and transitioning through recovery via

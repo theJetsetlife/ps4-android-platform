@@ -339,6 +339,18 @@ class GraphicsProductTest(unittest.TestCase):
                 product.verify_vulkan_flags(Path("out"), cache)
 
 
+class BuildNumberTest(unittest.TestCase):
+    def test_vendor_label_matches_system(self):
+        system = "ro.system.build.version.incremental=ps4.new\n"
+        vendor = "ro.vendor.build.version.incremental=ps4.{}\n"
+        product.verify_build_number(system, vendor.format("new"))
+        for text in (vendor.format("old"), "", vendor.format("new") * 2):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                product.verify_build_number(system, text)
+        with self.assertRaises(ValueError):
+            product.verify_build_number("", "")
+
+
 class PropertyOverrideTest(unittest.TestCase):
     def test_later_partitions_keep_values(self):
         expected = {"ro.adb.secure": "1", "ro.build.type": "eng"}

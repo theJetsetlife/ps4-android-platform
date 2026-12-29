@@ -322,6 +322,16 @@ def verify_vendor_properties(path):
     verify_properties(path, VENDOR_PROPERTIES)
 
 
+def verify_build_number(system_text, vendor_text):
+    """Require the vendor label to match the system label.
+
+    Make does not regenerate vendor/build.prop when only BUILD_NUMBER changes."""
+    system = property_values(system_text, "ro.system.build.version.incremental")
+    vendor = property_values(vendor_text, "ro.vendor.build.version.incremental")
+    if len(system) != 1 or not system[0] or vendor != system:
+        raise ValueError(f"Stale vendor build number: system {system}, vendor {vendor}")
+
+
 def verify_system_properties(path, security_patch, adb_auth_required=False):
     verify_properties(path, system_properties(security_patch, adb_auth_required))
 
@@ -748,6 +758,8 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
     verify_vulkan_flags(out, product / "system/etc/aconfig_flags.pb")
     compare("vendor/build.prop")
     verify_vendor_properties(product / "system/vendor/build.prop")
+    verify_build_number((product / "system/build.prop").read_bytes().decode(),
+                        (product / "system/vendor/build.prop").read_bytes().decode())
     compare("apex/com.android.art.capex")
     for suffix in ("capex", "apex"):
         if erofs_lookup(image, f"/system/apex/com.android.art.debug.{suffix}"):

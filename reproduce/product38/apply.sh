@@ -27,6 +27,7 @@ apply_patch frameworks/base                       "$android/frameworks-base-nati
 apply_patch frameworks/base                       "$android/ruby-login-known-signer.patch"
 apply_patch frameworks/base                       "$android/ruby-desktop-drag-and-idesktopmode.patch"
 apply_patch frameworks/base                       "$android/ruby-desktop-clipdata-and-user-switcher.patch"
+apply_patch frameworks/base                       "$android/systemui-lockscreen-snap-to-gone.patch"
 apply_patch frameworks/libs/native_bridge_support "$android/native-bridge-libbinder-ndk-arm64.patch"
 apply_patch frameworks/libs/native_bridge_support "$android/native-bridge-libbinder-ndk-arm32.patch"
 apply_patch frameworks/libs/native_bridge_support "$android/berberis-vulkan-nullable-holder.patch"
