@@ -330,7 +330,9 @@ static const char *netconsole_arg(const char *target) {
 /*
  * Kernel ip= for recovery: Orbis's current IPv4 address and netmask, so
  * recovery's adbd (5555) and fastbootd (5554) are reachable where Orbis was.
- * Static, autoconf off (no DHCP wait); the LAN needs no gateway.
+ * Static, autoconf off (no DHCP wait); the LAN needs no gateway. Without a
+ * cable the kernel would wait 120 s for a link before it starts the display.
+ * The PS4's link comes up in about 4 s, so wait at most 5 s.
  */
 static const char *recovery_ip_arg(void) {
   static char arg[128];
@@ -348,7 +350,7 @@ static const char *recovery_ip_arg(void) {
     char as[16], ms[16];
     inet_ntop(AF_INET, &a, as, sizeof as);
     inet_ntop(AF_INET, &m, ms, sizeof ms);
-    snprintf(arg, sizeof arg, "ip=%s::0.0.0.0:%s::eth0:off", as, ms);
+    snprintf(arg, sizeof arg, "ip=%s::0.0.0.0:%s::eth0:off carrier_timeout=5", as, ms);
     log_klog("recovery network: %s (Orbis %s)", arg, i->ifa_name);
     break;
   }

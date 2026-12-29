@@ -1,0 +1,66 @@
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/recents/IRecentTasksListener.aidl
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/recents/IRecentTasksListener.aidl
+@@ -28,7 +28,7 @@
+     /**
+      * Called when the set of recent tasks change.
+      */
+-    void onRecentTasksChanged();
++    void onRecentTasksChanged(int updatedFlags);
+ 
+     /**
+      * Called when a running task appears.
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/recents/RecentTasksController.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/recents/RecentTasksController.java
+@@ -95,6 +95,12 @@
+         DesktopRepository.DeskChangeListener {
+     private static final String TAG = RecentTasksController.class.getSimpleName();
+ 
++    /**
++     * Ruby's launcher only reloads the taskbar when this message names a change it cares about, and
++     * reads a missing value as "nothing changed". Shell does not track what changed, so report all.
++     */
++    private static final int RECENT_TASKS_UPDATED_ALL = ~0;
++
+     // When the multiple desktops feature is disabled, all freeform tasks are lumped together into
+     // a single `GroupedTaskInfo` whose type is `TYPE_DESK`, and its `mDeskId` doesn't matter, so
+     // we pick the below arbitrary value.
+@@ -386,7 +392,7 @@
+             return;
+         }
+         try {
+-            mListener.onRecentTasksChanged();
++            mListener.onRecentTasksChanged(RECENT_TASKS_UPDATED_ALL);
+         } catch (RemoteException e) {
+             Slog.w(TAG, "Failed call notifyRecentTasksChanged", e);
+         }
+@@ -1058,8 +1064,8 @@
+                 IRecentTasksListener> mListener;
+         private final IRecentTasksListener mRecentTasksListener = new IRecentTasksListener.Stub() {
+             @Override
+-            public void onRecentTasksChanged() throws RemoteException {
+-                mListener.call(l -> l.onRecentTasksChanged());
++            public void onRecentTasksChanged(int updatedFlags) throws RemoteException {
++                mListener.call(l -> l.onRecentTasksChanged(updatedFlags));
+             }
+ 
+             @Override
+--- a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/recents/RecentTasksControllerTest.java
++++ b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/recents/RecentTasksControllerTest.java
+@@ -732,7 +732,7 @@
+     public void shellTopTaskTracker_onTaskStackChanged_expectNoRecentsChanged() throws Exception {
+         mRecentTasksControllerReal.registerRecentTasksListener(mRecentTasksListener);
+         mRecentTasksControllerReal.onTaskStackChanged();
+-        verify(mRecentTasksListener, never()).onRecentTasksChanged();
++        verify(mRecentTasksListener, never()).onRecentTasksChanged(anyInt());
+     }
+ 
+     @Test
+@@ -742,7 +742,7 @@
+         mRecentTasksControllerReal.registerRecentTasksListener(mRecentTasksListener);
+         RunningTaskInfo taskInfo = makeRunningTaskInfo(/* taskId= */10);
+         mRecentTasksControllerReal.onTaskRemoved(taskInfo);
+-        verify(mRecentTasksListener, never()).onRecentTasksChanged();
++        verify(mRecentTasksListener, never()).onRecentTasksChanged(anyInt());
+     }
+ 
+     @Test

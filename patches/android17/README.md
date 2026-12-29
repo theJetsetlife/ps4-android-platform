@@ -136,6 +136,17 @@ For another checkout, use `git apply --check` from frameworks/base before
 applying it. Run `atest WMShellUnitTests:GroupedTaskInfoTest` on Android.
 Check Home, the app drawer and recent tasks with the pinned Ruby APK.
 
+## Ruby taskbar window list
+
+[`ruby-taskbar-recent-tasks.patch`](ruby-taskbar-recent-tasks.patch) applies to
+`frameworks/base`. Ruby's `IRecentTasksListener.onRecentTasksChanged` takes an
+int of update flags, and the taskbar reloads its window list only when
+`flags & 9` is not zero. Android 17 sends no value, the launcher reads 0, and
+the taskbar keeps the list it loaded at sign-in: closed apps stay next to the
+divider and clicking them does nothing. The patch adds the argument and reports
+every flag. Launcher3 in AOSP implements the same interface and is not part of
+this product; a build that includes it needs the same argument there.
+
 ## Product 29 batteryless status bar
 
 Apply [the SystemUI patch](systemui-batteryless.patch) from frameworks/base

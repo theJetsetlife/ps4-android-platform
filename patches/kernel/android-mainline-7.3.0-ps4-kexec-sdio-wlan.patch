@@ -1,0 +1,150 @@
+ps4: quiesce SDIO Wi-Fi/BT and SDHCI and power off WLAN/BT on kexec
+
+On PS4 Fat (CUH-1115A, Aeolia), kexec restarts with Ethernet plugged in
+(Wi-Fi idle) succeeded consistently, while kexec restarts with Wi-Fi active
+(mwifiex_sdio on SDHCI 0000:00:14.3) powered the console off at the kexec
+jump (LED went blue -> blue+white -> power off).
+
+Unlike amdgpu, sky2, xhci-aeolia and aeolia_pcie, the SDIO Wi-Fi/BT stack
+had no kexec shutdown path:
+- mwifiex_sdio and btmrvl_sdio had no .shutdown hooks, leaving SDIO IRQs,
+  firmware commands and ADMA transactions active into device_shutdown().
+- sdhci-pci had no .shutdown hook, leaving SDHCI interrupts enabled and the
+  controller un-reset when pci_device_shutdown() cleared PCI Bus Master.
+- Linux-to-Linux kexec left the Marvell SD8897 BT/WLAN chip powered on
+  across the jump, whereas Orbis's ps4-kexec payload powers it off with
+  kern.wlanbt(0x2) before jumping.
+
+Wire up .shutdown on mwifiex_sdio and btmrvl_sdio, quiesce and reset
+sdhci-pci on PS4 kexec_in_progress, and send the ICC BT/WLAN power-off
+command (off = 2) at the start of aeolia_shutdown() and baikal_shutdown()
+before southbridge MSIs are disabled.
+
+--- a/drivers/bluetooth/btmrvl_sdio.c
++++ b/drivers/bluetooth/btmrvl_sdio.c
+@@ -1737,6 +1737,7 @@ static struct sdio_driver bt_mrvl_sdio = {
+ 	.id_table	= btmrvl_sdio_ids,
+ 	.probe		= btmrvl_sdio_probe,
+ 	.remove		= btmrvl_sdio_remove,
++	.shutdown	= btmrvl_sdio_remove,
+ 	.drv = {
+ 		.coredump = btmrvl_sdio_coredump,
+ 		.pm = &btmrvl_sdio_pm_ops,
+--- a/drivers/mmc/host/sdhci-pci-core.c
++++ b/drivers/mmc/host/sdhci-pci-core.c
+@@ -26,6 +26,10 @@
+ #include <linux/debugfs.h>
+ #include <linux/acpi.h>
+ #include <linux/dmi.h>
++#include <linux/kexec.h>
++#ifdef CONFIG_X86_PS4
++#include <asm/setup.h>
++#endif
+ 
+ #include <linux/mmc/host.h>
+ #include <linux/mmc/mmc.h>
+@@ -2469,11 +2473,40 @@ static void sdhci_pci_remove(struct pci_dev *pdev)
+ 		sdhci_pci_remove_slot(chip->slots[i]);
+ }
+ 
++static void sdhci_pci_shutdown(struct pci_dev *pdev)
++{
++#ifdef CONFIG_X86_PS4
++	if (kexec_in_progress &&
++	    boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4) {
++		struct sdhci_pci_chip *chip = pci_get_drvdata(pdev);
++		int i;
++
++		if (!chip)
++			return;
++		for (i = 0; i < chip->num_slots; i++) {
++			struct sdhci_pci_slot *slot = chip->slots[i];
++			struct sdhci_host *host;
++
++			if (!slot || !slot->host || !slot->host->ioaddr)
++				continue;
++			host = slot->host;
++			sdhci_writel(host, 0, SDHCI_INT_ENABLE);
++			sdhci_writel(host, 0, SDHCI_SIGNAL_ENABLE);
++			sdhci_writeb(host, SDHCI_RESET_ALL, SDHCI_SOFTWARE_RESET);
++			sdhci_readb(host, SDHCI_SOFTWARE_RESET);
++			if (host->irq > 0)
++				disable_irq_nosync(host->irq);
++		}
++	}
++#endif
++}
++
+ static struct pci_driver sdhci_driver = {
+ 	.name =		"sdhci-pci",
+ 	.id_table =	pci_ids,
+ 	.probe =	sdhci_pci_probe,
+ 	.remove =	sdhci_pci_remove,
++	.shutdown =	sdhci_pci_shutdown,
+ 	.driver =	{
+ 		.pm =   &sdhci_pci_pm_ops,
+ 		.probe_type = PROBE_PREFER_ASYNCHRONOUS,
+--- a/drivers/net/wireless/marvell/mwifiex/sdio.c
++++ b/drivers/net/wireless/marvell/mwifiex/sdio.c
+@@ -989,6 +989,7 @@ static struct sdio_driver mwifiex_sdio = {
+ 	.id_table = mwifiex_ids,
+ 	.probe = mwifiex_sdio_probe,
+ 	.remove = mwifiex_sdio_remove,
++	.shutdown = mwifiex_sdio_remove,
+ 	.drv = {
+ 		.coredump = mwifiex_sdio_coredump,
+ 		.pm = &mwifiex_sdio_pm_ops,
+--- a/drivers/ps4/ps4sb.h
++++ b/drivers/ps4/ps4sb.h
+@@ -139,6 +139,7 @@ int ps4sb_uart_init(struct ps4sb_dev *sc);
+ void ps4sb_uart_remove(struct ps4sb_dev *sc);
+ int ps4sb_icc_init(struct ps4sb_dev *sc);
+ void ps4sb_icc_remove(struct ps4sb_dev *sc);
++void ps4sb_icc_wlan_power_off(void);
+ #ifdef CONFIG_PM
+ void ps4sb_uart_suspend(struct ps4sb_dev *sc, pm_message_t state);
+ void ps4sb_uart_resume(struct ps4sb_dev *sc);
+--- a/drivers/ps4/sb-aeolia.c
++++ b/drivers/ps4/sb-aeolia.c
+@@ -676,6 +676,7 @@ static void aeolia_shutdown(struct pci_dev *dev)
+ 
+ 	if (!kexec_in_progress || !sc || !sc->bar4)
+ 		return;
++	ps4sb_icc_wlan_power_off();
+ 	for (func = 0; func < 8; func++)
+ 		glue_write32(sc, AEOLIA_REG_MSI_MASK(func), 0);
+ 	glue_clear_mask(sc, AEOLIA_REG_MSI_CONTROL, AEOLIA_REG_MSI_CONTROL_ENABLE);
+--- a/drivers/ps4/sb-baikal.c
++++ b/drivers/ps4/sb-baikal.c
+@@ -521,6 +521,7 @@ static void baikal_shutdown(struct pci_dev *dev)
+ 	if (!kexec_in_progress || !sc)
+ 		return;
+ 
++	ps4sb_icc_wlan_power_off();
+ 	for (func = 0; func < BAIKAL_NUM_FUNCS; func++) {
+ 		struct pci_dev *fn = get_baikal_device(sc, func);
+ 
+--- a/drivers/ps4/sb-icc.c
++++ b/drivers/ps4/sb-icc.c
+@@ -460,6 +460,21 @@ static void icc_wlan_power_cycle(void)
+ 		pr_info("icc: BT/WLAN power cycled\n");
+ }
+ 
++/*
++ * Power off the BT/WLAN chip before a Linux-to-Linux kexec jump, matching
++ * Orbis's kexec payload (kern.wlanbt(0x2)). Must be called while ICC IRQs
++ * are still enabled (before aeolia_shutdown / baikal_shutdown disables MSIs).
++ */
++void ps4sb_icc_wlan_power_off(void)
++{
++	static const u8 off = 2;
++	u8 resp[20];
++
++	if (!READ_ONCE(icc_sc))
++		return;
++	ps4sb_icc_cmd(5, 0, &off, sizeof(off), resp, sizeof(resp));
++}
++
+ #define ICC_LED_CONFIG(blue, white) {		\
+ 		2, 1, 0, 0,			\
+ 			0x10, 1,		\

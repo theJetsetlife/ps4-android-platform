@@ -115,6 +115,13 @@ def main():
     ap.add_argument("--full-ota", type=Path, help="Prebuilt full OTA zip (with --manifest-only)")
     ap.add_argument("--inc-ota", type=Path, action="append", default=[],
                     help="Prebuilt incremental OTA zip paired with --prev-target-files")
+    ap.add_argument("--loader-elf", type=Path,
+                    help="Matching googlebook-loader.elf payload to include in the signed manifest")
+    ap.add_argument("--loader-internal-path",
+                    default="/data/nexHEN/payloads/googlebook-loader.elf",
+                    help="Target path on the PS4 internal HDD for googlebook-loader.elf")
+    ap.add_argument("--gdrive-loader-id",
+                    help="Optional Google Drive file ID for googlebook-loader.elf")
     args = ap.parse_args()
 
     out_dir = args.out_dir.resolve()
@@ -217,6 +224,22 @@ def main():
         },
         "incremental_packages": inc_entries,
     }
+    if args.loader_elf:
+        loader_src = args.loader_elf.resolve()
+        if not loader_src.is_file():
+            sys.exit(f"Missing --loader-elf: {loader_src}")
+        if loader_src.read_bytes()[:4] != b"\x7fELF":
+            sys.exit(f"--loader-elf is not an ELF binary: {loader_src}")
+        loader_dst = out_dir / loader_src.name
+        if loader_src != loader_dst:
+            loader_dst.write_bytes(loader_src.read_bytes())
+        payload_obj["loader_payload"] = {
+            "filename": loader_dst.name,
+            "size_bytes": loader_dst.stat().st_size,
+            "sha256": sha256_file(loader_dst),
+            "urls": build_urls(loader_dst.name, args.ia_item, args.mirror, args.gdrive_loader_id),
+            "internal_path": args.loader_internal_path,
+        }
     payload_str = json.dumps(payload_obj, sort_keys=True, separators=(",", ":"))
     mf_key = (args.keys_dir.resolve() / "manifest_rsa4096.pem") if args.keys_dir else None
     sig_alg, sig_b64 = sign_manifest_payload(payload_str, mf_key if (mf_key and mf_key.exists()) else None)
@@ -231,6 +254,9 @@ def main():
     print(f"Release manifest written: {manifest_path}")
     print(f"  Full OTA: {full_ota.name} ({full_ota.stat().st_size} bytes, sha256={payload_obj['full_package']['sha256']})")
     print(f"  Incremental OTAs: {len(inc_entries)}")
+    if "loader_payload" in payload_obj:
+        lp = payload_obj["loader_payload"]
+        print(f"  Loader ELF: {lp['filename']} ({lp['size_bytes']} bytes, sha256={lp['sha256']}, internal={lp['internal_path']})")
 
 
 if __name__ == "__main__":

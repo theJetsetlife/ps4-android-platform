@@ -760,7 +760,10 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
     verify_vendor_properties(product / "system/vendor/build.prop")
     verify_build_number((product / "system/build.prop").read_bytes().decode(),
                         (product / "system/vendor/build.prop").read_bytes().decode())
-    compare("apex/com.android.art.capex")
+    compare("apex/com.android.art.apex")
+    packed_modules = sorted(path.name for path in (product / "system/apex").glob("*.capex"))
+    if packed_modules:
+        raise ValueError("Compressed modules slow the first start: " + ", ".join(packed_modules))
     for suffix in ("capex", "apex"):
         if erofs_lookup(image, f"/system/apex/com.android.art.debug.{suffix}"):
             raise ValueError("Unexpected debug ART APEX in the PS4 image")

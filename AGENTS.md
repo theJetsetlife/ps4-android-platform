@@ -56,7 +56,7 @@ Follow the authoritative gates in [requests.md §7](requests.md#7-kernel-boot-an
 - Gate 1 covers independent native Kbuild. Validate the resolved configuration with the existing fragment checker before compiling. Ruby Desktop and the PS4 boot contract do not gate kernel work.
 - Gate 2 uses actual Android product builds for verification during integration. Verify Ruby integration, kernel handoff and the PS4 packaging contract before accepting the product. Physical deployment requires separate explicit authorization.
 
-## PS4 reboots
+## PS4 reboots and ELF loader (`googlebook-loader.elf`)
 
 A PS4 hardware reset only returns to the PS4 system software. Every Android
 reboot must be a kexec hand-off through `ps4-abl-kexec`; never cause a
@@ -64,6 +64,19 @@ hardware reset. Before sending any reboot to a console, prove the kernel is
 loaded (`/sys/kernel/kexec_loaded` is `1`, and netconsole shows ps4-abl's
 load line). The current state and next checks are in
 [docs/HANDOFF.md](docs/HANDOFF.md).
+
+Always account for `googlebook-loader.elf` (`payload/googlebook-loader-elf`)
+when planning or shipping updates:
+- **Whole-SSD releases:** Rebuild `googlebook-loader.elf` whenever `ps4-abl`,
+  `abl_orbis.c`, boot arguments, AVB keys, or kexec handoff code change, and
+  ship the matching ELF and checksum with the release. Never pair a new release
+  with an older loader binary.
+- **OTA updates:** An OTA updates Android partitions on the SSD, not the
+  `googlebook-loader.elf` installed on the PS4. Every OTA must stay cold-boot
+  compatible with previously shipped loaders; if an update adds cold-boot
+  changes in `googlebook-loader.elf`, rebuild it, update the test console's
+  copy before testing cold boots, and tell users when they need to update the
+  ELF loader.
 
 ## Boot evidence & public upload policy
 

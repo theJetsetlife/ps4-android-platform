@@ -45,6 +45,23 @@ public final class OtaManifest {
         }
     }
 
+    public static final class LoaderPayloadSpec {
+        public final String filename;
+        public final long sizeBytes;
+        public final String sha256;
+        public final List<String> urls;
+        public final String internalPath;
+
+        public LoaderPayloadSpec(String filename, long sizeBytes, String sha256,
+                List<String> urls, String internalPath) {
+            this.filename = filename;
+            this.sizeBytes = sizeBytes;
+            this.sha256 = sha256;
+            this.urls = urls;
+            this.internalPath = internalPath;
+        }
+    }
+
     public final int schemaVersion;
     public final String channel;
     public final long sequence;
@@ -59,12 +76,13 @@ public final class OtaManifest {
     public final String releaseNotes;
     public final PackageSpec fullPackage;
     public final List<PackageSpec> incrementalPackages;
+    public final LoaderPayloadSpec loaderPayload;
 
     private OtaManifest(int schemaVersion, String channel, long sequence,
             String releaseVersion, String buildDisplay, String buildFingerprint,
             long buildUtc, String securityPatch, String device, String product,
             String abi, String releaseNotes, PackageSpec fullPackage,
-            List<PackageSpec> incrementalPackages) {
+            List<PackageSpec> incrementalPackages, LoaderPayloadSpec loaderPayload) {
         this.schemaVersion = schemaVersion;
         this.channel = channel;
         this.sequence = sequence;
@@ -79,6 +97,7 @@ public final class OtaManifest {
         this.releaseNotes = releaseNotes;
         this.fullPackage = fullPackage;
         this.incrementalPackages = incrementalPackages;
+        this.loaderPayload = loaderPayload;
     }
 
     public static OtaManifest parseAndVerify(String envelopeJson, String pubkeyPem,
@@ -148,6 +167,18 @@ public final class OtaManifest {
                 incs.add(parsePkg(incArr.getJSONObject(i), true));
             }
         }
+        LoaderPayloadSpec loader = null;
+        JSONObject loaderObj = p.optJSONObject("loader_payload");
+        if (loaderObj != null) {
+            PackageSpec lp = parsePkg(loaderObj, false);
+            String internalPath = loaderObj.optString("internal_path",
+                    "/data/nexHEN/payloads/googlebook-loader.elf");
+            if (!internalPath.startsWith("/")) {
+                throw new JSONException("Invalid loader_payload internal_path: " + internalPath);
+            }
+            loader = new LoaderPayloadSpec(lp.filename, lp.sizeBytes, lp.sha256,
+                    lp.urls, internalPath);
+        }
 
         return new OtaManifest(
                 schema,
@@ -163,7 +194,8 @@ public final class OtaManifest {
                 abi,
                 p.optString("release_notes", ""),
                 full,
-                incs);
+                incs,
+                loader);
     }
 
     public boolean isNewerThanInstalled() {

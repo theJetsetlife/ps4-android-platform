@@ -12,3 +12,11 @@ index 20556db3bed4..b68900041a33 100644
      <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS_FULL" />
  
      <!-- Allows interaction across profiles in the same profile group. -->
+--- a/core/res/res/values/ps4_ruby.xml
++++ b/core/res/res/values/ps4_ruby.xml
+@@ -1,4 +1,5 @@
+ <resources>
+     <bool name="config_enableSurfaceShadow">true</bool>
+     <bool name="config_freshStartOnReboot">true</bool>
++    <string-array name="config_ps4RubyLoginKnownSigners" translatable="false" />
+ </resources>

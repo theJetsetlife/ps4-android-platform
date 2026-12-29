@@ -108,6 +108,20 @@ Open items:
   now requires the vendor build number to match the system's.
 - PS4 Slim and Pro have not run #39.
 
+**Standing rule — ELF loader (`googlebook-loader.elf`) and updates:**
+Every release and OTA must account for `googlebook-loader.elf`
+(`payload/googlebook-loader-elf`). Until internal payload updating is
+implemented, OTAs update the SSD partitions only, not the ELF payload on the
+PS4. Always keep OTAs cold-boot compatible with previously shipped loaders,
+rebuild `googlebook-loader.elf` whenever `ps4-abl` / `abl_orbis.c` / boot args /
+AVB keys / kexec handoff code change, ship the matching ELF with every whole-SSD
+release, and note in release/OTA notes when users should update their ELF loader
+on the PS4. Planned OTA capability (specified): support the console's EAP HDD
+key (`/sys/firmware/ps4/eap_hdd_key`, injected by `ps4-kexec-common`) to safely
+overwrite the internal `googlebook-loader.elf` payload on the PS4's internal HDD
+during updates (requires verifying UFS2 write safety and preserving the key
+securely without ever logging or leaking it).
+
 ### Stability audit — 2026-12-27
 
 The initial audit examined kernel build `#32`, SHA-256

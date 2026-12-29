@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">System update</string>
-    <string name="default_ota_endpoint" translatable="false">https://archive.org/download/ps4-android17-ota/manifest-%s.json</string>
-    <string name="ota_manifest_pubkey_pem" translatable="false"></string>
+    <string name="default_ota_endpoint" translatable="false">https://pub-60220a27808e43909522d135dbda2e29.r2.dev/manifest-%s.json</string>
+    <string name="ota_manifest_pubkey_pem" translatable="false">-----BEGIN PUBLIC KEY----- MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEApS7qTUD2LV4bHO3omYDL YiaZuCs+/XN1r6nq/mnVvjVtTWbBfodMkZpMydFjeMV0VBczeFt6i3vmzy9hcdb+ E+0pQng5Tm6zth/nl8IOevlGsDQhgHzIPqMs2e2ER0cmBdBayJC1+rdfB3eXHhnG ovqB0opoxRpW8ByG0m3yqLyn+551H5nrmHC+MGwzHim1KOYFJEd7+GeodW6SkMnG eE5aDdEefPvhv558eq4+W/x6BleQTr6SixvBZ+IaytJemAOr837u1IPN3WxNQd2D dXzOoN3YkL8ZfKzLiwdjcA06/SSWwt8ZsJct1SPme7+NixrpPhda9BgFJGsxr7+J Rdc/eA9MV5V7WL3TxFqadGvEvBzmDCiSSAGh9flcv4m+2ccZ87/PyvMQ1RnLSgqZ PzfpMUmzKrfVuMnNXsKaAtr0yghUUHp900QkR7JBo/IAwObOGGfj0gHdhua4upoY 8/+2N6zXm87NCYiSVzWLsmKtIlI2wx0pkynEc6y1ZKGpyuv68i37+9FV0u1KgcKS PG/3cZWqLlWD9GdgIlcPGCRa/HNDdm18Nb/bQIn+IOJ8JIrux5xb0U8CE3hqfT5W wdu1YhsoKt/kTkT3zhWqvR1IBUm/Z9AfgPADDWIJ//i8HIRJx9thT/LXI2azctAv GIV0+yOSQVFRQMczntqidoUCAwEAAQ== -----END PUBLIC KEY-----</string>
 </resources>

@@ -31,6 +31,23 @@
    `frameworks-base-native-services-host-abi.patch`, `native-bridge-libbinder-ndk-arm64.patch`),
    Play Store `arm64-v8a` Minecraft Bedrock installed and ran smoothly on the PS4 Slim.
 
+## Taskbar in ps4.r5.2
+
+Two reports from the Fat on ps4.r5.1, compared with the Ruby launcher's DEX:
+
+- Closed apps stayed in the taskbar and could not be opened or closed. The
+  launcher's list held four windows that no longer existed. Cause and fix:
+  [`ruby-taskbar-recent-tasks.patch`](../patches/android17/ruby-taskbar-recent-tasks.patch).
+  Physically validated on the Fat CUH-1115A on `ps4.r5.2.20261228`: the operator
+  confirmed the taskbar works.
+- The desktop switcher was missing. It is enabled, and the launcher shows it
+  only when there are two or more desktops. After `wm shell desktopmode
+  createDesk 0` the launcher reported it as shown.
+
+Still open: Ruby's `moveToDesk` (16), `onSplitSelectionActive` (13) and
+`setTaskbarIconPositionLocator` (20) on `IDesktopMode` are accepted and ignored,
+and `IBubbles` 18 to 20 do not exist in Android 17.
+
 ## App drawer on Product 36
 
 On the Slim, Quickstep logged a launch tap for Settings, resolved the

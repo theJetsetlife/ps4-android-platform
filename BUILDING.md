@@ -98,6 +98,20 @@ pass used the verified NVMe output mapping and read-only legacy binds. The
 [handoff](docs/HANDOFF.md#current-checkpoint) records the exact commands,
 output mapping, offline findings and validation.
 
+## Storage layout
+
+Measured on 2026-12-29 on a 477 GiB NVMe drive with 121 GiB free:
+
+| Item | Size | Location |
+| --- | --- | --- |
+| Android 17 source, without `.repo`, outputs and release staging | about 109 GiB | HDD |
+| `.repo` | 121 GiB | HDD |
+| Build output (`out-ps4`) | 137 GiB | NVMe |
+
+Keep the source on the HDD and the output on the NVMe. The source alone would
+leave about 12 GiB free, too little for a build and its packaging. Moving it
+needs roughly 100 GiB more free space; `.repo` can stay on the HDD.
+
 ## NVMe resume
 
 The [current checkpoint](docs/HANDOFF.md#current-checkpoint) records the

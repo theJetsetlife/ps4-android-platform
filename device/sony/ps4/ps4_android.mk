@@ -261,9 +261,13 @@ PRODUCT_SYSTEM_PROPERTIES += ro.config.batteryless=true
 # apexd would map each installed module out of the userdata partition with
 # device-mapper. /data is mounted straight from that partition, so the kernel
 # refuses ("device busy") and no module update installs. Without this it copies
-# modules to /data/apex. The image's compressed modules already rule out the
-# single-pass start that the mapping would allow.
+# modules to /data/apex. It also rules out the single-pass start that the
+# mapping would allow.
 PRODUCT_SYSTEM_PROPERTIES += apexd.config.use_fiemap=false
+# apexd unpacks compressed modules into /data on the first start. On a USB SSD
+# that took 3.5 minutes with only the boot splash on the screen. Unpacked modules
+# add 247 MB to the system partition.
+PRODUCT_COMPRESSED_APEX := false
 
 # Eng and userdebug bring-up images use unauthenticated TCP ADB by default so a
 # tester never has to hold or share a private host key. User builds require

@@ -193,10 +193,11 @@ new slot fails verification or crashes 7 times without marking successful,
 registers `android.settings.SYSTEM_UPDATE_SETTINGS` so **Settings → System →
 System update** launches it natively.
 
-External hosting — primary on Internet Archive under `@android-ota-updates`
-(`https://archive.org/details/@android-ota-updates`, default endpoint
-`https://archive.org/download/ps4-android17-ota/manifest-%s.json`), with
-optional fallback mirrors on a public Google Drive `OTA` folder
+External hosting — primary on Cloudflare R2 (default endpoint
+`https://pub-60220a27808e43909522d135dbda2e29.r2.dev/manifest-%s.json`). Only an OTA that passed on a console is uploaded,
+and the bucket holds one full OTA at a time, so remove the old package before
+uploading the next. Store it as Standard: the free allowance does not cover
+Infrequent Access. Optional fallback mirrors on a public Google Drive `OTA` folder
 (`--gdrive-full-id` / `--gdrive-inc-id`, normalized to
 `https://drive.usercontent.google.com/download?id=<ID>&export=download&confirm=t`
 with `text/html` quota/interstitial rejection) — is treated as **untrusted

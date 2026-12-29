@@ -3,6 +3,7 @@ package com.ps4.android.updater;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.LocalServerSocket;
 import android.os.Build;
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -86,6 +87,11 @@ public final class OtaUpdateManager {
     private volatile File mActivePackageFile;
     private volatile boolean mEngineSuspended = false;
     private boolean mOperationActive;
+    // Every Android user runs its own updater process, but all of them write to
+    // /data/ota_package and share one update_engine. Only one process can bind
+    // this abstract socket name, and the kernel frees it if that process dies.
+    private static final String SESSION_LOCK_NAME = "com.ps4.android.updater.session";
+    private LocalServerSocket mSessionLock;
     private volatile boolean mEngineApplyStarted;
     // Both the downloader and UpdateEngine can report progress more often than
     // the UI can draw. Cap progress notifications to four per second.
@@ -184,6 +190,7 @@ public final class OtaUpdateManager {
                         mEngineSuspended = false;
                         mEngineApplyStarted = false;
                         mOperationActive = false;
+                        releaseSessionLocked();
                     }
                     notifyListeners();
                 }
@@ -226,6 +233,7 @@ public final class OtaUpdateManager {
 
     private boolean beginOperation(State initialState, String statusMessage,
             State... allowedStates) {
+        boolean refused = false;
         synchronized (mOperationLock) {
             if (mOperationActive) {
                 return false;
@@ -240,16 +248,49 @@ public final class OtaUpdateManager {
             if (!allowed) {
                 return false;
             }
-            mOperationActive = true;
-            mEngineApplyStarted = false;
-            mPauseRequested.set(false);
-            mCancelRequested.set(false);
-            mState = initialState;
-            mLastError = "";
-            mStatusMessage = statusMessage;
+            if (initialState != State.CHECKING && !acquireSessionLocked()) {
+                mLastError = "Another update session is already running on this device.";
+                mStatusMessage = mLastError;
+                refused = true;
+            } else {
+                mOperationActive = true;
+                mEngineApplyStarted = false;
+                mPauseRequested.set(false);
+                mCancelRequested.set(false);
+                mState = initialState;
+                mLastError = "";
+                mStatusMessage = statusMessage;
+            }
         }
         notifyListeners();
-        return true;
+        return !refused;
+    }
+
+    /** Takes the device-wide update session. Call with mOperationLock held. */
+    private boolean acquireSessionLocked() {
+        if (mSessionLock != null) {
+            return true;
+        }
+        try {
+            mSessionLock = new LocalServerSocket(SESSION_LOCK_NAME);
+            return true;
+        } catch (java.io.IOException e) {
+            Log.w(TAG, "Update session is held by another process: " + e.getMessage());
+            return false;
+        }
+    }
+
+    /** Releases the device-wide update session. Call with mOperationLock held. */
+    private void releaseSessionLocked() {
+        if (mSessionLock == null) {
+            return;
+        }
+        try {
+            mSessionLock.close();
+        } catch (java.io.IOException e) {
+            Log.w(TAG, "Could not close the update session: " + e.getMessage());
+        }
+        mSessionLock = null;
     }
 
     private void finishOperation() {
@@ -257,6 +298,10 @@ public final class OtaUpdateManager {
             mEngineApplyStarted = false;
             mEngineSuspended = false;
             mOperationActive = false;
+            // A paused download still owns its partial file.
+            if (mState != State.PAUSED) {
+                releaseSessionLocked();
+            }
         }
     }
 
@@ -433,6 +478,9 @@ public final class OtaUpdateManager {
                 // update_engine runs without CAP_DAC_READ_SEARCH/CAP_DAC_OVERRIDE, so the
                 // downloaded OTA package must be world-readable (0644) for file:// ingestion.
                 dest.setReadable(true, false);
+                if (manifest.loaderPayload != null) {
+                    stageLoaderPayloadInternal(otaDir, manifest.loaderPayload);
+                }
                 applyLocalOtaFileInternal(dest);
                 engineApplyAccepted = true;
             } catch (Exception e) {
@@ -506,6 +554,41 @@ public final class OtaUpdateManager {
         }
         notifyListeners();
         return false;
+    }
+
+    private void stageLoaderPayloadInternal(File otaDir, OtaManifest.LoaderPayloadSpec lp)
+            throws Exception {
+        mStatusMessage = "Downloading matching ELF loader (" + lp.filename + ")...";
+        notifyListeners();
+        File pending = new File(otaDir, "googlebook-loader.elf.pending");
+        ResumableDownloader.downloadWithFallback(
+                lp.urls, pending, lp.sizeBytes, lp.sha256,
+                mPauseRequested, mCancelRequested, (done, total) -> {});
+        if (mCancelRequested.get() || mPauseRequested.get()) {
+            throw new java.io.IOException("Loader download interrupted");
+        }
+        byte[] magic = new byte[4];
+        try (java.io.FileInputStream fis = new java.io.FileInputStream(pending)) {
+            if (fis.read(magic) != 4 || magic[0] != 0x7f || magic[1] != 'E'
+                    || magic[2] != 'L' || magic[3] != 'F') {
+                pending.delete();
+                throw new SecurityException("Downloaded loader payload is not a valid ELF binary");
+            }
+        }
+        pending.setReadable(true, false);
+        File shaFile = new File(otaDir, "googlebook-loader.elf.sha256");
+        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(shaFile)) {
+            fos.write((lp.sha256 + "  " + lp.filename + "\n")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        shaFile.setReadable(true, false);
+        File targetFile = new File(otaDir, "googlebook-loader.elf.target");
+        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(targetFile)) {
+            fos.write((lp.internalPath + "\n")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        targetFile.setReadable(true, false);
+        Log.i(TAG, "Staged verified ELF loader " + lp.filename + " for " + lp.internalPath);
     }
 
     private void applyLocalOtaFileInternal(File zipFile) throws Exception {

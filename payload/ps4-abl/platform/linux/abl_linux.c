@@ -17,9 +17,9 @@
  *
  * A power-off sent straight to sys.powerctl ("reboot -p") cannot be told
  * apart and loads a kernel too; the kernel's power-off path never executes
- * it. On any failure nothing is loaded and
- * the reason goes to the kernel log: the restart then resets the console
- * into the PS4 system, where the payload stops with the same reason.
+ * it. On any failure nothing is loaded and the reason goes to the kernel
+ * log. If init still requests a restart, the Product38 restart hook reports
+ * that no kernel was loaded and halts; it does not reset into the PS4 system.
  *
  *   ps4-abl-kexec <sys.shutdown.requested>    load for this reboot (empty: reboot)
  *   ps4-abl-kexec --mark-successful          Android booted: mark the slot good
@@ -317,6 +317,131 @@ static char *cmdline_word(const char *cl, const char *name) {
   return NULL;
 }
 
+/*
+ * The ip= word with a short wait for the network link. Loaders before
+ * ps4.r5.2 pass ip= alone, and the kernel then waits 120 s for a link before
+ * it starts the display when no cable is connected.
+ */
+static char *ip_with_timeout(const char *cl) {
+  char *ip = cmdline_word(cl, "ip"), *s = NULL;
+  if (ip && asprintf(&s, "%s carrier_timeout=5", ip) < 0)
+    s = NULL;
+  if (!s)
+    return ip;
+  free(ip);
+  return s;
+}
+
+/* ------------------------------------------------------------------ */
+/* EAP HDD key RAM-only preservation across kexec                      */
+/* ------------------------------------------------------------------ */
+
+#define EAP_KEY_SIZE 32
+#define EAP_KEY_SYSFS "/sys/firmware/ps4/eap_hdd_key"
+#define EAP_KEY_RAM   "/dev/ps4_eap_hdd_key"
+
+static void wipe_bytes(void *p, size_t n) {
+  volatile uint8_t *v = (volatile uint8_t *)p;
+  while (n--)
+    *v++ = 0;
+}
+
+static int read_exact_key(const char *path, uint8_t key[EAP_KEY_SIZE]) {
+  int fd = open(path, O_RDONLY | O_CLOEXEC);
+  if (fd < 0)
+    return -1;
+  size_t got = 0;
+  while (got < EAP_KEY_SIZE) {
+    ssize_t n = read(fd, key + got, EAP_KEY_SIZE - got);
+    if (n <= 0) {
+      close(fd);
+      wipe_bytes(key, EAP_KEY_SIZE);
+      return -1;
+    }
+    got += (size_t)n;
+  }
+  close(fd);
+  return 0;
+}
+
+/*
+ * Move the 32-byte PS4 EAP HDD key from samu_eap's 300 s read-once sysfs node
+ * into a RAM-only 0400 root file in /dev so it remains available for OTA
+ * internal-payload operations and kexec handoff. Never logged or persisted.
+ */
+static int capture_eap_key(void) {
+  uint8_t key[EAP_KEY_SIZE];
+  if (access(EAP_KEY_RAM, R_OK) == 0)
+    return 0;
+  if (read_exact_key(EAP_KEY_SYSFS, key) != 0)
+    return 0; /* Not present (e.g., QEMU or key already consumed). */
+  int fd = open(EAP_KEY_RAM, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0400);
+  if (fd < 0) {
+    wipe_bytes(key, sizeof key);
+    return 1;
+  }
+  int err = io_all(fd, 1, 0, key, sizeof key);
+  close(fd);
+  wipe_bytes(key, sizeof key);
+  if (err) {
+    unlink(EAP_KEY_RAM);
+    return 1;
+  }
+  log_info("eap: captured console HDD key in RAM");
+  return 0;
+}
+
+static int cpio_write_entry(int fd, uint64_t *off, unsigned ino, unsigned mode,
+                            const char *name, const void *data, size_t dlen) {
+  static const uint8_t zeros[4] = {0, 0, 0, 0};
+  size_t nlen = strlen(name) + 1;
+  char hdr[111];
+  snprintf(hdr, sizeof hdr,
+           "070701%08X%08X%08X%08X%08X%08X%08X%08X%08X%08X%08X%08X%08X",
+           ino, mode, 0u, 0u, (mode & 0040000u) ? 2u : 1u, 0u,
+           (unsigned)dlen, 0u, 0u, 0u, 0u, (unsigned)nlen, 0u);
+  if (io_all(fd, 1, *off, (uint8_t *)hdr, 110))
+    return -1;
+  *off += 110;
+  if (io_all(fd, 1, *off, (uint8_t *)name, nlen))
+    return -1;
+  *off += nlen;
+  size_t pad = (4 - (*off & 3)) & 3;
+  if (pad && io_all(fd, 1, *off, (uint8_t *)zeros, pad))
+    return -1;
+  *off += pad;
+  if (dlen) {
+    if (io_all(fd, 1, *off, (uint8_t *)data, dlen))
+      return -1;
+    *off += dlen;
+    pad = (4 - (*off & 3)) & 3;
+    if (pad && io_all(fd, 1, *off, (uint8_t *)zeros, pad))
+      return -1;
+    *off += pad;
+  }
+  return 0;
+}
+
+static void maybe_append_eap_cpio(int ifd, size_t initrd_size) {
+  uint8_t key[EAP_KEY_SIZE];
+  if (read_exact_key(EAP_KEY_RAM, key) != 0 &&
+      read_exact_key(EAP_KEY_SYSFS, key) != 0)
+    return;
+  uint64_t off = initrd_size;
+  static const uint8_t zeros[4] = {0, 0, 0, 0};
+  size_t pad = (4 - (off & 3)) & 3;
+  int ok = (!pad || io_all(ifd, 1, off, (uint8_t *)zeros, pad) == 0);
+  off += pad;
+  if (ok)
+    ok = (cpio_write_entry(ifd, &off, 1001, 0040700, "key", NULL, 0) == 0 &&
+          cpio_write_entry(ifd, &off, 1002, 0100400, "key/eap_hdd_key.bin",
+                           key, sizeof key) == 0 &&
+          cpio_write_entry(ifd, &off, 0, 0, "TRAILER!!!", NULL, 0) == 0);
+  wipe_bytes(key, sizeof key);
+  if (ok)
+    log_info("eap: carried console HDD key into next initrd");
+}
+
 /* ------------------------------------------------------------------ */
 /* kexec                                                               */
 /* ------------------------------------------------------------------ */
@@ -340,6 +465,8 @@ static int kexec_load_boot(const struct abl_boot *b) {
     stop("STOP: cannot stage the kernel in memory: %s", strerror(errno));
     return -1;
   }
+  if (ifd >= 0)
+    maybe_append_eap_cpio(ifd, b->initrd_size);
   unsigned long flags = b->initrd_size ? 0 : KEXEC_FILE_NO_INITRAMFS;
   long r = syscall(SYS_kexec_file_load, kfd, ifd, strlen(b->cmdline) + 1, b->cmdline, flags);
   int err = errno;
@@ -424,7 +551,7 @@ static void release(void) {
 
 int main(int argc, char **argv) {
   const char *request = NULL, *dir = "/dev/block/by-name", *slot_arg = NULL;
-  int dry_run = 0, mark = 0;
+  int dry_run = 0, mark = 0, capture_eap = 0;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--by-name") && i + 1 < argc)
       dir = argv[++i];
@@ -432,6 +559,8 @@ int main(int argc, char **argv) {
       dry_run = 1;
     else if (!strcmp(argv[i], "--mark-successful"))
       mark = 1;
+    else if (!strcmp(argv[i], "--capture-eap-key"))
+      capture_eap = 1;
     else if (!strcmp(argv[i], "--slot") && i + 1 < argc)
       slot_arg = argv[++i];
     else
@@ -440,6 +569,8 @@ int main(int argc, char **argv) {
   if (!dry_run)
     kmsg = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
   abl_log = log_info;
+  if (capture_eap)
+    return capture_eap_key();
   if (mark)
     return mark_successful(dir, slot_arg);
 
@@ -468,7 +599,7 @@ int main(int argc, char **argv) {
   sb = bc ? bootconfig_get(bc, "androidboot.ps4.southbridge") : NULL;
   fw = bc ? bootconfig_get(bc, "androidboot.ps4.fw") : NULL;
   nc = cl ? cmdline_word(cl, "netconsole") : NULL;
-  ip = cl ? cmdline_word(cl, "ip") : NULL;
+  ip = cl ? ip_with_timeout(cl) : NULL;
   char debug[512] = "";
   if (nc)
     snprintf(debug, sizeof debug, "%s%s%s", nc, ip ? " " : "", ip ? ip : "");

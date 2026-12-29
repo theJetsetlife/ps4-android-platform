@@ -28,6 +28,7 @@ All patch checksums are locked in [patches.sha256](patches.sha256) and checked b
 | `frameworks/base` | `ruby-login-known-signer.patch` | Authorize Ruby Login (`INTERACT_ACROSS_USERS_FULL` `knownSigner`) |
 | `frameworks/base` | `ruby-desktop-drag-and-idesktopmode.patch` | Add `DragEvent.getInputSource()` / `getMetaState()` and full Ruby `IDesktopMode` codes 13-20 with `FLAG_ONEWAY` handling |
 | `frameworks/base` | `ruby-desktop-clipdata-and-user-switcher.patch` | Add `ClipData`/`ClipDescription.containsContentUri()` and `UserProperties.getShowInUserSwitcher()` |
+| `frameworks/base` | `ruby-taskbar-recent-tasks.patch` | Send the change flags Ruby's taskbar needs to reload its list of open windows |
 | `frameworks/libs/native_bridge_support` | `native-bridge-libbinder-ndk-arm64.patch` | Fix ARM64-to-x86-64 `libbinder_ndk` custom trampolines |
 | `frameworks/libs/native_bridge_support` | `native-bridge-libbinder-ndk-arm32.patch` | Add ARM32-to-x86 `libbinder_ndk` custom trampolines |
 | `frameworks/libs/native_bridge_support` | `berberis-vulkan-nullable-holder.patch` | Null-guard optional Vulkan out-struct proxy holders (`GuestHolder`/`HostHolder`) |
@@ -38,9 +39,13 @@ All patch checksums are locked in [patches.sha256](patches.sha256) and checked b
 | `packages/modules/Virtualization` | `ps4-terminal-default-enabled.patch` | Default-enable `VmTerminalApp` (`com.android.virtualization.terminal`) |
 | `hardware/interfaces` | `audio-aidl-hdmi-external-port.patch` | Support dynamic external `AUDIO_DEVICE_OUT_HDMI` port in `ModulePrimary` and ALSA `{0, 3}` routing in `StreamPrimary` |
 | `packages/modules/Bluetooth` | `bluetooth-mt7668-sniff-subrating.patch` | Handle MT7668 `CommandStatus` on `HCI_Sniff_Subrating` without aborting GD HCI |
+| `packages/modules/Bluetooth` | `bluetooth-mt7668-le-set-privacy-mode.patch` | Send `LE_SET_PRIVACY_MODE` only to controllers that list the command, so a new LE bond no longer stops Bluetooth |
 | `packages/modules/Wifi` | `wifi-nl80211-feature-bits.patch` | Read the nl80211 feature word as bits, so scans work on drivers without random-MAC scanning |
 | `system/sepolicy` | `sepolicy-kexec-loader.patch` | Private attribute `kexec_loader`: the one domain allowed `kexec_image_load`/`kexec_initramfs_load` and `misc` access (only PS4 `ps4_abl` carries it) |
 | `system/core` | `init-reboot-rescue-target.patch` | Handle `sys.powerctl=reboot,rescue` (`adb reboot rescue`) via BCB `boot-rescue` + kexec |
+
+The graphics build applies the `external/mesa3d` patches itself and needs an untouched
+Mesa checkout, so `apply.sh` only checks their checksums.
 
 ## Device tree additions (`device/sony/ps4`)
 

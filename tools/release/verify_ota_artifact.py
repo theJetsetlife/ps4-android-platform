@@ -54,6 +54,11 @@ def verify_manifest(manifest_path: Path, pubkey_pem: Path | None,
         raise ValueError(f"Unexpected device/product: {payload.get('device')}/{payload.get('product')}")
 
     pkgs = [payload["full_package"], *payload.get("incremental_packages", [])]
+    if "loader_payload" in payload:
+        lp = payload["loader_payload"]
+        if not lp.get("internal_path", "").startswith("/"):
+            raise ValueError(f"Invalid loader_payload internal_path: {lp.get('internal_path')}")
+        pkgs.append(lp)
     for pkg in pkgs:
         if len(pkg.get("sha256", "")) != 64:
             raise ValueError(f"Bad sha256 in package {pkg.get('filename')}")
