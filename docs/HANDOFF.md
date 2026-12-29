@@ -72,11 +72,21 @@ with an unsigned development manifest.
 | Restart by the updater | kexec into slot `_b`, boot reason `reboot,ota` |
 | Verified boot and slot | Green, slot `_b` marked successful |
 | Build number | `ps4.r5.1.20261228` for system and vendor |
-| Lock screen after start | Going-away animation ended after 0.28 s, about 8 s before the fix |
+| Lock screen going-away animation | 0.28 s and 0.35 s on two `ps4.r5.1` starts, 113 s on the R5 start between them |
 | Wi-Fi with Ethernet unplugged | Connected, internet reachable |
 | Cold start of R5 before the update | `boot_completed` after 39 s with Ethernet connected |
+| Restart from slot `_b` back to `_a` | R5 started, green, `_a` still successful, userdata intact |
+| Restart from slot `_a` to `_b` | `ps4.r5.1` started, green, `_b` successful, desktop about 60 s after the request |
 
-The packed modules were not unpacked again. Their versions match R5.
+The packed modules were not unpacked again. Their versions match R5. Before both
+slot changes `bootctl set-active-boot-slot` chose the slot, and a manual
+`ps4-abl-kexec 1userrequested` run confirmed that its kernel verified and loaded
+(`/sys/kernel/kexec_loaded` read 1).
+
+During the 113 s on R5 the TV showed only the wallpaper and status bar. The login
+activity had focus but stayed hidden. Measure this fault between
+`Starts IRemoteAnimationRunner` and `Finish IRemoteAnimationRunner` in the
+KeyguardService log. The `keyguardGoingAway` log line does not show it.
 
 Open items:
 
