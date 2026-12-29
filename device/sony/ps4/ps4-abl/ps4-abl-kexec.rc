@@ -8,14 +8,29 @@
 # hook halts instead of issuing a hardware reset; this is a failed reboot and
 # can leave the display dark.
 #
+# A slot that has not booted successfully keeps the other slot's kernel loaded,
+# so a restart the kernel starts itself (dm-verity corruption) returns there. A
+# proven slot loads nothing.
+on post-fs && property:ro.boot.bootloader=ps4-abl
+    exec - root root -- /system_ext/bin/ps4-abl-kexec --fallback
+
+on boot && property:ro.boot.bootloader=ps4-abl
+    mkdir /mnt/ps4-eap 0700 root root
+    mount tmpfs tmpfs /mnt/ps4-eap mode=0700,uid=0,gid=0,size=64k
+    restorecon /mnt/ps4-eap
+    exec - root root -- /system_ext/bin/ps4-abl-kexec --capture-eap-key
+
 # Post-boot slot marking is owned exclusively by AOSP's update_verifier and
 # vold checkpoint commit through the AIDL Boot Control HAL
 # (com.android.hardware.boot), sharing misc offset 2048 with ps4-abl.
-on boot && property:ro.boot.bootloader=ps4-abl
-    exec - root root -- /system_ext/bin/ps4-abl-kexec --capture-eap-key
-
-on property:sys.boot_completed=1
+# update_verifier reads every block in care_map.pb of a new slot. Run it here,
+# with /data mounted and before Zygote: vold marks the slot at the end of the
+# boot, and update_verifier skips a slot that is already marked.
+on post-fs-data
     exec_start update_verifier
+
+on property:sys.boot_completed=1 && property:ro.boot.bootloader=ps4-abl
+    exec_background - root root -- /system_ext/bin/ps4-abl-kexec --unload
 
 on shutdown && property:ro.boot.bootloader=ps4-abl
     exec - root root -- /system_ext/bin/ps4-abl-kexec ${sys.shutdown.requested:-1}

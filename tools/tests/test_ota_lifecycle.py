@@ -11,7 +11,7 @@ import time
 import unittest
 import zlib
 
-ABL_DIR = Path.home() / "Projects/Android/ps4-gbfw/abl"
+ABL_DIR = Path(__file__).resolve().parents[2] / "payload/ps4-abl"
 PRODUCT_OUT = Path.home() / "Documents/Codex/ps4-native-06a5fc8/out/target/product/ps4"
 KEXEC_BIN = ABL_DIR / "build/ps4-abl-kexec"
 BOOTLOADER_BIN = ABL_DIR / "build/ps4-abl-bootloader"
@@ -113,14 +113,14 @@ class OtaAndOemLockLifecycleTest(unittest.TestCase):
     def test_ota_slot_a_to_b_and_b_to_a_successful_lifecycle(self):
         # Start on successful Slot A
         _write_ab_ctrl(self.by_name / "misc", _encode_ab_ctrl(0, [(15, 1, 1), (14, 7, 0)]))
-        r = self._run_kexec("--dry-run", "1")
+        r = self._run_kexec("--no-load", "1")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("target android slot _a vbstate green", r.stdout)
 
         # Simulate update_engine completing OTA to Slot B (BootControl::setActiveBootSlot(1)):
         # Slot B gets priority=15, tries=7, successful=0; Slot A drops to priority=14, successful=1.
         _write_ab_ctrl(self.by_name / "misc", _encode_ab_ctrl(1, [(14, 1, 1), (15, 7, 0)]))
-        r = self._run_kexec("--dry-run", "1ota")
+        r = self._run_kexec("--no-load", "1ota")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("target android slot _b vbstate green", r.stdout)
         self.assertIn("reason reboot,ota", r.stdout)
@@ -138,7 +138,7 @@ class OtaAndOemLockLifecycleTest(unittest.TestCase):
 
         # Reverse direction: OTA from Slot B back to Slot A
         _write_ab_ctrl(self.by_name / "misc", _encode_ab_ctrl(0, [(15, 7, 0), (14, 1, 1)]))
-        r = self._run_kexec("--dry-run", "1ota")
+        r = self._run_kexec("--no-load", "1ota")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("target android slot _a vbstate green", r.stdout)
         _, slots = _decode_ab_ctrl(self.by_name / "misc")
@@ -149,13 +149,46 @@ class OtaAndOemLockLifecycleTest(unittest.TestCase):
         _write_ab_ctrl(self.by_name / "misc", _encode_ab_ctrl(1, [(14, 1, 1), (15, 7, 0)]))
         # Simulate 7 failed Android startups on Slot B (never marked successful)
         for attempt in range(7):
-            r = self._run_kexec("--dry-run", "1")
+            r = self._run_kexec("--no-load", "1")
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("target android slot _b vbstate green", r.stdout)
         # 8th boot: Slot B has 0 tries left -> automatic rollback to Slot A!
-        r = self._run_kexec("--dry-run", "1")
+        r = self._run_kexec("--no-load", "1")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("target android slot _a vbstate green", r.stdout)
+
+    def test_dry_run_leaves_misc_unchanged(self):
+        _write_ab_ctrl(self.by_name / "misc", _encode_ab_ctrl(1, [(14, 1, 1), (15, 6, 0)]))
+        before = (self.by_name / "misc").read_bytes()
+        r = self._run_kexec("--dry-run", "1ota")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("target android slot _b vbstate green", r.stdout)
+        self.assertEqual((self.by_name / "misc").read_bytes(), before)
+
+    def test_fallback_loads_only_the_proven_other_slot(self):
+        misc = self.by_name / "misc"
+        for slots, slot, code, message in (
+            ([(14, 1, 1), (15, 5, 0)], "_b", 0, "fallback: slot _a stays loaded"),
+            ([(15, 1, 1), (14, 1, 1)], "_a", 0, "fallback: slot _a is proven, nothing to load"),
+            ([(14, 0, 0), (15, 5, 0)], "_b", 1, "fallback: slot _a is not proven either"),
+        ):
+            _write_ab_ctrl(misc, _encode_ab_ctrl(0 if slot == "_a" else 1, slots))
+            before = misc.read_bytes()
+            r = self._run_kexec("--fallback", "--no-load", "--slot", slot)
+            self.assertEqual(r.returncode, code, r.stderr)
+            self.assertIn(message, r.stderr)
+            self.assertEqual(misc.read_bytes(), before)
+
+        # A damaged previous slot is never replaced by the slot that is running.
+        _write_ab_ctrl(misc, _encode_ab_ctrl(1, [(14, 1, 1), (15, 5, 0)]))
+        with open(self.by_name / "boot_a", "r+b") as boot:
+            boot.seek(4096)
+            boot.write(b"XXXX")
+        before = misc.read_bytes()
+        r = self._run_kexec("--fallback", "--no-load", "--slot", "_b")
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("fallback: slot _a does not load", r.stderr)
+        self.assertEqual(misc.read_bytes(), before)
 
     def test_snapshot_merge_blocks_unsafe_fastboot_operations(self):
         # Provision valid FRP + unlocked state + MERGING snapshot status (3)

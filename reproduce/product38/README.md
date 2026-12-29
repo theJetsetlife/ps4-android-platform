@@ -115,4 +115,8 @@ Kernel `#39` adds patches 16–21 and uses
 20. `patches/kernel/android-mainline-7.3.0-ps4-kexec-bus-master.patch`
 21. `patches/kernel/android-mainline-7.3.0-ps4-silent-splash.patch`
 
+Kernel `#41` (`ps4.r5.3`) adds patch 22:
+
+22. `patches/kernel/android-mainline-7.3.0-ps4-restart-from-kernel.patch`
+
 See [the build and test procedure](../../docs/WIFI-BRINGUP.md).

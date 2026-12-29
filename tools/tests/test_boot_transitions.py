@@ -18,7 +18,7 @@ import time
 import unittest
 
 REPO = Path(__file__).resolve().parents[2]
-ABL_DIR = Path.home() / "Projects/Android/ps4-gbfw/abl"
+ABL_DIR = Path(__file__).resolve().parents[2] / "payload/ps4-abl"
 PRODUCT_OUT = Path.home() / "Documents/Codex/ps4-native-06a5fc8/out/target/product/ps4"
 KEXEC_BIN = ABL_DIR / "build/ps4-abl-kexec"
 BOOTLOADER_BIN = ABL_DIR / "build/ps4-abl-bootloader"
@@ -97,7 +97,7 @@ class BootTransitionMatrixTest(unittest.TestCase):
 
     def _run_kexec(self, request: str = "1") -> subprocess.CompletedProcess:
         return subprocess.run(
-            [str(KEXEC_BIN), "--by-name", str(self.by_name), "--dry-run", request],
+            [str(KEXEC_BIN), "--by-name", str(self.by_name), "--no-load", request],
             capture_output=True,
             text=True,
         )

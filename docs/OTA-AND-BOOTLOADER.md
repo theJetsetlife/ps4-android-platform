@@ -168,8 +168,9 @@ between:
 - `update_engine`, `update_engine_sideload`, `update_verifier`, `bootctl`, and `vold` checkpointing.
 
 `ps4-abl` never prematurely marks a slot successful. After an OTA reboot via
-kexec, Android runs `update_verifier` (and `vold` checkpoint commit) on
-`sys.boot_completed=1`, calling `IBootControl::markBootSuccessful()`. If the
+kexec, Android runs `update_verifier` at `post-fs-data`, which reads the new
+slot's blocks listed in the package's `care_map.pb`. The `vold` checkpoint commit
+calls `IBootControl::markBootSuccessful()` at the end of the boot. If the
 new slot fails verification or crashes 7 times without marking successful,
 `ps4-abl` automatically rolls back to the previous viable slot.
 

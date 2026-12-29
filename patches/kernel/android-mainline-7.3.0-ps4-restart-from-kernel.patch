@@ -1,0 +1,50 @@
+--- a/kernel/reboot.c
++++ b/kernel/reboot.c
+@@ -289,6 +289,8 @@
+ 	blocking_notifier_call_chain(&restart_prep_handler_list, 0, NULL);
+ }
+ 
++static void ps4_restart(void);
++
+ /**
+  *	kernel_restart - reboot the system
+  *	@cmd: pointer to buffer containing command to execute for restart
+@@ -299,6 +301,11 @@
+  */
+ void kernel_restart(char *cmd)
+ {
++	/*
++	 * Also for restarts the kernel starts itself, such as dm-verity's on
++	 * corruption. Does not return on a PS4.
++	 */
++	ps4_restart();
+ 	kernel_restart_prepare(cmd);
+ 	do_kernel_restart_prepare();
+ 	migrate_to_reboot_cpu();
+@@ -738,7 +745,9 @@
+ /*
+  * PS4: a hardware reset only ever returns to the PS4 system software, never
+  * to Android's bootloader. ps4-abl therefore loads the next kernel during
+- * Android's shutdown (kexec_file_load), and a restart executes it.
++ * Android's shutdown (kexec_file_load), and a restart executes it. Until a new
++ * slot has booted successfully, it also keeps the previous slot's kernel loaded
++ * for a restart that no shutdown precedes.
+  */
+ static void ps4_restart(void)
+ {
+@@ -811,7 +820,6 @@
+ 	mutex_lock(&system_transition_mutex);
+ 	switch (cmd) {
+ 	case LINUX_REBOOT_CMD_RESTART:
+-		ps4_restart();
+ 		kernel_restart(NULL);
+ 		break;
+ 
+@@ -840,7 +848,6 @@
+ 		}
+ 		buffer[sizeof(buffer) - 1] = '\0';
+ 
+-		ps4_restart();
+ 		kernel_restart(buffer);
+ 		break;
+ 

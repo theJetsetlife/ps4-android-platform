@@ -100,10 +100,22 @@ therefore also runs on Linux, as `ps4-abl-kexec`:
    MSIs off, GPU halted and soft-reset) and sets the LED to blue and white
    together just before the jump; patch 13 (`#23`) adds matching Baikal
    southbridge MSI/bus-master shutdown for PS4 Slim.
-5. At `sys.boot_completed=1`, `ps4-abl-kexec.rc` runs AOSP's `update_verifier`
-   (which verifies dm-verity care maps and calls `IBootControl::markBootSuccessful()`
-   through `com.android.hardware.boot`, sharing `misc` offset 2048 with
-   `ps4-abl`). `ps4-abl` never prematurely marks a slot successful.
+   Restarts the kernel starts itself take the same path (patch 22).
+5. While the running slot is unproven, `ps4-abl-kexec --fallback` (`post-fs`)
+   keeps the other slot's kernel loaded. A restart that no shutdown precedes,
+   such as dm-verity's on corruption, then returns to the previous system.
+   `--unload` drops it at `sys.boot_completed=1`. A proven slot loads nothing,
+   because userdata may be newer than the other slot: the kernel halts there.
+6. At `post-fs-data`, `ps4-abl-kexec.rc` runs AOSP's `update_verifier`. On a new
+   slot it reads every block listed in `/data/ota_package/care_map.pb`, which
+   the updater takes from the OTA package. `vold` marks the slot successful at
+   the end of the boot, through `com.android.hardware.boot` and `misc` offset
+   2048. `ps4-abl` never prematurely marks a slot successful.
+
+`ps4-abl-kexec --check` loads the next kernel without writing `misc`. Use it to
+prove a load before a restart: a run with a shutdown request spends one of an
+unproven slot's tries and clears `bootonce-bootloader`. `--dry-run` neither
+writes nor loads.
 
 SELinux: `ps4_abl` is the only domain with the private `kexec_loader`
 attribute, the one exception to AOSP's kexec neverallow and an addition to

@@ -38,6 +38,7 @@ fc3a491de39334c48ed2d1461dcb40e294d104ececb880d22b3873297a654e8f  patches/kernel
 c1408eed3b5089aa5bb130b4579939d793faba064bd2b0e8d8f6ad934fd09969  patches/kernel/android-mainline-7.3.0-ps4-mwifiex-scan-boottime.patch
 8b0acc0a940fa47c8733065b00c59a8e2e7bbaf53b0c29f2eeab44a82aa288ee  patches/kernel/android-mainline-7.3.0-ps4-kexec-bus-master.patch
 039450367c14528c1af28d2e4fa311776bc12e56617ff339e04a2af462b96cbe  patches/kernel/android-mainline-7.3.0-ps4-silent-splash.patch
+fc11a0079a614d407b9bcf62958aad423c7df923da479d8efd716a7542de0122  patches/kernel/android-mainline-7.3.0-ps4-restart-from-kernel.patch
 7c5884c0a603718a3b032f0a681f50fc62996a88fe05e7e9cf3ca10921f0767d  patches/android17/systemui-lockscreen-snap-to-gone.patch
 8c5996c6cfe51a19070754e6a9017e6f79327d4fac2049ee47e351771403ab76  patches/android17/ruby-taskbar-recent-tasks.patch
 2b4e66c26560ccaea8e0c08a2b865e5dd2974d177e65fe8c7285c416b11e79be  patches/android17/bluetooth-mt7668-le-set-privacy-mode.patch

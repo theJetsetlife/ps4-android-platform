@@ -5,6 +5,7 @@ import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -248,6 +249,33 @@ public final class ResumableDownloader {
      * Extract uncompressed `payload.bin` offset/size and `payload_properties.txt`
      * from an AOSP A/B OTA package ZIP.
      */
+    /** Puts the package's care_map.pb where update_verifier looks for it. */
+    public static void stageCareMap(File zipFile, File otaDir) throws IOException {
+        File dest = new File(otaDir, "care_map.pb");
+        File tmp = new File(otaDir, "care_map.pb.tmp");
+        if (dest.exists() && !dest.delete()) {
+            throw new IOException("Cannot replace " + dest);
+        }
+        try (ZipFile zf = new ZipFile(zipFile)) {
+            ZipEntry entry = zf.getEntry("care_map.pb");
+            if (entry == null) {
+                throw new IOException("OTA package missing care_map.pb");
+            }
+            try (InputStream in = zf.getInputStream(entry);
+                    FileOutputStream out = new FileOutputStream(tmp)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+                out.getFD().sync();
+            }
+        }
+        if (!tmp.setReadable(true, false) || !tmp.renameTo(dest)) {
+            throw new IOException("Cannot write " + dest);
+        }
+    }
+
     public static PayloadInfo inspectOtaZip(File zipFile) throws IOException {
         List<String> props = new ArrayList<>();
         long payloadSize = -1;

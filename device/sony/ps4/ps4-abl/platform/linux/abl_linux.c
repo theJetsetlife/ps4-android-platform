@@ -23,7 +23,11 @@
  *
  *   ps4-abl-kexec <sys.shutdown.requested>    load for this reboot (empty: reboot)
  *   ps4-abl-kexec --mark-successful          Android booted: mark the slot good
- *   ps4-abl-kexec --by-name DIR --dry-run ... decide and verify only (tests)
+ *   ps4-abl-kexec --check                    load as a reboot would, but leave misc as it is
+ *   ps4-abl-kexec --fallback                 while this slot is unproven, load the other one
+ *   ps4-abl-kexec --unload                   drop a loaded kernel
+ *   ps4-abl-kexec --dry-run ...              decide and verify only: no write, no load
+ *   ps4-abl-kexec --by-name DIR --no-load .. as a reboot, misc written, no load (tests)
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -185,8 +189,13 @@ static int vd_read(void *ctx, uint64_t off, void *buf, size_t len) {
   return n ? aligned_io(n->fd, 0, off - n->start, buf, len) : -1;
 }
 
+/* --check, --fallback and --dry-run decide on the copy in memory only. */
+static int read_only;
+
 static int vd_write(void *ctx, uint64_t off, const void *buf, size_t len) {
   (void)ctx;
+  if (read_only)
+    return 0;
   struct node *n = node_at(off, len);
   /* misc only, a few hundred bytes per boot: make each write durable. */
   if (!n || aligned_io(n->fd, 1, off - n->start, (uint8_t *)buf, len) || fdatasync(n->fd))
@@ -225,7 +234,7 @@ static int open_parts(struct abl_ctx *c, const char *dir, const struct abl_facts
   uint64_t lba = ALIGN_LBA;
   for (unsigned i = 0; i < NWANTED; i++) {
     uint64_t size = 0;
-    int fd = open_node(dir, wanted[i], i == 0, &size);
+    int fd = open_node(dir, wanted[i], i == 0 && !read_only, &size);
     if (fd < 0) {
       if (errno != ENOENT || i == 0 || !strcmp(wanted[i], "boot_a") ||
           !strcmp(wanted[i], "vbmeta_a"))
@@ -338,7 +347,7 @@ static char *ip_with_timeout(const char *cl) {
 
 #define EAP_KEY_SIZE 32
 #define EAP_KEY_SYSFS "/sys/firmware/ps4/eap_hdd_key"
-#define EAP_KEY_RAM   "/dev/ps4_eap_hdd_key"
+#define EAP_KEY_RAM   "/mnt/ps4-eap/eap_hdd_key.bin"
 
 static void wipe_bytes(void *p, size_t n) {
   volatile uint8_t *v = (volatile uint8_t *)p;
@@ -480,6 +489,22 @@ static int kexec_load_boot(const struct abl_boot *b) {
   return 0;
 }
 
+static void kexec_unload(void) {
+  syscall(SYS_kexec_file_load, -1, -1, 0UL, NULL, (unsigned long)KEXEC_FILE_UNLOAD);
+}
+
+/* The diagnostic log names a kexec only once its kernel is loaded. */
+static int load_and_record(struct abl_ctx *c, const struct abl_boot *b, const char *event,
+                           enum boot_target t, int no_load) {
+  int failed = !no_load && kexec_load_boot(b);
+  if (!failed)
+    c->diag.kexec_count++;
+  abl_diag_record(c, failed ? "kexec_file_load failed" : event, b->slot, t,
+                  failed ? ABL_EIO : ABL_OK);
+  abl_commit_diag(c);
+  return failed;
+}
+
 /* ------------------------------------------------------------------ */
 /* Boot successful                                                     */
 /* ------------------------------------------------------------------ */
@@ -541,22 +566,64 @@ out:
 
 static struct abl_ctx ctx;
 static struct abl_boot boot;
-static char *bc, *cl, *model, *sb, *fw, *nc, *ip;
+static char *bc, *cl, *model, *sb, *fw, *nc, *ip, *suffix;
+
+/*
+ * A restart the kernel starts itself (dm-verity found a corrupt block) never
+ * reaches the shutdown trigger. While the running slot has not booted
+ * successfully, keep the other slot's kernel loaded, so such a restart returns
+ * to the previous system. A proven slot loads nothing: userdata may already be
+ * newer than the other slot. misc is not written, so the tries still count.
+ */
+static int load_fallback(struct abl_ctx *c, struct abl_boot *b, const char *suffix) {
+  int cur = !suffix ? -1 : !strcmp(suffix, "_a") ? 0 : !strcmp(suffix, "_b") ? 1 : -1;
+  if (cur < 0 || c->ctrl.nb_slot != 2) {
+    stop("fallback: no A/B slot (androidboot.slot_suffix '%s')", suffix ? suffix : "");
+    return 1;
+  }
+  if (c->ctrl.slot[cur].successful_boot) {
+    log_info("fallback: slot %s is proven, nothing to load", ab_suffix(cur));
+    return 0;
+  }
+  int other = 1 - cur;
+  if (!c->ctrl.slot[other].priority || !c->ctrl.slot[other].successful_boot) {
+    stop("fallback: slot %s is not proven either; nothing loaded", ab_suffix(other));
+    return 1;
+  }
+  c->facts.boot_reason = "reboot,slot_fallback";
+  int r = abl_load(c, TARGET_NORMAL, other, b);
+  if (r || b->target != TARGET_NORMAL || b->slot != other) {
+    stop("fallback: slot %s does not load (%s); nothing loaded", ab_suffix(other),
+         abl_strerror(r ? r : ABL_EVERIFY));
+    return 1;
+  }
+  return 0;
+}
 
 static void release(void) {
-  free(bc), free(cl), free(model), free(sb), free(fw), free(nc), free(ip);
+  free(bc), free(cl), free(model), free(sb), free(fw), free(nc), free(ip), free(suffix);
   abl_boot_free(&boot);
   free(bounce);
 }
 
 int main(int argc, char **argv) {
   const char *request = NULL, *dir = "/dev/block/by-name", *slot_arg = NULL;
-  int dry_run = 0, mark = 0, capture_eap = 0;
+  int no_load = 0, mark = 0, check = 0, fallback = 0, capture_eap = 0;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--by-name") && i + 1 < argc)
       dir = argv[++i];
     else if (!strcmp(argv[i], "--dry-run"))
-      dry_run = 1;
+      no_load = read_only = 1;
+    else if (!strcmp(argv[i], "--no-load"))
+      no_load = 1;
+    else if (!strcmp(argv[i], "--check"))
+      check = read_only = 1;
+    else if (!strcmp(argv[i], "--fallback"))
+      fallback = read_only = 1;
+    else if (!strcmp(argv[i], "--unload")) {
+      kexec_unload();
+      return 0;
+    }
     else if (!strcmp(argv[i], "--mark-successful"))
       mark = 1;
     else if (!strcmp(argv[i], "--capture-eap-key"))
@@ -566,7 +633,7 @@ int main(int argc, char **argv) {
     else
       request = argv[i];
   }
-  if (!dry_run)
+  if (!no_load)
     kmsg = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
   abl_log = log_info;
   if (capture_eap)
@@ -574,6 +641,8 @@ int main(int argc, char **argv) {
   if (mark)
     return mark_successful(dir, slot_arg);
 
+  if (!request && (check || fallback || read_only))
+    request = "1";
   if (!request) {
     stop("usage: ps4-abl-kexec <sys.shutdown.requested value, may be empty>");
     return 2;
@@ -586,10 +655,11 @@ int main(int argc, char **argv) {
     stop("STOP: unknown shutdown request '%s'; nothing loaded", request);
     return 1;
   }
-  log_info("reboot (shutdown request '%s')", request);
+  if (!check && !fallback)
+    log_info("reboot (shutdown request '%s')", request);
   /* A kernel left over from an earlier attempt must never run instead. */
-  if (!dry_run)
-    syscall(SYS_kexec_file_load, -1, -1, 0UL, NULL, (unsigned long)KEXEC_FILE_UNLOAD);
+  if (!no_load)
+    kexec_unload();
 
   /* Carry the payload's facts and its development netconsole to the next
    * kernel exactly as the payload passed them to this one. */
@@ -622,9 +692,20 @@ int main(int argc, char **argv) {
     return 1;
   }
 
+  if (fallback) {
+    suffix = slot_arg ? strdup(slot_arg) : bc ? bootconfig_get(bc, "androidboot.slot_suffix") : NULL;
+    int fr = load_fallback(&ctx, &boot, suffix);
+    if (fr || !boot.kernel)
+      return fr;
+    if (!no_load && kexec_load_boot(&boot))
+      return 1;
+    log_info("fallback: slot %s stays loaded until this slot has booted", ab_suffix(boot.slot));
+    return 0;
+  }
+
   /* Support in-memory boot image staged by ps4-abl-bootloader (`fastboot boot`). */
   const char *boot_mem_path = NULL;
-  if (!dry_run && access("/tmp/ps4-fastboot-boot.img", R_OK) == 0)
+  if (!no_load && !read_only && access("/tmp/ps4-fastboot-boot.img", R_OK) == 0)
     boot_mem_path = "/tmp/ps4-fastboot-boot.img";
 
   if (boot_mem_path) {
@@ -644,10 +725,7 @@ int main(int argc, char **argv) {
         int mr = abl_load_memory_boot(&ctx, bbuf, (size_t)blen, cur, &boot);
         free(bbuf);
         if (mr == ABL_OK) {
-          ctx.diag.kexec_count++;
-          abl_diag_record(&ctx, "kexec -> fastboot boot", boot.slot, TARGET_NORMAL, ABL_OK);
-          abl_commit_diag(&ctx);
-          if (kexec_load_boot(&boot))
+          if (load_and_record(&ctx, &boot, "kexec -> fastboot boot", TARGET_NORMAL, no_load))
             return 1;
           log_info("fastboot boot image loaded (orange, kernel %zu, initrd %zu)",
                    boot.kernel_size, boot.initrd_size);
@@ -717,18 +795,18 @@ int main(int argc, char **argv) {
     t = TARGET_RECOVERY;
   }
 
-  ctx.diag.kexec_count++;
-  abl_diag_record(&ctx, ctx.facts.bootloader_mode
-                            ? "kexec -> bootloader"
-                            : (t == TARGET_NORMAL ? "kexec -> android"
-                                                  : "kexec -> recovery"),
-                  boot.slot, ctx.facts.bootloader_mode ? TARGET_BOOTLOADER : t,
-                  ABL_OK);
-  abl_commit_diag(&ctx);
+  /* With no bootable slot left, abl_load returns recovery instead. */
+  t = boot.target;
+  if (load_and_record(&ctx, &boot,
+                      ctx.facts.bootloader_mode
+                          ? "kexec -> bootloader"
+                          : (t == TARGET_NORMAL ? "kexec -> android" : "kexec -> recovery"),
+                      ctx.facts.bootloader_mode ? TARGET_BOOTLOADER : t, no_load))
+    return 1;
 
   if (boot.vbstate == VB_ORANGE)
     warn("ORANGE state: the bootloader is unlocked; the software is not verified");
-  if (dry_run) {
+  if (no_load) {
     printf("target %s slot %s vbstate %s kernel %zu initrd %zu reason %s\ncmdline %s\n",
            ctx.facts.bootloader_mode ? "bootloader"
                                      : (t == TARGET_NORMAL ? "android" : "recovery"),
@@ -738,12 +816,11 @@ int main(int argc, char **argv) {
            boot.cmdline);
     return 0;
   }
-  if (kexec_load_boot(&boot))
-    return 1;
-  log_info("%s slot %s loaded (%s, kernel %zu, initrd %zu); the restart runs it",
+  log_info("%s slot %s loaded (%s, kernel %zu, initrd %zu); %s",
            ctx.facts.bootloader_mode ? "bootloader"
                                      : (t == TARGET_NORMAL ? "Android" : "recovery"),
            ab_suffix(boot.slot),
-           boot.vbstate == VB_GREEN ? "green" : "orange", boot.kernel_size, boot.initrd_size);
+           boot.vbstate == VB_GREEN ? "green" : "orange", boot.kernel_size, boot.initrd_size,
+           check ? "check only, misc unchanged" : "the restart runs it");
   return 0;
 }

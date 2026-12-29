@@ -23,7 +23,7 @@ done
 rm -f $DISK
 bcb() { printf '%s' "$1" | dd of=$N/misc bs=1 count=32 conv=notrunc status=none; }
 bcb_cmd() { dd if=$N/misc bs=1 count=32 status=none | tr -d '\0'; }
-run() { ./build/ps4-abl-kexec --by-name $N --dry-run "$1" >$B/out.txt 2>&1; }
+run() { ./build/ps4-abl-kexec --by-name $N --no-load "$1" >$B/out.txt 2>&1; }
 
 run "0userrequested" || fail "power off"
 grep -q "power off, nothing to load" $B/out.txt || fail "power off loads nothing"
@@ -53,6 +53,14 @@ run "1rescue" || fail "rescue"
 grep -q "^target recovery slot _a vbstate green" $B/out.txt || fail "boot-rescue -> recovery"
 [ "$(bcb_cmd)" = "boot-rescue" ] || fail "boot-rescue must stay for recovery to read"
 echo "  1rescue (boot-rescue in misc): recovery rescue mode loaded; request kept"
+
+# --dry-run decides the same way and leaves misc untouched.
+bcb "bootonce-bootloader"
+cp $N/misc $B/misc.before
+./build/ps4-abl-kexec --by-name $N --dry-run "1" >$B/out.txt 2>&1 || fail "dry run"
+grep -q "^target bootloader slot _a" $B/out.txt || fail "dry run decision"
+cmp -s $N/misc $B/misc.before || fail "--dry-run wrote misc"
+echo "  --dry-run: same decision, misc unchanged"
 
 # Test Linux-hosted ps4-abl-bootloader server (is-userspace=no) and kexec transitions
 dd if=/dev/zero of=$N/misc bs=1 count=2048 conv=notrunc status=none
@@ -88,7 +96,7 @@ echo "  corrupt boot_a: verification error reported, STOP, nothing loaded"
 
 # No Android partitions: stop, nothing loaded.
 mkdir -p $B/none
-./build/ps4-abl-kexec --by-name $B/none --dry-run "" >$B/out.txt 2>&1 && fail "no partitions accepted"
+./build/ps4-abl-kexec --by-name $B/none --no-load "" >$B/out.txt 2>&1 && fail "no partitions accepted"
 grep -q "STOP: the Android partitions (misc, boot_a, vbmeta_a) are not readable" $B/out.txt || fail "no partitions message"
 grep -q "none/misc: No such file" $B/out.txt || fail "missing misc not named"
 echo "  no Android partitions: STOP, missing node named"

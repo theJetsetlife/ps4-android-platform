@@ -144,6 +144,9 @@ open hardware checks.
     Notify DRM of the full framebuffer change so a shadow buffer reaches
     the display even with fbcon muted. Netconsole remains active.
 
+22. [android-mainline-7.3.0-ps4-restart-from-kernel.patch](android-mainline-7.3.0-ps4-restart-from-kernel.patch)
+    Send restarts the kernel starts itself, such as dm-verity's on corruption, through the kexec path. With no kernel loaded they halt instead of resetting into the PS4 system.
+
 ## Historical ACK 6.18.21 series (Products 35–37)
 
 Used by the historical [Product 35–37 replay](../../reproduce/product35/README.md)

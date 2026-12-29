@@ -605,6 +605,8 @@ public final class OtaUpdateManager {
             throw new java.io.IOException("Update cancelled");
         }
         ResumableDownloader.PayloadInfo info = ResumableDownloader.inspectOtaZip(zipFile);
+        // update_verifier reads these blocks on the first start of the new slot.
+        ResumableDownloader.stageCareMap(zipFile, new File("/data/ota_package"));
         if (mCancelRequested.get()) {
             throw new java.io.IOException("Update cancelled");
         }
