@@ -431,30 +431,6 @@ static int cpio_write_entry(int fd, uint64_t *off, unsigned ino, unsigned mode,
   return 0;
 }
 
-static void maybe_append_eap_cpio(int ifd, size_t initrd_size) {
-  uint8_t key[EAP_KEY_SIZE];
-  if (read_exact_key(EAP_KEY_RAM, key) != 0 &&
-      read_exact_key(EAP_KEY_SYSFS, key) != 0)
-    return;
-  uint64_t off = initrd_size;
-  static const uint8_t zeros[4] = {0, 0, 0, 0};
-  size_t pad = (4 - (off & 3)) & 3;
-  int ok = (!pad || io_all(ifd, 1, off, (uint8_t *)zeros, pad) == 0);
-  off += pad;
-  if (ok)
-    ok = (cpio_write_entry(ifd, &off, 1001, 0040700, "key", NULL, 0) == 0 &&
-          cpio_write_entry(ifd, &off, 1002, 0100400, "key/eap_hdd_key.bin",
-                           key, sizeof key) == 0 &&
-          cpio_write_entry(ifd, &off, 0, 0, "TRAILER!!!", NULL, 0) == 0);
-  wipe_bytes(key, sizeof key);
-  if (ok)
-    log_info("eap: carried console HDD key into next initrd");
-}
-
-/* ------------------------------------------------------------------ */
-/* kexec                                                               */
-/* ------------------------------------------------------------------ */
-
 static int memfd_with(const char *name, const void *data, size_t len) {
   int fd = (int)syscall(SYS_memfd_create, name, 0u);
   if (fd < 0)
@@ -466,16 +442,77 @@ static int memfd_with(const char *name, const void *data, size_t len) {
   return fd;
 }
 
+/*
+ * Stage the initrd in a memfd. When the console's 32-byte EAP HDD key is
+ * available, insert a CPIO overlay containing /key/eap_hdd_key.bin BEFORE
+ * Android's #BOOTCONFIG trailer so the kernel still finds #BOOTCONFIG at the
+ * very end of the initrd.
+ */
+static int memfd_initrd_with_eap(const uint8_t *initrd, size_t initrd_size) {
+  uint8_t key[EAP_KEY_SIZE];
+  if (read_exact_key(EAP_KEY_RAM, key) != 0 &&
+      read_exact_key(EAP_KEY_SYSFS, key) != 0)
+    return memfd_with("ps4-abl-initrd", initrd, initrd_size);
+
+  static const char bc_magic[] = "#BOOTCONFIG\n";
+  size_t rd_end = initrd_size, bc_total = 0;
+  if (initrd_size >= 20 &&
+      memcmp(initrd + initrd_size - 12u, bc_magic, 12u) == 0) {
+    uint32_t bc_padded = abl_le32(initrd + initrd_size - 20);
+    size_t cand = (size_t)bc_padded + 20;
+    if (bc_padded > 0 && bc_padded <= 32768u && (bc_padded & 3u) == 0 &&
+        cand <= initrd_size && ((initrd_size - cand) & 3u) == 0) {
+      rd_end = initrd_size - cand;
+      bc_total = cand;
+    }
+  }
+
+  int fd = (int)syscall(SYS_memfd_create, "ps4-abl-initrd", 0u);
+  if (fd < 0) {
+    wipe_bytes(key, sizeof key);
+    return -1;
+  }
+
+  static const uint8_t zeros[4] = {0, 0, 0, 0};
+  uint64_t off = 0;
+  int ok = (io_all(fd, 1, off, (uint8_t *)initrd, rd_end) == 0);
+  off += rd_end;
+  size_t pad = (4 - (off & 3)) & 3;
+  if (ok && pad)
+    ok = (io_all(fd, 1, off, (uint8_t *)zeros, pad) == 0);
+  off += pad;
+  if (ok)
+    ok = (cpio_write_entry(fd, &off, 1001, 0040700, "key", NULL, 0) == 0 &&
+          cpio_write_entry(fd, &off, 1002, 0100400, "key/eap_hdd_key.bin",
+                           key, sizeof key) == 0 &&
+          cpio_write_entry(fd, &off, 0, 0, "TRAILER!!!", NULL, 0) == 0);
+  if (ok && bc_total) {
+    ok = (io_all(fd, 1, off, (uint8_t *)(initrd + rd_end), bc_total) == 0);
+    off += bc_total;
+  }
+  wipe_bytes(key, sizeof key);
+
+  if (!ok) {
+    close(fd);
+    return memfd_with("ps4-abl-initrd", initrd, initrd_size);
+  }
+  log_info("eap: carried console HDD key into next initrd (before bootconfig=%zu)",
+           bc_total);
+  return fd;
+}
+
+/* ------------------------------------------------------------------ */
+/* kexec                                                               */
+/* ------------------------------------------------------------------ */
+
 static int kexec_load_boot(const struct abl_boot *b) {
   sync();
   int kfd = memfd_with("ps4-abl-kernel", b->kernel, b->kernel_size);
-  int ifd = b->initrd_size ? memfd_with("ps4-abl-initrd", b->initrd, b->initrd_size) : -1;
+  int ifd = b->initrd_size ? memfd_initrd_with_eap(b->initrd, b->initrd_size) : -1;
   if (kfd < 0 || (b->initrd_size && ifd < 0)) {
     stop("STOP: cannot stage the kernel in memory: %s", strerror(errno));
     return -1;
   }
-  if (ifd >= 0)
-    maybe_append_eap_cpio(ifd, b->initrd_size);
   unsigned long flags = b->initrd_size ? 0 : KEXEC_FILE_NO_INITRAMFS;
   long r = syscall(SYS_kexec_file_load, kfd, ifd, strlen(b->cmdline) + 1, b->cmdline, flags);
   int err = errno;

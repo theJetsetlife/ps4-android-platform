@@ -2,7 +2,89 @@
 
 ## Current checkpoint
 
-**December 28, 2026 · R5 · Product 38 · Android 17 · kernel #39**
+**December 29, 2026 · R5.3.1 (`ps4.r5.3.1.20261229`) · Product 38 · Android 17 · kernel #43**
+
+`ps4.r5.3.1.20261229` is the first public GitHub release and Cloudflare R2 OTA
+on Product 38 (Android 17, API 37, Ruby Desktop 17068098, Linux `7.3.0` kernel
+`#43`, `aosp-testkey_rsa4096`).
+
+Key changes since the R5 draft (`ps4.r5.20261228`, kernel `#39`):
+
+- **Automatic Wi-Fi / cable-out kexec (kernels `#42` & `#43`):**
+  - Patch 23 (`android-mainline-7.3.0-ps4-kexec-sdio-wlan.patch`): adds
+    `.shutdown` to `mwifiex_sdio` and `btmrvl_sdio`, resets `sdhci-pci` on
+    `kexec_in_progress`, and calls `ps4sb_icc_wlan_power_off()` in Aeolia and
+    Baikal southbridge shutdown.
+  - Patch 24 (`android-mainline-7.3.0-ps4-kexec-sky2-no-carrier.patch`): in
+    `sky2_shutdown()`, only defer `dev_close()` on Aeolia when `netif_carrier_ok(ndev)`
+    is true; when Ethernet is unplugged (`carrier=0`), fall through to
+    `dev_close()` + `netif_device_detach()` + D0 `B0_IMSK=0`. Fixes the
+    blue→white→power-off failure on Wi-Fi kexec.
+  - Patch 22 (`android-mainline-7.3.0-ps4-restart-from-kernel.patch`): routes
+    kernel-initiated restarts (such as dm-verity corruption) through kexec.
+- **Unproven-slot fallback & `update_verifier`:** `ps4-abl-kexec --fallback`
+  keeps the previously working slot loaded until `boot_completed=1`, and
+  `update_verifier` verifies `care_map.pb` blocks on newly updated slots before
+  marking them successful.
+- **65 °C boot-time fan target** (`temp1_crit=65000` automatic), **Bluetooth
+  call audio / headset mic**, **unpacked APEX modules** (shorter first start),
+  **5 s Ethernet `carrier_timeout`**, **Ruby taskbar fix**, **lock screen
+  going-away fix**, and **signed RSA-4096 OTA manifests** with single-session
+  locking.
+- **EAP key & loader OTA foundation:** `ps4-abl-kexec` preserves the console's
+  32-byte EAP HDD key in RAM-only `/mnt/ps4-eap/eap_hdd_key.bin` (`0400`) and
+  re-injects `/key/eap_hdd_key.bin` before Android's `#BOOTCONFIG\n` trailer on
+  kexec (`memfd_initrd_with_eap()`); `Ps4SystemUpdater` verifies and stages
+  `googlebook-loader.elf.pending` alongside OTA manifests; kernel enables
+  read-only `CONFIG_UFS_FS=y` (`# CONFIG_UFS_FS_WRITE is not set`).
+
+#### Release artifact hashes (`ps4.r5.3.1.20261229`)
+
+- Whole-SSD `.raw` (`19,858,980,864` bytes): `83d6ad5013df37d61725aee33a01067ee8c59d918ac97b92e6b00cd0b851b666`
+- Compressed `.raw.zst` (`2.89 GiB`, split into `.part00` + `.part01`): `d7a116f311fab51aa8995471876be9c54697ad9e7ab991f713cd60a0e4af4983`
+- Full OTA `.zip` (`2,872,008,584` bytes): `8a3deac750b8e83a11c22642283a37ed0ed9cbe565aa68f9328c3bb37d5da369`
+- Release `googlebook-loader.elf` (`634,728` bytes, multicast netconsole + `carrier_timeout=5`): `36fb1c33f4e506c86af8bd0c61d930f519aa15d104f6df536999613703208441`
+- Kernel `#43` `bzImage`: `b99b33edfad7eb71b309bb697bf2c859c933fc35b64239a6803a6c25b2e8f89a`
+
+#### Console results for `ps4.r5.3.1.20261229` / kernel `#43` (CUH-1115A, Aeolia, FW 9.00)
+
+| Check | Result |
+|---|---|
+| First start on empty SSD (`ps4.r5.3.20261229`, unpacked modules) | `boot_completed=1` at 218.4 s (3 min 38 s); `green`, slot `_a` marked successful |
+| Settings OTA to `ps4.r5.3.1.20261229` over Wi-Fi (`adb reverse`) | Signed RSA-4096 manifest verified, `2,872,008,584`-byte ZIP + `care_map.pb` + `googlebook-loader.elf.pending` staged, `update_engine` `ErrorCode::kSuccess` (10 min 36 s apply) |
+| First boot into updated slot `_b` (`reboot,ota`) | `green`, unproven-slot `--fallback` loaded slot `_a`, `update_verifier` checked `system` (`dm-2`) in 34.0 s, `boot_completed=1` at 86.6 s kernel time, slot `_b` marked successful, 0 SELinux denials |
+| Hands-free Wi-Fi kexec on kernel `#43` (Ethernet unplugged, `eth0` `UP` + `NO-CARRIER`, zero manual steps) | Returned to desktop automatically (`boot_completed=1` at 44.6 s kernel time, ~54 s wall clock to Wi-Fi ping), `green`, `temp1_crit=65000`, 3/3 pings over Wi-Fi, 0 SELinux denials |
+| EAP key across kexec on proven slots | Physically validated across 3 consecutive kexec restarts (`eap_hdd_key.bin` 32 bytes in RAM, `#BOOTCONFIG` intact) |
+| Taskbar (`ruby-taskbar-recent-tasks.patch`) | Physically validated on CUH-1115A |
+
+#### Known gaps and next-OTA items
+
+- **Unproven-slot EAP capture ordering:** On the very first boot into an
+  unproven OTA slot, `on post-fs` runs `ps4-abl-kexec --fallback` before
+  `on boot` runs `--capture-eap-key`. Because `/sys/firmware/ps4/eap_hdd_key`
+  is one-shot (`kfree_sensitive` on first read in `samu_eap.c`), `--fallback`
+  consumes the sysfs key to arm the fallback initrd before `--capture-eap-key`
+  copies it into `/mnt/ps4-eap/`. Normal (proven-slot) boots are unaffected.
+  Fix in the next OTA by moving `/mnt/ps4-eap` mount + `--capture-eap-key` to
+  `on post-fs` before `--fallback`.
+- **Reproducibility script limits:** `reproduce/build.sh` has never been run
+  start-to-finish, and `reproduce/build.sh 38` still calls the Product 35 ACK
+  6.18.21 kernel step (`reproduce/product35/kernel.sh`) rather than building
+  Linux 7.3.0.
+- **Not yet tested on this build:** PS4 Slim and Pro; Bluetooth LE 42 s
+  disconnect (some BLE accessories; BLE regression test waived for this
+  release); QEMU replay skipped for `ps4.r5.3.1` (physical CUH-1115A validation
+  used).
+- **Planned post-release / future OTAs** (tracked in [requests.md](../requests.md#gate-2--android-product-and-boot-image-integration)):
+  power button short-press sleep / long-press power+reboot+bugreport menu;
+  missing Ruby 17068098 features (Quick Insert, Rambler, Gemini Notebook, Task
+  Manager, full desktop switcher / virtual desks `IDesktopMode` wiring);
+  safe internal UFS2 loader overwrite (`dmctl` support in `tools/ps4_eap_payload.py`);
+  and an Orbis OS homebrew app (`.pkg`) showing `ps4-abl` boot terminal output.
+
+---
+
+### Previous checkpoint: December 28, 2026 · R5 · Product 38 · Android 17 · kernel #39
 
 The original R5 image with #33 locked up networking. The Aeolia subsequently
 booted #35 with two Wi-Fi fixes installed by hand. It passed 68/68 pings on

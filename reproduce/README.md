@@ -75,9 +75,15 @@ for the development layout. Do not use this guide to flash a disk.
 
 ## Reproducibility limits
 
-[Product 35 packaging](product35/README.md#product-35-verification-record)
-matched byte for byte using the same compiled outputs. An independent
-kernel replay differed in three build IDs. Host tools, timestamps,
-signing and local ADB inputs can change the image. A clean Android rebuild
-and independent binary comparison remain outstanding. Preserve the commit,
-kernel digest, SystemUI digest, build log and package hash list for comparison.
+- `reproduce/build.sh` has not been run start-to-finish on a clean host.
+- `reproduce/build.sh 38` still invokes the Product 35 ACK 6.18.21 kernel build
+  step (`reproduce/product35/kernel.sh`) rather than building the Linux 7.3.0
+  PS4 kernel (`device/sony/ps4/kernel/ps4-mainline-7.3.config` +
+  [patches/kernel/README.md](../patches/kernel/README.md)). Build the Linux 7.3
+  kernel separately as documented in [BUILDING.md](../BUILDING.md#product-38).
+- [Product 35 packaging](product35/README.md#product-35-verification-record)
+  matched byte for byte using the same compiled outputs. An independent
+  kernel replay differed in three build IDs. Host tools, timestamps,
+  signing and local ADB inputs can change the image. A clean Android rebuild
+  and independent binary comparison remain outstanding. Preserve the commit,
+  kernel digest, SystemUI digest, build log and package hash list for comparison.

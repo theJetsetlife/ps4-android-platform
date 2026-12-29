@@ -1,13 +1,13 @@
 # PS4 Linux 7.3 kernel prebuilt
 
 `bzImage`, `mwifiex.ko` and `mwifiex_sdio.ko` are PS4 Linux
-`7.3.0-mainline-ps4-boot-test+`, build `#39`, all from one Kbuild run on
-December 28, 2026. `wifi-kernel.json` records the kernel's name and the three
+`7.3.0-mainline-ps4-boot-test+`, build `#43`, all from one Kbuild run on
+December 29, 2026. `wifi-kernel.json` records the kernel's name and the three
 hashes. Every product build checks them with
 [check_wifi_modules.py](../../../../../tools/kernel/check_wifi_modules.py).
 
-- **`bzImage` SHA-256**: `e1c3cf50533fd874331c3636183e936a0d6a07c3b7d7d2de6a6cf10e285b2275`
-- **Source**: base commit `d43da64c7ce678a14384409d1625556551df93d1` plus the 21
+- **`bzImage` SHA-256**: `b99b33edfad7eb71b309bb697bf2c859c933fc35b64239a6803a6c25b2e8f89a`
+- **Source**: base commit `d43da64c7ce678a14384409d1625556551df93d1` plus the 24
   patches in [patches/kernel](../../../../../patches/kernel/README.md), in order.
 - **Config**: `../ps4-mainline-7.3.config` plus `../ps4-r5-wifi.config`, which
   checks that the two Marvell drivers are modules. No embedded initramfs.
@@ -20,10 +20,13 @@ exactly the same name.
 
 ## Status
 
-Kernel `#39` includes the scan timestamp fix, the restored kexec bus-master
-exceptions and the 1080p splash. The product passes `ps4_silent_hdmi` to stop
-framebuffer text and cursor updates while preserving kernel logs. See the
-[handoff](../../../../../docs/HANDOFF.md) for test coverage.
+Kernel `#43` builds on `#42` (Marvell BT firmware p59, kernel-initiated kexec
+on disk corruption, SDIO Wi-Fi/BT/SDHCI/ICC kexec shutdown quiescing, and
+read-only `CONFIG_UFS_FS=y`) by adding patch 24 so `sky2_shutdown()` closes
+`eth0` cleanly during Aeolia kexec when Ethernet has no carrier (`carrier=0`),
+preventing cable-out kexec power-offs while keeping wired `netconsole` live
+when `carrier=1`. See the [handoff](../../../../../docs/HANDOFF.md) for test
+coverage.
 
 Android's boot image supplies the ramdisk, and `BoardConfig.mk` the command line.
 When the patch series changes, rebuild all three files and update
@@ -33,6 +36,9 @@ When the patch series changes, rebuild all three files and update
 
 | Build | Patches | SHA-256 of `bzImage` | Recorded result |
 | --- | --- | --- | --- |
+| `#42` | 1-23 | `ab05747b09d286d8ce4a2db7950ee4e36f74039d38e5013d19cdbe385e0d881e` | Fresh-flashed on original PS4: booted in 3m38s; Wi-Fi kexec passed 2/2 once `eth0` closed |
+| `#41` | 1-22 | `7727cf89b8f8f6d326a292a0aeab5790e27551e6ff3dad987391e4992e1b9a28` | Built (never booted; superseded by `#42`) |
+| `#39` | 1-21 | `e1c3cf50533fd874331c3636183e936a0d6a07c3b7d7d2de6a6cf10e285b2275` | R5 / r5.1 / r5.2 on original PS4: Ethernet kexec OK; Wi-Fi kexec powered off |
 | `#33` | 1-16 | `6037a9ef6d0e9fa0487b141b00bccaed86c44dcf93adc2ad2ecf2dd3829fa86c` | R5 on the original PS4: Android started, networking locked up |
 | `#28` | 1-15 | `35d41ccc670c2e846ccb210896f046c524bf1e9990ae215ce8ab935e3ead7593` | Booted on the original PS4 from an over-the-air update |
 | `#24` | 1-14 | `a675a50f613edb83704eb66f1e3455869ecb9cd32c28bda075a1f6c1c878065b` | Booted on the original PS4 |

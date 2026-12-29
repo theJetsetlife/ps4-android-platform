@@ -28,10 +28,10 @@ Do not pass an individual part other than `.part00`. Keep all parts together
 until reassembly completes. The original parts are preserved by the explicit
 `.part00` workflow.
 
-R5 uses the matching **googlebook-loader.elf** after flashing. The standard
-loader includes netconsole. No separate diagnostic payload is required. Use
-the image and loader from the same draft. Verify the download in the directory
-containing all the parts and scripts before selecting the SSD.
+This release uses the matching **googlebook-loader.elf** after flashing. The
+standard loader includes netconsole. No separate diagnostic payload is
+required. Use the image and loader from the same release. Verify the download
+in the directory containing all the parts and scripts before selecting the SSD.
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -39,11 +39,11 @@ sha256sum -c SHA256SUMS
 
 ## First start
 
-The first start takes about 7 minutes. A still splash picture stays on the TV
-for most of that time while Android unpacks its system modules. It looks
-frozen, but it is not. **Do not switch the PS4 off.** An interrupted first
-start has to unpack the modules again. Wait at least 15 minutes before you
-treat it as a fault. Later restarts take under a minute.
+The first start takes about 4 minutes on an original PS4 (CUH-1115A). A still
+splash picture stays on the TV for part of that time while Android finishes
+first-boot initialization. It looks frozen, but it is not. **Do not switch the
+PS4 off.** Wait at least 15 minutes before you treat it as a fault. Later
+restarts take under a minute.
 
 ## Capture kernel logs
 

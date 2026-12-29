@@ -1,0 +1,42 @@
+ps4: close sky2 during Aeolia kexec when Ethernet has no carrier
+
+On PS4 Fat (CUH-1115A, Aeolia), sky2_shutdown() deferred dev_close() until
+ps4_kexec_quiesce() so wired netconsole stays live across device_shutdown().
+When Ethernet is unplugged (carrier=0), netconsole cannot transmit and
+leaving sky2 open with a carrier-off TX ring caused the console to power off
+at the kexec jump; closing eth0 beforehand (ip link set eth0 down) allowed
+Wi-Fi kexec restarts to complete cleanly in ~50 s.
+
+Only defer sky2 shutdown on Aeolia when a port actually has a live carrier.
+With no carrier, fall through to dev_close() + netif_device_detach() +
+D0 interrupt masking so netconsole detaches cleanly and sky2 DMA is stopped
+before kexec.
+
+--- a/drivers/net/ethernet/marvell/sky2.c
++++ b/drivers/net/ethernet/marvell/sky2.c
+@@ -5361,10 +5361,21 @@ static void sky2_shutdown(struct pci_dev *pdev)
+ 	if (kexec_in_progress &&
+ 	    boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4 &&
+ 	    !ps4_is_baikal()) {
+-		timer_delete_sync(&hw->watchdog_timer);
+-		cancel_work_sync(&hw->restart_work);
+-		ps4_kexec_sky2_hw = hw;
+-		return;
++		bool has_carrier = false;
++
++		for (port = 0; port < hw->ports; port++) {
++			struct net_device *ndev = hw->dev[port];
++
++			if (ndev && netif_running(ndev) &&
++			    netif_carrier_ok(ndev))
++				has_carrier = true;
++		}
++		if (has_carrier) {
++			timer_delete_sync(&hw->watchdog_timer);
++			cancel_work_sync(&hw->restart_work);
++			ps4_kexec_sky2_hw = hw;
++			return;
++		}
+ 	}
+ #endif
+ 

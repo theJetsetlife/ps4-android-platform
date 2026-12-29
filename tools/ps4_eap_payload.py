@@ -100,6 +100,21 @@ def build_dm_crypt_table(sectors: int, block_dev: str, key: bytes) -> str:
     return f"0 {sectors} crypt aes-xts-plain64 {key.hex()} 0 {block_dev} 0"
 
 
+def find_ps4_internal_user_dev(sys_block: Path = Path("/sys/block"),
+                               dev_block: Path = Path("/dev/block")) -> Path:
+    """Locate PS4 internal HDD partition 27 (/user) by SCEI USB-SATA vendor."""
+    for entry in sorted(sys_block.iterdir()):
+        vendor_file = entry / "device" / "vendor"
+        if not vendor_file.is_file():
+            continue
+        if vendor_file.read_text(encoding="utf-8", errors="ignore").strip() == "SCEI":
+            for cand in (dev_block / f"{entry.name}27", Path("/dev") / f"{entry.name}27"):
+                if cand.exists():
+                    return cand
+            return dev_block / f"{entry.name}27"
+    raise FileNotFoundError("PS4 internal HDD (SCEI) not found under /sys/block")
+
+
 def device_sectors(block_dev: Path) -> int:
     out = subprocess.check_output(["blockdev", "--getsz", str(block_dev)], text=True).strip()
     return int(out)
@@ -143,14 +158,16 @@ def main():
     p_stage.add_argument("--stage-dir", type=Path, required=True)
 
     p_ver = sub.add_parser("verify-internal", help="Read-only check of internal payload via EAP key")
-    p_ver.add_argument("--user-dev", type=Path, default=Path("/dev/block/sda27"))
-    p_ver.add_argument("--eap-key", type=Path, default=Path("/dev/ps4_eap_hdd_key"))
+    p_ver.add_argument("--user-dev", type=Path, default=None,
+                       help="PS4 internal /user partition (auto-detected by SCEI vendor if omitted)")
+    p_ver.add_argument("--eap-key", type=Path, default=Path("/mnt/ps4-eap/eap_hdd_key.bin"))
     p_ver.add_argument("--expected-sha256", required=True)
     p_ver.add_argument("--relpath", default=DEFAULT_INTERNAL_RELPATH)
 
     p_ow = sub.add_parser("overwrite-internal", help="Overwrite internal payload via EAP key (requires UFS write)")
-    p_ow.add_argument("--user-dev", type=Path, default=Path("/dev/block/sda27"))
-    p_ow.add_argument("--eap-key", type=Path, default=Path("/dev/ps4_eap_hdd_key"))
+    p_ow.add_argument("--user-dev", type=Path, default=None,
+                      help="PS4 internal /user partition (auto-detected by SCEI vendor if omitted)")
+    p_ow.add_argument("--eap-key", type=Path, default=Path("/mnt/ps4-eap/eap_hdd_key.bin"))
     p_ow.add_argument("--elf", type=Path, required=True)
     p_ow.add_argument("--sha256", required=True)
     p_ow.add_argument("--relpath", default=DEFAULT_INTERNAL_RELPATH)
@@ -162,6 +179,7 @@ def main():
         out = stage_for_orbis(args.elf, args.sha256, args.stage_dir)
         print(f"Staged verified loader payload: {out}")
     elif args.cmd == "verify-internal":
+        user_dev = args.user_dev or find_ps4_internal_user_dev()
         expected = args.expected_sha256.strip().lower()
         def _check(mnt: Path):
             target = mnt / args.relpath.lstrip("/")
@@ -174,16 +192,17 @@ def main():
                 return 0
             print(f"UPDATE_NEEDED: {args.relpath} ({actual} != {expected})")
             return 1
-        sys.exit(with_mapped_internal_user(args.user_dev, args.eap_key, False, _check))
+        sys.exit(with_mapped_internal_user(user_dev, args.eap_key, False, _check))
     elif args.cmd == "overwrite-internal":
         if not args.allow_ufs_write:
             sys.exit("Refusing RW UFS2 mount without --allow-ufs-write (use 'stage' for Orbis-native overwrite).")
+        user_dev = args.user_dev or find_ps4_internal_user_dev()
         def _write(mnt: Path):
             target = mnt / args.relpath.lstrip("/")
             digest = atomic_overwrite(args.elf, target, args.sha256)
             print(f"OVERWRITTEN: {args.relpath} ({digest})")
             return 0
-        sys.exit(with_mapped_internal_user(args.user_dev, args.eap_key, True, _write))
+        sys.exit(with_mapped_internal_user(user_dev, args.eap_key, True, _write))
 
 
 if __name__ == "__main__":

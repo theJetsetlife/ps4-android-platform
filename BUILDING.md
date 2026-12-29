@@ -8,8 +8,10 @@ describe the original investigations.
 
 ## Product 38
 
-Use [reproduce/product38/README.md](reproduce/product38/README.md) and
-`./reproduce/build.sh 38 "$work" "$ruby" "$fw"`.
+Use [reproduce/product38/README.md](reproduce/product38/README.md). Note that
+`./reproduce/build.sh 38` has not been run start-to-finish and still invokes
+the Product 35 ACK 6.18.21 kernel step; build the Linux 7.3.0 kernel separately
+with the command below and supply it when packaging.
 
 Key build requirements learned during Product 38 bring-up:
 
@@ -26,7 +28,7 @@ Key build requirements learned during Product 38 bring-up:
 - **Linux 7.3.0 kernel rebuild**: Build from base commit
   `d43da64c7ce678a14384409d1625556551df93d1` + the ordered patches in
   [patches/kernel/README.md](patches/kernel/README.md) +
-  `device/sony/ps4/kernel/ps4-mainline-7.3.config`. Prebuilt `#39` uses the
+  `device/sony/ps4/kernel/ps4-mainline-7.3.config`. Prebuilt `#43` uses the
   [Wi-Fi build inputs](docs/WIFI-BRINGUP.md#build-inputs), including Android
   clang `r547379`. The kernel's name must contain `-mainline-`
   (`CONFIG_LOCALVERSION`): Android 17 has no version rule for kernel 7.3, and

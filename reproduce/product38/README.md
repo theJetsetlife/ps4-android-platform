@@ -119,4 +119,10 @@ Kernel `#41` (`ps4.r5.3`) adds patch 22:
 
 22. `patches/kernel/android-mainline-7.3.0-ps4-restart-from-kernel.patch`
 
+Kernel `#42` and `#43` (`ps4.r5.3.1`) add patches 23–24 (plus read-only
+`CONFIG_UFS_FS=y` in `device/sony/ps4/kernel/ps4-mainline-7.3.config`):
+
+23. `patches/kernel/android-mainline-7.3.0-ps4-kexec-sdio-wlan.patch`
+24. `patches/kernel/android-mainline-7.3.0-ps4-kexec-sky2-no-carrier.patch`
+
 See [the build and test procedure](../../docs/WIFI-BRINGUP.md).

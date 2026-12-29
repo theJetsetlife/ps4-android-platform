@@ -436,6 +436,7 @@ public final class OtaUpdateManager {
     }
 
     public void downloadAndInstall() {
+        final OtaManifest manifest = mAvailableManifest;
         final OtaManifest.PackageSpec pkg = mSelectedPackage;
         if (pkg == null || !requireUpdateEngineForInstall()
                 || !beginOperation(State.DOWNLOADING,
@@ -478,7 +479,7 @@ public final class OtaUpdateManager {
                 // update_engine runs without CAP_DAC_READ_SEARCH/CAP_DAC_OVERRIDE, so the
                 // downloaded OTA package must be world-readable (0644) for file:// ingestion.
                 dest.setReadable(true, false);
-                if (manifest.loaderPayload != null) {
+                if (manifest != null && manifest.loaderPayload != null) {
                     stageLoaderPayloadInternal(otaDir, manifest.loaderPayload);
                 }
                 applyLocalOtaFileInternal(dest);

@@ -146,6 +146,10 @@ open hardware checks.
 
 22. [android-mainline-7.3.0-ps4-restart-from-kernel.patch](android-mainline-7.3.0-ps4-restart-from-kernel.patch)
     Send restarts the kernel starts itself, such as dm-verity's on corruption, through the kexec path. With no kernel loaded they halt instead of resetting into the PS4 system.
+23. [android-mainline-7.3.0-ps4-kexec-sdio-wlan.patch](android-mainline-7.3.0-ps4-kexec-sdio-wlan.patch)
+    Wire `.shutdown` on `mwifiex_sdio` and `btmrvl_sdio`, reset `sdhci-pci` on PS4 `kexec_in_progress`, and power off BT/WLAN via ICC (`off = 2`) before disabling southbridge MSIs.
+24. [android-mainline-7.3.0-ps4-kexec-sky2-no-carrier.patch](android-mainline-7.3.0-ps4-kexec-sky2-no-carrier.patch)
+    Close `sky2` cleanly during Aeolia kexec when `eth0` has no carrier (`carrier=0`), stopping `netconsole` and TX/RX DMA instead of leaving a carrier-off TX ring open across the jump.
 
 ## Historical ACK 6.18.21 series (Products 35–37)
 

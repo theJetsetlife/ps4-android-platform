@@ -6,8 +6,18 @@
 type ps4_abl, domain, coredomain, kexec_loader;
 type ps4_abl_exec, system_file_type, exec_type, file_type;
 type ps4_abl_tmpfs, file_type;
+type sysfs_ps4_eap, fs_type, sysfs_type;
+type ps4_abl_eap_file, file_type, data_file_type, core_data_file_type;
 init_daemon_domain(ps4_abl)
 tmpfs_domain(ps4_abl)
+
+# Capture /sys/firmware/ps4/eap_hdd_key into RAM-only /mnt/ps4-eap tmpfs and
+# carry it across kexec in the next kernel's initrd.
+allow init ps4_abl_eap_file:dir mounton;
+allow ps4_abl sysfs_ps4_eap:dir r_dir_perms;
+allow ps4_abl sysfs_ps4_eap:file r_file_perms;
+allow ps4_abl ps4_abl_eap_file:dir rw_dir_perms;
+allow ps4_abl ps4_abl_eap_file:file create_file_perms;
 
 # kexec_file_load needs CAP_SYS_BOOT; the kernel image and initramfs are
 # staged in the process's own memfds (ps4_abl_tmpfs, sys.use_memfd).
