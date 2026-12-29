@@ -809,6 +809,7 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
     compare("vendor/etc/selinux/vendor_service_contexts")
     verify_service_contexts(packed_text(image, "/system/vendor/etc/selinux/vendor_service_contexts"))
     compare("vendor/etc/audio_policy_configuration.xml", device / "audio_policy_configuration.xml")
+    compare("vendor/etc/ps4_bluetooth_audio_policy_configuration.xml", device / "ps4_bluetooth_audio_policy_configuration.xml")
     vendor_contexts = packed_text(image, "/system/vendor/etc/selinux/vendor_file_contexts")
     for name in ("metadata", "userdata"):
         if not re.search(rf"^/dev/block/by-name/{name}\s+u:object_r:{name}_block_device:s0$",
@@ -835,7 +836,7 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
         "vendor/etc/audio_effects_config.xml",
         "vendor/etc/audio_policy_volumes.xml", "vendor/etc/default_volume_tables.xml",
         "vendor/etc/r_submix_audio_policy_configuration.xml",
-        "vendor/etc/bluetooth_with_le_audio_policy_configuration_7_0.xml",
+        "vendor/etc/ps4_bluetooth_audio_policy_configuration.xml",
         "system_ext/bin/hwservicemanager", "system_ext/etc/init/hwservicemanager.rc",
         "system_ext/bin/hw/android.hidl.allocator@1.0-service",
         "system_ext/etc/init/android.hidl.allocator@1.0-service.rc",

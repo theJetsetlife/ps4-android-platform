@@ -161,6 +161,7 @@ PRODUCT_PACKAGES += \
 # keyboards, A2DP source + AVRCP for audio, GATT/BLE, HFP, OPP, PAN, BAS).
 PRODUCT_PRODUCT_PROPERTIES += \
     bluetooth.device.class_of_device=108,1,4 \
+    bluetooth.hfp.software_datapath.enabled=true \
     bluetooth.profile.a2dp.source.enabled=true \
     bluetooth.profile.avrcp.target.enabled=true \
     bluetooth.profile.bas.client.enabled=true \
@@ -171,6 +172,7 @@ PRODUCT_PRODUCT_PROPERTIES += \
     bluetooth.profile.opp.enabled=true \
     bluetooth.profile.pan.nap.enabled=true \
     bluetooth.profile.pan.panu.enabled=true \
+    bluetooth.sco.managed_by_audio=true \
     ro.bluetooth.a2dp_offload.supported=false
 
 PRODUCT_VENDOR_PROPERTIES += \
@@ -214,7 +216,7 @@ $(call inherit-product, frameworks/av/services/audiopolicy/audio_policy_config_v
 $(call inherit-product, hardware/interfaces/audio/aidl/default/audio_effects.mk)
 PRODUCT_COPY_FILES += \
     device/sony/ps4/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
-    frameworks/av/services/audiopolicy/config/bluetooth_with_le_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_with_le_audio_policy_configuration_7_0.xml
+    device/sony/ps4/ps4_bluetooth_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/ps4_bluetooth_audio_policy_configuration.xml
 
 PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.egl=mesa \
