@@ -726,6 +726,7 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
     compare("vendor/bin/hw/wpa_supplicant")
     compare("vendor/etc/init/android.hardware.wifi.supplicant-service.rc")
     compare("vendor/etc/init/init.ps4-wifi.rc", RUBY.parent / "wifi/init.ps4-wifi.rc")
+    compare("vendor/etc/init/init.ps4-fan.rc", RUBY.parent / "init.ps4-fan.rc")
     for name in ("mwifiex.ko", "mwifiex_sdio.ko"):
         compare("vendor/lib/modules/" + name, RUBY.parent / "kernel/prebuilt-7.3" / name)
     compare("vendor/lib/modules/modules.dep")

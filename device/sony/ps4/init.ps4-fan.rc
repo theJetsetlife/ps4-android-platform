@@ -1,0 +1,11 @@
+# The PS4's own controller runs the fan to hold a target temperature. The
+# stock target on the tested console is 75 C, which stays quiet and hot under
+# load. Ask for 65 C. The driver accepts whole degrees from 20 to 85.
+#
+# This must stay a vendor init file: vendor_init may write sysfs, init may not.
+# The hwmon number depends on probe order. A path for another number does not
+# exist under ps4-fan, so those writes fail and change nothing.
+on boot
+    write /sys/devices/platform/ps4-fan/hwmon/hwmon0/temp1_crit 65000
+    write /sys/devices/platform/ps4-fan/hwmon/hwmon1/temp1_crit 65000
+    write /sys/devices/platform/ps4-fan/hwmon/hwmon2/temp1_crit 65000
