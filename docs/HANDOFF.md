@@ -46,7 +46,9 @@ Key changes since the R5 draft (`ps4.r5.20261228`, kernel `#39`):
 - Release `googlebook-loader.elf` (`634,728` bytes, multicast netconsole + `carrier_timeout=5`): `36fb1c33f4e506c86af8bd0c61d930f519aa15d104f6df536999613703208441`
 - Kernel `#43` `bzImage`: `b99b33edfad7eb71b309bb697bf2c859c933fc35b64239a6803a6c25b2e8f89a`
 
-#### Console results for `ps4.r5.3.1.20261229` / kernel `#43` (CUH-1115A, Aeolia, FW 9.00)
+#### Console results for `ps4.r5.3.1.20261229` / kernel `#43`
+
+**Fat CUH-1115A (Aeolia, FW 9.00, Marvell SD8797):**
 
 | Check | Result |
 |---|---|
@@ -56,6 +58,14 @@ Key changes since the R5 draft (`ps4.r5.20261228`, kernel `#39`):
 | Hands-free Wi-Fi kexec on kernel `#43` (Ethernet unplugged, `eth0` `UP` + `NO-CARRIER`, zero manual steps) | Returned to desktop automatically (`boot_completed=1` at 44.6 s kernel time, ~54 s wall clock to Wi-Fi ping), `green`, `temp1_crit=65000`, 3/3 pings over Wi-Fi, 0 SELinux denials |
 | EAP key across kexec on proven slots | Physically validated across 3 consecutive kexec restarts (`eap_hdd_key.bin` 32 bytes in RAM, `#BOOTCONFIG` intact) |
 | Taskbar (`ruby-taskbar-recent-tasks.patch`) | Physically validated on CUH-1115A |
+
+**Slim (Baikal, FW 13.52, MediaTek MT7668 `037A:7608` / `037A:7668`):**
+
+| Check | Result |
+|---|---|
+| Cold boot with release `googlebook-loader.elf` (`36fb1c33...`), Ethernet unplugged | `boot_completed=1` at **40.7 s** kernel time; Verified Boot `green`, slot `_b`, 1080p60 HDMI (`HDMI=1`), `temp1_crit=65000`, 0 SELinux denials |
+| Wi-Fi & Bluetooth (MT7668) | `wlan0` online with Ethernet unplugged (`3/3` pings, 0% loss); Bluetooth `ON` (`btmtksdio`) |
+| EAP key capture | `ps4-abl: eap: captured console HDD key in RAM` (`/mnt/ps4-eap/eap_hdd_key.bin`, 32 bytes, `0400`) |
 
 #### Known gaps and next-OTA items
 
@@ -74,10 +84,10 @@ Key changes since the R5 draft (`ps4.r5.20261228`, kernel `#39`):
   + all 24 kernel patches; exact git tree `05e6dcac...` verified by
   `reproduce/check.py --mainline`). A full start-to-finish clean-host
   `reproduce/build.sh 38` (`repo sync` + fresh AOSP build) has not yet been run.
-- **Not yet tested on this build:** PS4 Slim and Pro; Bluetooth LE 42 s
-  disconnect (some BLE accessories; BLE regression test waived for this
-  release); QEMU replay skipped for `ps4.r5.3.1` (physical CUH-1115A validation
-  used).
+- **Not yet tested on this build:** PS4 Pro; kexec restart on PS4 Slim
+  (Baikal); Bluetooth LE 42 s disconnect (some BLE accessories; BLE regression
+  test waived for this release); QEMU replay skipped for `ps4.r5.3.1` (physical
+  Fat CUH-1115A and Slim Baikal validation used).
 - **Planned post-release / future OTAs** (tracked in [requests.md](../requests.md#gate-2--android-product-and-boot-image-integration)):
   power button short-press sleep / long-press power+reboot+bugreport menu;
   missing Ruby 17068098 features (Quick Insert, Rambler, Gemini Notebook, Task
