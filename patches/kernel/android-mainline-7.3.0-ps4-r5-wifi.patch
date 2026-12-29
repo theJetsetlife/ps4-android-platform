@@ -1,0 +1,92 @@
+diff --git a/drivers/mmc/core/quirks.h b/drivers/mmc/core/quirks.h
+index ae3ece89d..2ac7de7d7 100644
+--- a/drivers/mmc/core/quirks.h
++++ b/drivers/mmc/core/quirks.h
+@@ -208,6 +208,10 @@ static const struct mmc_fixup __maybe_unused sdio_fixup_methods[] = {
+ 	SDIO_FIXUP(SDIO_VENDOR_ID_MARVELL, SDIO_DEVICE_ID_MARVELL_8887_F0,
+ 		   add_limit_rate_quirk, 150000000),
+ 
++	/* PS4 SD8897 cards require the clock limit on the common function. */
++	SDIO_FIXUP(SDIO_VENDOR_ID_MARVELL, SDIO_DEVICE_ID_MARVELL_8897_F0,
++		   add_limit_rate_quirk, 150000000),
++
+ 	SDIO_FIXUP(SDIO_VENDOR_ID_NXP, SDIO_DEVICE_ID_NXP_IW61X_BASE,
+ 		   add_quirk, MMC_QUIRK_BLKSZ_FOR_BYTE_MODE),
+ 
+diff --git a/drivers/net/wireless/marvell/mwifiex/main.c b/drivers/net/wireless/marvell/mwifiex/main.c
+index c8df3edff..c85e0f6f8 100644
+--- a/drivers/net/wireless/marvell/mwifiex/main.c
++++ b/drivers/net/wireless/marvell/mwifiex/main.c
+@@ -604,8 +604,10 @@ static int _mwifiex_fw_dpc(const struct firmware *firmware, void *context)
+ 
+ 	rtnl_lock();
+ 	wiphy_lock(adapter->wiphy);
+-	/* Create station interface by default */
+-	wdev = mwifiex_add_virtual_intf(adapter->wiphy, "mlan%d", NET_NAME_ENUM,
++	/* Android's existing-interface path expects wlan0 on PS4. */
++	wdev = mwifiex_add_virtual_intf(adapter->wiphy,
++					mwifiex_is_ps4() ? "wlan%d" : "mlan%d",
++					NET_NAME_ENUM,
+ 					NL80211_IFTYPE_STATION, NULL);
+ 	if (IS_ERR(wdev)) {
+ 		mwifiex_dbg(adapter, ERROR,
+@@ -615,7 +617,7 @@ static int _mwifiex_fw_dpc(const struct firmware *firmware, void *context)
+ 		goto err_add_intf;
+ 	}
+ 
+-	if (driver_mode & MWIFIEX_DRIVER_MODE_UAP) {
++	if (!mwifiex_is_ps4() && (driver_mode & MWIFIEX_DRIVER_MODE_UAP)) {
+ 		wdev = mwifiex_add_virtual_intf(adapter->wiphy, "uap%d", NET_NAME_ENUM,
+ 						NL80211_IFTYPE_AP, NULL);
+ 		if (IS_ERR(wdev)) {
+@@ -627,7 +629,7 @@ static int _mwifiex_fw_dpc(const struct firmware *firmware, void *context)
+ 		}
+ 	}
+ 
+-	if (driver_mode & MWIFIEX_DRIVER_MODE_P2P) {
++	if (!mwifiex_is_ps4() && (driver_mode & MWIFIEX_DRIVER_MODE_P2P)) {
+ 		wdev = mwifiex_add_virtual_intf(adapter->wiphy, "p2p%d", NET_NAME_ENUM,
+ 						NL80211_IFTYPE_P2P_CLIENT, NULL);
+ 		if (IS_ERR(wdev)) {
+diff --git a/include/linux/mmc/sdio_ids.h b/include/linux/mmc/sdio_ids.h
+index afae93f6f..33ffce037 100644
+--- a/include/linux/mmc/sdio_ids.h
++++ b/include/linux/mmc/sdio_ids.h
+@@ -93,6 +93,7 @@
+ #define SDIO_DEVICE_ID_MARVELL_8797_F0		0x9128
+ #define SDIO_DEVICE_ID_MARVELL_8797_WLAN	0x9129
+ #define SDIO_DEVICE_ID_MARVELL_8797_BT		0x912a
++#define SDIO_DEVICE_ID_MARVELL_8897_F0		0x912c
+ #define SDIO_DEVICE_ID_MARVELL_8897_WLAN	0x912d
+ #define SDIO_DEVICE_ID_MARVELL_8897_BT		0x912e
+ #define SDIO_DEVICE_ID_MARVELL_8887_F0		0x9134
+diff --git a/drivers/gpu/drm/amd/amdgpu/ps4_bridge_link_policy.h b/drivers/gpu/drm/amd/amdgpu/ps4_bridge_link_policy.h
+new file mode 100755
+index 0000000..094bff2
+--- /dev/null
++++ b/drivers/gpu/drm/amd/amdgpu/ps4_bridge_link_policy.h
+@@ -0,0 +1,24 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef PS4_BRIDGE_LINK_POLICY_H
++#define PS4_BRIDGE_LINK_POLICY_H
++
++#include <linux/types.h>
++
++/*
++ * A physical Baikal boot reported -1 from the post-enable link-training call
++ * while the bridge remained usable. Permit only that historical return from
++ * that call site; a DPCD read failure, another errno, or another southbridge
++ * must still fail. This is not proof that the resulting link scans out.
++ */
++static inline bool ps4_bridge_allow_baikal_train_failure(bool baikal, int ret)
++{
++	return baikal && ret == -1;
++}
++
++/* A physical Baikal/Liverpool boot used the standard 162 MHz link rate. */
++static inline unsigned int ps4_bridge_min_link_rate(bool baikal, bool liverpool)
++{
++	return baikal && liverpool ? 162000U : 270000U;
++}
++
++#endif

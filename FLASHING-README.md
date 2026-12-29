@@ -16,7 +16,7 @@ Use Python 3.11 or newer and the matching
 or install the `zstandard` Python package or the `zstd` command-line utility.
 
 ```sh
-python3 tools/flash_ps4_ssd.py /path/to/ps4-android17-cp2a-eng.raw.zst.part00
+python3 flash_ps4_ssd.py ps4-android17-cp2a-eng.raw.zst.part00
 ```
 
 The utility joins the numbered parts, verifies the compressed image against
@@ -28,7 +28,66 @@ Do not pass an individual part other than `.part00`. Keep all parts together
 until reassembly completes. The original parts are preserved by the explicit
 `.part00` workflow.
 
-`sha256.json` records package hashes and `reproducibility.json` records the
-inputs and packaging details. The [local OTA test guide](docs/LOCAL-OTA-TESTING.md)
-only covers isolated testing of the existing updater; it is not a delivery
-path for this modification.
+R5 uses the matching **googlebook-loader.elf** after flashing. The standard
+loader includes netconsole. No separate diagnostic payload is required. Use
+the image and loader from the same draft. Verify the download in the directory
+containing all the parts and scripts before selecting the SSD.
+
+```sh
+sha256sum -c SHA256SUMS
+```
+
+## Capture kernel logs
+
+Connect the PS4 and computer by Ethernet to the same LAN. Confirm the console
+has a wired IPv4 address before starting the loader. The loader reads that
+address when it runs. If the console has no address, it skips network logging.
+The kernel hides the HDMI console and displays a 1080p splash on a compatible
+framebuffer. Kernel messages still go to the wired interface.
+
+1. Download **`receive_netconsole.py`** from the draft. It needs Python 3.11+
+   and uses only the standard library. Open a terminal in a writable folder
+   containing the script. No admin rights or ADB connection are needed.
+2. Run the first command below to check local multicast. If several adapters
+   appear, enter the number beside the PC's wired Ethernet address. A PASS
+   checks the local socket only. Run the second command to start recording.
+3. Wait for **Listening**, then launch the matching loader on the console.
+   The receiver prints **Receiving from** with the sender address and
+   displays the kernel log. For authorized ADB logging, start the ADB
+   watcher in a second terminal while the receiver stays open.
+4. Leave the receiver running through restarts. Press Ctrl+C to finish.
+   It prints the path to the timestamped log, packet count and byte count.
+   Each session uses a new file. Review logs for personal details before sharing.
+
+Linux or macOS
+
+```sh
+python3 receive_netconsole.py --self-test
+python3 receive_netconsole.py
+```
+
+Windows Terminal or PowerShell
+
+```powershell
+py -3 receive_netconsole.py --self-test
+py -3 receive_netconsole.py
+```
+
+Use `--list` to see detected adapters. If detection misses Ethernet, supply
+the PC's wired IPv4 address directly. Replace both capitalized placeholders
+in this optional example. Use `--quiet` for file-only logging during busy boots.
+
+```sh
+python3 receive_netconsole.py REPLACE_WITH_PC_WIRED_IPV4 --source REPLACE_WITH_CONSOLE_IPV4 --output first-boot.log --quiet
+```
+
+The receiver joins IPv4 multicast group `239.255.66.66` on UDP port `6666`.
+Messages are unencrypted and can contain device and network identifiers.
+Use a trusted LAN. Any subscriber on that multicast network can read them.
+If no packets arrive, check the wired interface, UDP firewall rules and
+multicast support on the switch. Use `--source REPLACE_WITH_CONSOLE_IPV4` to
+select one console when testing several. A custom unicast build is also
+available from source. Keep logs and custom receiver settings private.
+
+`sha256.json` records the complete raw image and partition hashes.
+`SHA256SUMS` covers the downloadable files, including the numbered parts.

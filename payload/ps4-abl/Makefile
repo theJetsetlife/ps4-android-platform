@@ -1,8 +1,10 @@
 # ps4-abl host build and tests. The payload build links the same sources into
 # googlebook-loader-elf with orbis-clang (see payload.mk).
-AOSP ?= /mnt/boot28/cleanroom/android17-full
-OUT ?= /home/majorxghost/Documents/Codex/ps4-native-06a5fc8/out/target/product/ps4
-LAYOUT ?= /home/majorxghost/ps4-android-platform/tools/ps4-layout.sfdisk
+# Override AOSP and BUILD_ROOT for a checkout outside the Android environment.
+AOSP ?= $(if $(ANDROID_BUILD_TOP),$(ANDROID_BUILD_TOP),$(HOME)/aosp)
+BUILD_ROOT ?= $(AOSP)/out-ps4-r5
+OUT ?= $(BUILD_ROOT)/target/product/ps4
+LAYOUT ?= ../../tools/ps4-layout.sfdisk
 KEYS ?= keys/aosp-testkey_rsa4096.avbpubkey
 
 SAN := -fsanitize=address,undefined
@@ -73,7 +75,7 @@ build/conformance: tests/conformance.cc $(LIB) src/*.h
 test: build/host_test build/conformance build/e2e_test build/fb_server build/ps4-abl-kexec build/ps4-abl-bootloader
 	./build/conformance
 	./build/host_test $(OUT)/boot.img $(OUT)/init_boot.img $(DISK)
-	tools/make_test_recovery.sh $(AOSP)/out/host/linux-x86/bin $(OUT) \
+	tools/make_test_recovery.sh $(BUILD_ROOT)/host/linux-x86/bin $(OUT) \
 	  $(AOSP)/external/avb/test/data/testkey_rsa4096.pem build/rec >/dev/null
 	./build/e2e_test $(LAYOUT) $(OUT)/boot.img $(OUT)/init_boot.img $(OUT)/vbmeta.img \
 	  build/rec/recovery.img build/rec/vbmeta.img

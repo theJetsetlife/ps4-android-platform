@@ -56,6 +56,26 @@ class BootMediaTest(unittest.TestCase):
                 pack.table(path, disk_bytes=size, userdata=bad)
             self.assertFalse(path.exists())
 
+    @unittest.skipUnless(shutil.which("mke2fs") and shutil.which("e2fsck"), "e2fsprogs required")
+    def test_only_debug_images_get_a_log_partition(self):
+        host = Path(shutil.which("mke2fs")).parent
+        (self.root / "system/etc").mkdir(parents=True)
+        (self.root / "system/etc/mke2fs.conf").write_text(
+            "[fs_types]\next4 = {\nfeatures = has_journal,extent\n}\n")
+        self.assertEqual(pack.log_partition(self.root, "user", self.root, host), {})
+        self.assertFalse((self.root / "bootlog.ext4").exists())
+        with self.assertRaisesRegex(ValueError, "build type"):
+            pack.log_partition(self.root, "", self.root, host)
+        layout = Path(pack.__file__).with_name("ps4-layout.sfdisk").read_text()
+        partitions = [line for line in layout.splitlines() if line.startswith("start=")]
+        for build_type in ("eng", "userdebug"):
+            stage = self.root / build_type
+            stage.mkdir()
+            ((number, (name, image)),) = pack.log_partition(stage, build_type, self.root, host).items()
+            self.assertIn('name="GBLOG"', partitions[number - 1])
+            self.assertEqual(name, "GBLOG")
+            self.assertIn(f"size={image.stat().st_size // pack.SECTOR:>12},", partitions[number - 1])
+
     def test_loader_arguments(self):
         import hashlib
         from unittest.mock import patch

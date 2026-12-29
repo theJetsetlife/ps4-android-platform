@@ -1,0 +1,13 @@
+// On-device boot log collector for eng and userdebug images. The product
+// installs it through PRODUCT_PACKAGES_DEBUG, so user images never carry it.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+sh_binary {
+    name: "ps4-bootlog",
+    src: "ps4-bootlog.sh",
+    system_ext_specific: true,
+    init_rc: ["ps4-bootlog.rc"],
+}

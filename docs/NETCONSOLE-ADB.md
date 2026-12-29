@@ -12,20 +12,39 @@ running. Keep the UDP receiver and ADB wait/logcat process running together
 for the entire boot.
 
 ADB is optional. A developer can capture kernel netconsole without any ADB
-key or Android image rebuild. Engineering (`eng`) images use unauthenticated
+key or Android image rebuild. `eng` and `userdebug` images use unauthenticated
 TCP ADB by default so no private host key has to be shared during bring-up.
-`userdebug` and `user` images require authenticated TCP ADB: the image trusts a
+`user` images require authenticated TCP ADB: the image trusts a
 public key whose matching private key stays with the developer. Never give a
 developer your private ADB key. If neither mode is needed, follow the
 netconsole steps and skip the ADB-specific steps below.
+
+For a remote tester who should only run one script and send back one archive,
+use the [tester guide](BOOT-LOG-TESTER-GUIDE.md) instead.
+
+## R5 release capture
+
+Download the matching `googlebook-loader.elf` and `receive_netconsole.py`.
+Run `python3 receive_netconsole.py --self-test` to check local multicast.
+Start `python3 receive_netconsole.py`, select Ethernet if prompted, and
+wait for **Listening**. On Windows use `py -3` in place of `python3`.
+The receiver displays live messages and saves a new timestamped log.
+Press Ctrl+C after the test to see the packet count and file path.
+
+The standard loader sends to multicast group `239.255.66.66` on UDP 6666
+when the console has a wired IPv4 address. The destination MAC is
+`01:00:5e:7f:42:42`. Start the [release receiver](../FLASHING-README.md#capture-kernel-logs)
+before boot. An ordinary unicast listener does not join the group. Keep the
+receiver open while waiting for authorized ADB in a separate terminal.
+The R5 release build sets `PS4_ADB_AUTH_REQUIRED=true` and embeds no personal
+host key. The private builds below have different defaults.
 
 ## Current boot path
 
 Product 38 uses `ps4-abl` from the ELF payload to verify and boot Android's
 `boot` and `init_boot` partitions. The current path does not read the old
-`EFI-SYSTEM/bootargs.txt` file. Build the development ELF with the receiver
-address described below; do not prepare a legacy EFI diagnostic volume for
-this product. See [boot integration](BOOT-INTEGRATION.md) for the boot path.
+`EFI-SYSTEM/bootargs.txt` file. For a private unicast target, build the development ELF with the receiver
+address described below. See [boot integration](BOOT-INTEGRATION.md) for the boot path.
 
 The development ELF reads the console's active Orbis IPv4 address and
 netmask, then adds early `ip=` and `netconsole=` arguments to the Linux boot
@@ -171,13 +190,13 @@ m -j6 selinux_policy check-vintf-all bootimage initbootimage systemimage \
     vbmetaimage superimage userdataimage fastboot_info
 ```
 
-The build must fail if `PS4_ADB_AUTH_REQUIRED=false` is paired with a `userdebug`
-or `user` variant. After flashing an `eng` image, do **not** set
+The build must fail if `PS4_ADB_AUTH_REQUIRED=false` is paired with the `user`
+variant. After flashing an `eng` image, do **not** set
 `ADB_VENDOR_KEYS`; `adb connect REPLACE_WITH_CONSOLE_IP:5555` should become
 `device` without an `unauthorized` state. Keep port `5555` on the private LAN
 only. Do not publish this image or expose that port to an untrusted network.
-For a shared or distributed build, select `userdebug` or `user` and use the
-authenticated-key procedure above.
+For a shared or distributed build, select `user`, or export
+`PS4_ADB_AUTH_REQUIRED=true`, and use the authenticated-key procedure above.
 
 For an independent clean-source replay, the Product 38 wrapper also accepts
 the public key as a local input. It stages the key into its fresh Android
@@ -231,9 +250,7 @@ prebuilt.
 
 Build the ELF from the repository source with the capture host's receiver
 IPv4 and wired MAC. `NETCONSOLE` is the destination only; the payload adds
-the `netconsole=` prefix and the console's live source address. Changing
-`NETCONSOLE` does not itself invalidate the Makefile target, so clean before
-rebuilding it with another receiver value.
+the `netconsole=` prefix and the console's live source address. The loader relinks on each make invocation. Pass `NETCONSOLE=` to disable output.
 
 ```sh
 PS4_PAYLOAD_SDK="REPLACE_WITH_PS4_PAYLOAD_SDK"
@@ -296,6 +313,9 @@ The terminals below may be separate shells. Set `RUN_DIR` in each one as
 shown so both logs land in the same directory.
 
 ### Terminal 1: start the UDP receiver
+
+For the release loader use the Python multicast receiver above. The commands
+below apply to a custom unicast loader.
 
 Start this first and leave it running:
 

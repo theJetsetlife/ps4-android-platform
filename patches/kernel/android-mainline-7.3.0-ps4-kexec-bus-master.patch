@@ -1,0 +1,46 @@
+PS4: keep northbridge and ICC bus mastering on across kexec
+
+pci_device_shutdown() clears bus mastering before a kexec, except on the
+devices the PS4 needs. The list lacked the AMD northbridge (00:18.*) and the
+southbridge ACPI/ICC function (00:14.0). Keep both on. Also show blue and white
+on the light bar just before the jump, so it differs from the next kernel's start.
+
+Restarting from an already restarted kernel without this has switched a CUH-1115A
+off. That this patch prevents it is not yet proven on hardware.
+
+--- a/arch/x86/platform/ps4/kexec.c
++++ b/arch/x86/platform/ps4/kexec.c
+@@ -194,6 +194,6 @@
+ 		return;
+ 	ps4_kexec_quiesce_gpu();
+ 	hpet_stop_all();
+-	ps4sb_icc_led_atomic(0x00, 0xff);
++	ps4sb_icc_led_atomic(0xff, 0xff);
+ 	ps4_kexec_stop_sky2();
+ }
+--- a/drivers/pci/pci-driver.c
++++ b/drivers/pci/pci-driver.c
+@@ -578,16 +578,19 @@
+ #ifdef CONFIG_X86_PS4
+ 		/*
+ 		 * Keep PCI Bus Master enabled on PS4 root/IOMMU (00:00.*),
+-		 * Liverpool/Gladius GPU/audio (00:01.*), and southbridge PCIe
+-		 * glue / DDR3-SPM (00:14.4, 00:14.6) during kexec, matching
+-		 * the hardware state Orbis hands Linux.
++		 * Liverpool/Gladius GPU/audio (00:01.*), AMD Fam15h Northbridge
++		 * (00:18.*), and southbridge ACPI/ICC, GbE, PCIe glue / DDR3-SPM
++		 * (00:14.{0,1,4,6}) during kexec, matching the hardware state
++		 * Orbis hands Linux.
+ 		 */
+ 		if (boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4 &&
+ 		    pci_dev->bus && pci_dev->bus->number == 0 &&
+ 		    (PCI_SLOT(pci_dev->devfn) == 0x00 ||
+ 		     PCI_SLOT(pci_dev->devfn) == 0x01 ||
++		     PCI_SLOT(pci_dev->devfn) == 0x18 ||
+ 		     (PCI_SLOT(pci_dev->devfn) == 0x14 &&
+-		      (PCI_FUNC(pci_dev->devfn) == 1 ||
++		      (PCI_FUNC(pci_dev->devfn) == 0 ||
++		       PCI_FUNC(pci_dev->devfn) == 1 ||
+ 		       PCI_FUNC(pci_dev->devfn) == 4 ||
+ 		       PCI_FUNC(pci_dev->devfn) == 6))))
+ 			return;

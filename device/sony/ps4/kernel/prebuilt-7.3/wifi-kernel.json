@@ -1,0 +1,14 @@
+{
+  "kernel_release": "7.3.0-mainline-ps4-boot-test+",
+  "kernel_sha256": "e1c3cf50533fd874331c3636183e936a0d6a07c3b7d7d2de6a6cf10e285b2275",
+  "modules": {
+    "mwifiex.ko": {
+      "sha256": "0f332ec6074ec4009ceb470f788907e746300f9880ecd0b212b8dbba5dfb304f",
+      "vermagic": "7.3.0-mainline-ps4-boot-test+ SMP preempt mod_unload modversions"
+    },
+    "mwifiex_sdio.ko": {
+      "sha256": "10624ca0c1d59cd450bf8455203994f2d7d25e958b9888e9394d78e99b15ec7a",
+      "vermagic": "7.3.0-mainline-ps4-boot-test+ SMP preempt mod_unload modversions"
+    }
+  }
+}

@@ -38,6 +38,7 @@ All patch checksums are locked in [patches.sha256](patches.sha256) and checked b
 | `packages/modules/Virtualization` | `ps4-terminal-default-enabled.patch` | Default-enable `VmTerminalApp` (`com.android.virtualization.terminal`) |
 | `hardware/interfaces` | `audio-aidl-hdmi-external-port.patch` | Support dynamic external `AUDIO_DEVICE_OUT_HDMI` port in `ModulePrimary` and ALSA `{0, 3}` routing in `StreamPrimary` |
 | `packages/modules/Bluetooth` | `bluetooth-mt7668-sniff-subrating.patch` | Handle MT7668 `CommandStatus` on `HCI_Sniff_Subrating` without aborting GD HCI |
+| `packages/modules/Wifi` | `wifi-nl80211-feature-bits.patch` | Read the nl80211 feature word as bits, so scans work on drivers without random-MAC scanning |
 | `system/sepolicy` | `sepolicy-kexec-loader.patch` | Private attribute `kexec_loader`: the one domain allowed `kexec_image_load`/`kexec_initramfs_load` and `misc` access (only PS4 `ps4_abl` carries it) |
 | `system/core` | `init-reboot-rescue-target.patch` | Handle `sys.powerctl=reboot,rescue` (`adb reboot rescue`) via BCB `boot-rescue` + kexec |
 
@@ -98,3 +99,15 @@ Applied in order on top of PS4 Linux 7.3.0 base commit `d43da64c7ce678a14384409d
 13. `patches/kernel/android-mainline-7.3.0-ps4-kexec-baikal-and-quiesce.patch`
 14. `patches/kernel/android-mainline-7.3.0-ps4-kexec-reliability.patch`
 15. `patches/kernel/android-mainline-7.3.0-ps4-kexec-and-dce8-polish.patch`
+
+Kernel `#39` adds patches 16–21 and uses
+`device/sony/ps4/kernel/ps4-r5-wifi.config`:
+
+16. `patches/kernel/android-mainline-7.3.0-ps4-r5-wifi.patch`
+17. `patches/kernel/android-mainline-7.3.0-ps4-mt76x8-regulatory-deadlock.patch`
+18. `patches/kernel/android-mainline-7.3.0-ps4-wlan-power-cycle.patch`
+19. `patches/kernel/android-mainline-7.3.0-ps4-mwifiex-scan-boottime.patch`
+20. `patches/kernel/android-mainline-7.3.0-ps4-kexec-bus-master.patch`
+21. `patches/kernel/android-mainline-7.3.0-ps4-silent-splash.patch`
+
+See [the build and test procedure](../../docs/WIFI-BRINGUP.md).

@@ -75,8 +75,15 @@ static void log_info(const char *fmt, ...) {
   va_end(ap);
 }
 
-/* Failures go out at KERN_ERR so they reach every console, netconsole
- * included. */
+/* Goes out at KERN_ERR so it reaches every console, netconsole included. */
+static void warn(const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  say(3, fmt, ap);
+  va_end(ap);
+}
+
+/* Failures stay in the kernel log and on netconsole. */
 static void stop(const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
@@ -589,7 +596,7 @@ int main(int argc, char **argv) {
   abl_commit_diag(&ctx);
 
   if (boot.vbstate == VB_ORANGE)
-    stop("ORANGE state: the bootloader is unlocked; the software is not verified");
+    warn("ORANGE state: the bootloader is unlocked; the software is not verified");
   if (dry_run) {
     printf("target %s slot %s vbstate %s kernel %zu initrd %zu reason %s\ncmdline %s\n",
            ctx.facts.bootloader_mode ? "bootloader"

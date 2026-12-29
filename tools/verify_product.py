@@ -160,6 +160,8 @@ def verify_boot(top, out, product, kernel_sha256, security_patch):
         sys.path.pop(0)
 
     check_digest(product / "kernel", kernel_sha256)
+    subprocess.run([sys.executable, "-B", Path(__file__).parent / "kernel/check_wifi_modules.py",
+                    product / "kernel", RUBY.parent / "kernel/prebuilt-7.3"], check=True)
     with tempfile.TemporaryDirectory() as tmp:
         for name, payload, source in (
             ("boot", "kernel", "kernel"), ("init_boot", "ramdisk", "ramdisk.img")
@@ -167,6 +169,9 @@ def verify_boot(top, out, product, kernel_sha256, security_patch):
             directory = Path(tmp) / name
             info = unpack_bootimg(product / f"{name}.img", str(directory))
             verify_boot_header(name, info, security_patch)
+            if any(word.startswith("initcall_blacklist=") and "mwifiex" in word
+                   for word in info.cmdline.split()):
+                raise ValueError("Marvell initcall blacklist prevents the Wi-Fi test")
             size = (product / source).stat().st_size
             expected = (size, 0) if name == "boot" else (0, size)
             if not size or (info.kernel_size, info.ramdisk_size) != expected:
@@ -297,7 +302,7 @@ VENDOR_PROPERTIES = {
 }
 
 
-def system_properties(security_patch, adb_auth_required=True):
+def system_properties(security_patch, adb_auth_required=False):
     return {
         "ro.product.system.name": "ps4_android",
         "ro.product.system.model": "PlayStation 4",
@@ -317,7 +322,7 @@ def verify_vendor_properties(path):
     verify_properties(path, VENDOR_PROPERTIES)
 
 
-def verify_system_properties(path, security_patch, adb_auth_required=True):
+def verify_system_properties(path, security_patch, adb_auth_required=False):
     verify_properties(path, system_properties(security_patch, adb_auth_required))
 
 
@@ -644,6 +649,10 @@ def verify_radio_services(system):
     for setting in ("update_config=1", "eapol_version=1", "ap_scan=1"):
         if setting not in config.splitlines():
             raise ValueError(f"Missing Wi-Fi supplicant setting {setting}")
+    # Without this the supplicant takes wlan0 for Wi-Fi Direct and Wi-Fi never starts.
+    overlay = supplicant.with_name("wpa_supplicant_overlay.conf")
+    if not overlay.is_file() or "p2p_disabled=1" not in overlay.read_text().splitlines():
+        raise ValueError(f"Wi-Fi Direct must be off in {overlay}")
     print("Verified packed Wi-Fi and Bluetooth services, VINTF and feature declarations")
 
 
@@ -660,7 +669,7 @@ def verify_desktop_app_policy(path):
 
 
 def verify_system(out, product, security_patch, adb_key=None, ruby_services=False,
-                  adb_auth_required=True):
+                  adb_auth_required=False):
     # This product nests product, system_ext and vendor in /system.
     image = product / "system.img"
     subprocess.run(["fsck.erofs", image], check=True)
@@ -707,7 +716,27 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
     compare("vendor/bin/hw/wpa_supplicant")
     compare("vendor/etc/init/android.hardware.wifi.supplicant-service.rc")
     compare("vendor/etc/init/init.ps4-wifi.rc", RUBY.parent / "wifi/init.ps4-wifi.rc")
-    compare("vendor/etc/wifi/wpa_supplicant.conf", RUBY.parent / "wifi/wpa_supplicant.conf")
+    for name in ("mwifiex.ko", "mwifiex_sdio.ko"):
+        compare("vendor/lib/modules/" + name, RUBY.parent / "kernel/prebuilt-7.3" / name)
+    compare("vendor/lib/modules/modules.dep")
+    compare("vendor/lib/modules/modules.load", allow_empty=True)
+    if (product / "system/vendor/lib/modules/modules.load").read_text().strip():
+        raise ValueError("Wi-Fi modules must not be in the boot-time load list")
+    compare("vendor/bin/toolbox")
+    modprobe = product / "system/vendor/bin/modprobe"
+    if not modprobe.is_symlink() or os.readlink(modprobe) != "toolbox":
+        raise ValueError("Vendor modprobe must link to toolbox")
+    modprobe_path = "/system/vendor/bin/modprobe"
+    modprobe_inode = erofs_lookup(image, modprobe_path)
+    if not modprobe_inode or modprobe_inode["type"] != "symlink file":
+        raise ValueError("Packed vendor modprobe must be a symlink")
+    link = subprocess.check_output(
+        [dump_erofs_with_cat(image), "--cat", f"--path={modprobe_path}", image])
+    if link != b"toolbox":
+        raise ValueError("Packed vendor modprobe must link to toolbox")
+    compare("vendor/lib/modules/modules.blocklist", RUBY.parent / "wifi/modules.blocklist")
+    for name in ("wpa_supplicant.conf", "wpa_supplicant_overlay.conf"):
+        compare("vendor/etc/wifi/" + name, RUBY.parent / "wifi" / name)
     compare("vendor/etc/vintf/manifest/android.hardware.wifi.supplicant.xml")
     compare("lib64/libhwui.so")
     if adb_key is not None:
@@ -814,18 +843,32 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
     print("Checked the audio APEX service definitions, binaries and VINTF declarations")
 
 
+def eng_adb_auth_required(variables, setting):
+    # This verifier packages only ps4_android-cp2a-eng. Cross-check Soong
+    # independently of the ro.build.type check inside the packed image.
+    if variables.get("Eng") is not True:
+        raise ValueError("Expected an eng product in Soong")
+    # Mirror the Make default and false values in ps4_android.mk.
+    return setting is not None and setting.strip() not in ("false", "0", "no")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("android_build_top", type=Path)
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("kernel_sha256")
     parser.add_argument("--expected-adb-key", type=Path, help="Require this host public key in the packed product")
-    parser.add_argument("--allow-unauthenticated-adb", action="store_true",
-                        help="Accept ro.adb.secure=0 for a private eng/userdebug bring-up image")
+    auth = parser.add_mutually_exclusive_group()
+    auth.add_argument("--allow-unauthenticated-adb", dest="adb_auth", action="store_const",
+                      const="false", help="Verify the default eng setting ro.adb.secure=0")
+    auth.add_argument("--require-authenticated-adb", dest="adb_auth", action="store_const",
+                      const="true", help="Require ro.adb.secure=1 for an authenticated eng image")
+    parser.set_defaults(adb_auth=os.environ.get("PS4_ADB_AUTH_REQUIRED"))
     args = parser.parse_args()
     out = args.out_dir.resolve()
     product = out / "target/product/ps4"
     variables = json.loads((out / "soong/soong.ps4_android.variables").read_text())
+    adb_auth_required = eng_adb_auth_required(variables, args.adb_auth)
     security_patch = date.fromisoformat(variables.get("Platform_security_patch", "")).isoformat()
     provenance = RUBY.parents[3] / "hardware/ps4/graphics/mesa/provenance.py"
     subprocess.run([sys.executable, "-B", provenance, "--verify", out / "ps4-mesa"], check=True)
@@ -839,7 +882,7 @@ def main():
             raise ValueError("Configured ADB public key differs from the requested host key")
     services = args.android_build_top / "vendor/sony/ps4/ruby-services/Android.bp"
     verify_system(out, product, security_patch, configured_key, services.is_file(),
-                  not args.allow_unauthenticated_adb)
+                  adb_auth_required)
     images = ("boot.img", "init_boot.img", "system.img")
     subprocess.run(["sha256sum", *(product / name for name in images)], check=True)
     print("Payload checks only. Verify freshness, AVB, reproducibility and loader compatibility separately.")

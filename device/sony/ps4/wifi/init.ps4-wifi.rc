@@ -3,3 +3,18 @@ on post-fs-data
     mkdir /data/vendor/wifi 0770 wifi wifi
     mkdir /data/vendor/wifi/wpa 0770 wifi wifi
     mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
+
+# Start asynchronously so a driver probe cannot hold Android init's queue.
+# The module dependency file loads mwifiex before mwifiex_sdio.
+# WifiService needs wlan0 before boot completion. Wait for Android init,
+# not the later framework notification that boot has finished.
+on boot
+    start vendor.ps4-wifi-driver
+
+service vendor.ps4-wifi-driver /vendor/bin/modprobe -a -d /vendor/lib/modules mwifiex_sdio
+    user root
+    group root
+    capabilities SYS_MODULE
+    seclabel u:r:vendor_modprobe:s0
+    disabled
+    oneshot

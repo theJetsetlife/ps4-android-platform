@@ -1,0 +1,67 @@
+# ps4-bootlog: the on-device boot log collector (device/sony/ps4/bootlog).
+# Only eng and userdebug images install it (PRODUCT_PACKAGES_DEBUG), and every
+# rule below is compiled only into those variants. It reads logs and state and
+# writes them to the GBLOG partition; it sends nothing anywhere.
+type ps4_bootlog, domain, coredomain;
+type ps4_bootlog_exec, system_file_type, exec_type, file_type;
+type ps4_bootlog_data_file, file_type, data_file_type, core_data_file_type;
+# /proc/bus/pci/devices only (genfs_contexts): each PCI function and its driver.
+type proc_ps4_pci_devices, fs_type, proc_type;
+
+userdebug_or_eng(`
+  init_daemon_domain(ps4_bootlog)
+
+  # The script and the tools it runs (ip is a plain system_file).
+  allow ps4_bootlog { shell_exec toolbox_exec logcat_exec system_file }:file rx_file_perms;
+
+  # init mounts the GBLOG partition on /mnt/ps4-bootlog.
+  allow init ps4_bootlog_data_file:dir mounton;
+
+  # Its per-boot folders.
+  allow ps4_bootlog ps4_bootlog_data_file:dir create_dir_perms;
+  allow ps4_bootlog ps4_bootlog_data_file:file create_file_perms;
+
+  # Kernel log: dmesg reads /dev/kmsg, which kernel.dmesg_restrict gates on
+  # CAP_SYSLOG.
+  allow ps4_bootlog kmsg_device:chr_file r_file_perms;
+  allow ps4_bootlog kernel:system syslog_read;
+  allow ps4_bootlog self:global_capability2_class_set syslog;
+
+  # logcat -b all. Like logpersist, logcat -f lowers its own priority.
+  read_logd(ps4_bootlog)
+  allow ps4_bootlog self:global_capability_class_set sys_nice;
+
+  # Crash records. pstore is not read here: coredomain.te reserves it for a
+  # fixed list of domains, so the capture script copies it over adb instead.
+  allow ps4_bootlog tombstone_data_file:dir r_dir_perms;
+  allow ps4_bootlog tombstone_data_file:file r_file_perms;
+
+  # Boot facts and hardware state.
+  allow ps4_bootlog {
+    proc_bootconfig
+    proc_cmdline
+    proc_interrupts
+    proc_ps4_pci_devices
+    proc_uptime
+    proc_version
+  }:file r_file_perms;
+
+  # Service state. getprop also walks every other property area; read what
+  # this domain may and do not log a denial for each of the rest.
+  get_prop(ps4_bootlog, init_service_status_private_prop)
+  get_prop(ps4_bootlog, init_service_status_prop)
+  dontaudit ps4_bootlog property_type:file r_file_perms;
+
+  # Network state over rtnetlink. The only change allowed is adding a routing
+  # rule, which lets ADB answer before, or without, the framework. Kernels from
+  # 6.13 check each message type (netlink_xperm). ip reads its table names from
+  # /data/misc/net.
+  allow ps4_bootlog self:netlink_route_socket { create_socket_perms_no_ioctl nlmsg };
+  allowxperm ps4_bootlog self:netlink_route_socket nlmsg {
+    RTM_GETLINK RTM_GETADDR RTM_GETROUTE RTM_GETRULE RTM_NEWRULE
+  };
+  allow ps4_bootlog self:global_capability_class_set net_admin;
+  # ip also tries an old ioctl on a UDP socket and does without it.
+  dontaudit ps4_bootlog self:udp_socket create;
+  r_dir_file(ps4_bootlog, net_data_file)
+')

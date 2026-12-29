@@ -12,6 +12,10 @@ major modification is delivered as a full-disk raw image flashed to an SSD;
 it has no OTA installation path. This restriction applies to this modification
 only; the Settings updater remains available for later compatible updates.
 
+R5 pairs the SSD image with `googlebook-loader.elf`. Its default netconsole
+destination is wired multicast. [Start the receiver](FLASHING-README.md#capture-kernel-logs)
+before boot. Kernel output stays off HDMI while the splash is displayed.
+
 ## What works today
 
 **Product 38 (OpenBook + Linux 7.3 + Digitalis ARM64) is boot-validated on the PS4 Slim**,

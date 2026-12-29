@@ -33,7 +33,7 @@ class RubyDesktopTest(unittest.TestCase):
         (self.root / "Makefile").write_text(
             "TARGET_COPY_OUT_SYSTEM := system\n"
             "include device/sony/ps4/ps4_android.mk\n"
-            "all:\n\t@echo $(PRODUCT_PACKAGES) $(PRODUCT_SYSTEM_PROPERTIES) $(PRODUCT_PRODUCT_PROPERTIES) $(PRODUCT_PACKAGE_OVERLAYS) $(PRODUCT_COPY_FILES)\n"
+            "all:\n\t@echo $(PRODUCT_PACKAGES) $(PRODUCT_PACKAGES_DEBUG) $(PRODUCT_SYSTEM_PROPERTIES) $(PRODUCT_PRODUCT_PROPERTIES) $(PRODUCT_PACKAGE_OVERLAYS) $(PRODUCT_COPY_FILES)\n"
         )
 
     def evaluate(self, *variables):
@@ -119,11 +119,49 @@ class RubyDesktopTest(unittest.TestCase):
                 self.assertIn("service.adb.tcp.port=5555", authenticated.stdout.split())
                 self.assertNotIn("ro.adb.secure=0", authenticated.stdout.split())
 
-        for variant in ("userdebug", "user"):
-            no_auth = self.evaluate(f"TARGET_BUILD_VARIANT={variant}",
-                                    "PS4_ADB_AUTH_REQUIRED=false")
-            self.assertNotEqual(no_auth.returncode, 0)
-            self.assertIn("only supported on eng builds", no_auth.stderr)
+        for variant in ("eng", "userdebug"):
+            with self.subTest(variant=variant):
+                debug = self.evaluate(f"TARGET_BUILD_VARIANT={variant}").stdout.split()
+                self.assertIn("ro.adb.secure=0", debug)
+                self.assertIn("persist.adb.tcp.port=5555", debug)
+                self.assertIn("ps4-bootlog", debug)
+
+        user = self.evaluate("TARGET_BUILD_VARIANT=user")
+        self.assertEqual(user.returncode, 0, user.stderr)
+        self.assertIn("ro.adb.secure=1", user.stdout.split())
+        for token in ("ro.adb.secure=0", "persist.adb.tcp.port=5555", "ps4-bootlog"):
+            self.assertNotIn(token, user.stdout.split())
+        # Every variant must be able to install module updates.
+        self.assertIn("apexd.config.use_fiemap=false", user.stdout.split())
+
+        no_auth = self.evaluate("TARGET_BUILD_VARIANT=user", "PS4_ADB_AUTH_REQUIRED=false")
+        self.assertNotEqual(no_auth.returncode, 0)
+        self.assertIn("only supported on eng/userdebug builds", no_auth.stderr)
+
+    def test_kernel_loglevel_is_variant_scoped(self):
+        source = Path(__file__).resolve().parents[2] / "device/sony/ps4"
+        shutil.copy(source / "BoardConfig.mk", self.ruby.parent)
+        (self.ruby.parent / "native-bridge").mkdir()
+        (self.ruby.parent / "native-bridge/BoardConfig.mk").write_text("")
+        board = self.root / "board.mk"
+        board.write_text("include device/sony/ps4/BoardConfig.mk\n"
+                         "all:\n\t@echo $(BOARD_KERNEL_CMDLINE)\n")
+        for variant, level in (("eng", "8"), ("userdebug", "8"), ("user", "7")):
+            for on_tv in ("", "true"):
+                with self.subTest(variant=variant, on_tv=on_tv):
+                    result = subprocess.run(["make", "-s", "-f", board.name,
+                                             f"TARGET_BUILD_VARIANT={variant}",
+                                             f"PS4_KERNEL_LOG_ON_TV={on_tv}"],
+                                            cwd=self.root, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    words = result.stdout.split()
+                    self.assertEqual([w for w in words if w.startswith("loglevel=")],
+                                     ["loglevel=" + level])
+                    self.assertFalse(any(w.startswith(("netconsole=", "ip=")) for w in words))
+                    # Preserve mode setting and silence the framebuffer and cursor.
+                    self.assertIn("console=tty0", words)
+                    for arg in ("ps4_silent_hdmi", "vt.color=0x00", "vt.global_cursor_default=0"):
+                        self.assertEqual(arg in words, on_tv != "true")
 
     def test_only_complete_matching_inputs_select_overlay(self):
         digest = hashlib.sha256(b"test").hexdigest()

@@ -22,6 +22,15 @@ TARGET_SCREEN_DENSITY := 160
 TARGET_NO_BOOTLOADER := true
 TARGET_NO_KERNEL := false
 
+# Marvell Wi-Fi loads on the Android init boot event. Keep modules out of
+# the ramdisk and omit the default boot-time modules.load list.
+BOARD_VENDOR_KERNEL_MODULES := \
+    device/sony/ps4/kernel/prebuilt-7.3/mwifiex.ko \
+    device/sony/ps4/kernel/prebuilt-7.3/mwifiex_sdio.ko
+BOARD_VENDOR_KERNEL_MODULES_LOAD := false
+BOARD_VENDOR_KERNEL_MODULES_BLOCKLIST_FILE := device/sony/ps4/wifi/modules.blocklist
+BOARD_DO_NOT_STRIP_VENDOR_MODULES := true
+
 # Verification containers use Android header v4; this does not establish the
 # PS4 loader's actual boot-image contract.
 BOARD_BOOT_HEADER_VERSION := 4
@@ -73,7 +82,10 @@ BOARD_AVB_SYSTEM_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
 BOARD_AVB_DISABLE_HASHTREE_FOR_ENG := false
 
 # Keep the Android boot-container command line aligned with the external loader bundle.
-BOARD_KERNEL_CMDLINE += console=tty0 panic=0 loglevel=7 \
+# Eng and userdebug send every kernel message level, debug included, to the
+# console and netconsole.
+PS4_KERNEL_LOGLEVEL := $(if $(filter user,$(TARGET_BUILD_VARIANT)),7,8)
+BOARD_KERNEL_CMDLINE += console=tty0 panic=0 loglevel=$(PS4_KERNEL_LOGLEVEL) \
     printk.devkmsg=on printk.time=1 log_buf_len=8M \
     ia32_emulation=true \
     androidboot.hardware=android-desktop \
@@ -84,6 +96,11 @@ BOARD_KERNEL_CMDLINE += console=tty0 panic=0 loglevel=7 \
     androidboot.hypervisor.vm.supported=0 \
     androidboot.hypervisor.protected_vm.supported=0 \
     androidboot.boot_part_uuid=461befee-a437-4cde-9d9d-b3d8a7d3f5a1
+# Keep VT mode setting and logging, but suppress fbcon before takeover.
+# Only an explicit diagnostic build should display console text.
+ifneq ($(PS4_KERNEL_LOG_ON_TV),true)
+BOARD_KERNEL_CMDLINE += ps4_silent_hdmi vt.color=0x00 vt.global_cursor_default=0
+endif
 
 # Build the read-only system payload using the Ruby filesystem format.
 # The PS4 loader and physical partition layout are qualified separately.

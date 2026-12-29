@@ -1,0 +1,38 @@
+wifi: mwifiex: report when a scan result was received
+
+mwifiex left boottime_ns at 0, so nl80211 sent no
+NL80211_BSS_LAST_SEEN_BOOTTIME. Android then judged the age of a result by the
+access point's own clock (TSF) and dropped every access point that had been up
+for less time than the PS4. Report the time as ath10k and brcmfmac do.
+
+--- a/drivers/net/wireless/marvell/mwifiex/scan.c
++++ b/drivers/net/wireless/marvell/mwifiex/scan.c
+@@ -1878,11 +1878,23 @@
+ 		chan = ieee80211_get_channel(priv->wdev.wiphy, freq);
+ 
+ 		if (chan && !(chan->flags & IEEE80211_CHAN_DISABLED)) {
+-			bss = cfg80211_inform_bss(priv->wdev.wiphy,
+-					    chan, CFG80211_BSS_FTYPE_UNKNOWN,
+-					    bssid, timestamp,
+-					    cap_info_bitmap, beacon_period,
+-					    ie_buf, ie_len, rssi, GFP_ATOMIC);
++			/* Without a boot time, user space can only judge the
++			 * age of a result by the AP's own TSF, and Android
++			 * drops every AP that has been up for less time than
++			 * the host.
++			 */
++			struct cfg80211_inform_bss data = {
++				.chan = chan,
++				.signal = rssi,
++				.boottime_ns = ktime_get_boottime_ns(),
++			};
++
++			bss = cfg80211_inform_bss_data(priv->wdev.wiphy, &data,
++						       CFG80211_BSS_FTYPE_UNKNOWN,
++						       bssid, timestamp,
++						       cap_info_bitmap,
++						       beacon_period, ie_buf,
++						       ie_len, GFP_ATOMIC);
+ 			if (bss) {
+ 				bss_priv = (struct mwifiex_bss_priv *)bss->priv;
+ 				bss_priv->band = band;

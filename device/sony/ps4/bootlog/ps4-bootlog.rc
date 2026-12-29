@@ -1,0 +1,25 @@
+# Eng and userdebug images only: this file is installed with ps4-bootlog,
+# which the product lists in PRODUCT_PACKAGES_DEBUG.
+#
+# The logs go to the GBLOG partition, which package_ps4.py formats, not to /data.
+# Until a slot has finished one boot, vold undoes everything the last boot wrote
+# to /data (its checkpoint), which would delete the logs of every boot that hung.
+# This also lets the collector start before /data is mounted.
+on post-fs
+    mkdir /mnt/ps4-bootlog 0700 root root
+    mount ext4 /dev/block/by-name/GBLOG /mnt/ps4-bootlog noatime nosuid nodev noexec
+    restorecon /mnt/ps4-bootlog
+    chmod 0700 /mnt/ps4-bootlog
+    start ps4_bootlog
+
+# Network ADB before zygote and the framework. adbd is an updatable (APEX) service,
+# so init holds this start until the APEX configs are loaded, which is still in
+# post-fs-data. The address on eth0 comes from the development payload's kernel
+# ip= argument.
+on post-fs-data
+    start adbd
+
+service ps4_bootlog /system_ext/bin/ps4-bootlog
+    user root
+    group root system log readproc
+    disabled

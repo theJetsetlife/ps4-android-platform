@@ -11,6 +11,7 @@
 | Resume a build | [Job ownership](../BUILDING.md#nvme-resume) · [Output mapping](../BUILDING.md#output-directory-for-every-build) · [Incremental images](../BUILDING.md#incremental-image-build) |
 | Test the updater locally | [Loopback OTA test server](LOCAL-OTA-TESTING.md) |
 | Capture boot diagnostics | [Netconsole and ADB together](NETCONSOLE-ADB.md) |
+| Have a remote tester collect boot logs | [Tester guide: collect Android boot logs](BOOT-LOG-TESTER-GUIDE.md) |
 | Flash a release image | [Flashing guide](../FLASHING-README.md) · [Python flasher](../tools/flash_ps4_ssd.py) |
 | Investigate a warning | [Compiler diagnostics](BUILD-DEPRECATIONS.md) · [Android patches](../patches/android17/README.md) · [Kernel patches](../patches/kernel/README.md) |
 | Check the loader and disk | [Bootloader (ps4-abl)](BOOT-INTEGRATION.md#bootloader-ps4-abl) · [Reboot (kexec)](BOOT-INTEGRATION.md#reboot-ps4-abl-on-linux) · [Boot integration](BOOT-INTEGRATION.md) · [Private packaging](BOOT-INTEGRATION.md#packaging-a-private-test-image) · [Universal SSD flasher](../tools/flash_ps4_ssd.py) |

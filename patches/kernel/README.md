@@ -5,7 +5,7 @@
 Applied in order on top of PS4 Linux `7.3.0` base commit
 `d43da64c7ce678a14384409d1625556551df93d1` with config
 [ps4-mainline-7.3.config](../../device/sony/ps4/kernel/ps4-mainline-7.3.config)
-(built with Android clang `r596125`, `ARCH=x86_64 LLVM=1 LLVM_IAS=1`):
+(built with Android clang `r547379`, `ARCH=x86_64 LLVM=1 LLVM_IAS=1`):
 
 1. [android-mainline-7.3.0-ps4-bridge-atomic-create-state.patch](android-mainline-7.3.0-ps4-bridge-atomic-create-state.patch):
    Set `.atomic_create_state = drm_atomic_helper_bridge_create_state` in
@@ -25,14 +25,14 @@ Applied in order on top of PS4 Linux `7.3.0` base commit
    `WiredAccessoryManager`, and calibrate Liverpool's `DENTIST` effective audio
    DTO VCO (`3,192,374 kHz`) to lock HDA DMA to exact wallclock rate.
 
-Patches 1-15 are locked in [reproduce/product38/patches.sha256](../../reproduce/product38/patches.sha256)
+The series is locked in [reproduce/product38/patches.sha256](../../reproduce/product38/patches.sha256)
 and verified by `python3 -B reproduce/check.py`.
 
 ## Patches 6-9 (prebuilt `#19`)
 
-The current prebuilt, `#19`, applies patches 1-9. Patch 6 first shipped in `#18`,
+Prebuilt `#19` applied patches 1-9. Patch 6 first shipped in `#18`,
 which booted on the original PS4 (CUH-1115A, Aeolia) with HDMI audio. Patches 7-9
-are new in `#19` and not yet validated on hardware.
+were new in `#19`.
 
 6. [android-mainline-7.3.0-ps4-bridge-aeolia-extcon-hdmi.patch](android-mainline-7.3.0-ps4-bridge-aeolia-extcon-hdmi.patch):
    Set `EXTCON_DISP_HDMI` after every successful `ps4_bridge` enable instead of
@@ -110,10 +110,39 @@ Both need `CONFIG_KEXEC_FILE=y`.
     gameplay. Boot-validated on PS4 Fat (`CUH-1115A`) on slot `_b` via live
     A/B OTA from Internet Archive.
 
-The original PS4 (Aeolia) also needs `initcall_blacklist=mwifiex_sdio_init` on the
-kernel command line (set in `device/sony/ps4/BoardConfig.mk`): the built-in
-`mwifiex_sdio` initialization holds `rtnl_lock` and blocks netd's one-shot
-setup, so Android never finishes booting. Wired Ethernet still works.
+## Patches 16–21 for kernel `#39`
+
+These also need [the module config](../../device/sony/ps4/kernel/ps4-r5-wifi.config),
+which builds the Marvell driver as modules that Android loads after it has started.
+[The Wi-Fi bring-up guide](../../docs/WIFI-BRINGUP.md) has the evidence and the
+open hardware checks.
+
+16. [android-mainline-7.3.0-ps4-r5-wifi.patch](android-mainline-7.3.0-ps4-r5-wifi.patch)
+    (`#33`): keep `wlan0` as the Marvell interface name, create no uAP or P2P
+    interfaces unasked, and limit the SD8897 common function (`02df:912c`) to
+    150 MHz. Replaces `initcall_blacklist=mwifiex_sdio_init`, which kernel `#28`
+    needed on the original PS4.
+17. [android-mainline-7.3.0-ps4-mt76x8-regulatory-deadlock.patch](android-mainline-7.3.0-ps4-mt76x8-regulatory-deadlock.patch)
+    (`#35`, `#36`): stop the built-in MediaTek driver from locking up all
+    networking on a country change. The first of its two parts is offline-ant's
+    patch 0009 from linux-ps4-starwberry. Fault and fix reproduced in QEMU; on
+    the original PS4, `#35` started with working Ethernet.
+18. [android-mainline-7.3.0-ps4-wlan-power-cycle.patch](android-mainline-7.3.0-ps4-wlan-power-cycle.patch)
+    (`#35`, `#36`): turn the Bluetooth/WLAN chip off and on at every start, so
+    the Wi-Fi card is also found after a restart by kexec. On the original PS4,
+    `#35` found it after a cold start and after one restart from Android. QEMU
+    has no such chip.
+
+19. [android-mainline-7.3.0-ps4-mwifiex-scan-boottime.patch](android-mainline-7.3.0-ps4-mwifiex-scan-boottime.patch)
+    Report scan time using the host boot clock so access point restarts do not make networks appear stale.
+
+20. [android-mainline-7.3.0-ps4-kexec-bus-master.patch](android-mainline-7.3.0-ps4-kexec-bus-master.patch)
+    Keep bus mastering enabled for northbridge functions and ACPI/ICC during the PS4 kexec handoff.
+
+21. [android-mainline-7.3.0-ps4-silent-splash.patch](android-mainline-7.3.0-ps4-silent-splash.patch)
+    Use `ps4_silent_hdmi` to suppress framebuffer console text and cursor updates from takeover. Draw the 1920×1080 splash on normal boots.
+    Notify DRM of the full framebuffer change so a shadow buffer reaches
+    the display even with fbcon muted. Netconsole remains active.
 
 ## Historical ACK 6.18.21 series (Products 35–37)
 

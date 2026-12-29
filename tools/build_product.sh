@@ -41,6 +41,8 @@ actual_kernel_sha256=$(sha256sum "$PS4_KERNEL_IMAGE" | cut -d ' ' -f 1)
     echo "PS4_KERNEL_IMAGE hash mismatch" >&2
     exit 1
 }
+python3 -B "$tools_dir/kernel/check_wifi_modules.py" "$PS4_KERNEL_IMAGE" \
+    "$tools_dir/../device/sony/ps4/kernel/prebuilt-7.3"
 # Android 17's extractor does not handle this zstd-compressed x86 bzImage.
 # Read the release from the hashed bzImage itself: the x86 boot protocol's
 # setup header stores an uncompressed kernel_version string, pointed to by the
@@ -66,6 +68,12 @@ print(match.group(1).decode())
 ' "$PS4_KERNEL_IMAGE")
 [[ $kernel_release == 7.3.0* ]] || {
     echo "Product 38 requires a Linux 7.3.0 kernel, found $kernel_release" >&2
+    exit 1
+}
+# Android 17's kernel list ends at 6.18. Its compatibility check (libvintf) lets a
+# newer kernel through only by this part of its name, and runs at the end of droid.
+[[ $kernel_release == *-mainline-* ]] || {
+    echo "The kernel name must contain -mainline- (CONFIG_LOCALVERSION), found $kernel_release" >&2
     exit 1
 }
 [[ ! -f vendor/boot28/mesa/Android.bp ]] || {
@@ -107,13 +115,5 @@ space
 build/soong/soong_ui.bash --make-mode droid
 
 cmp "$PS4_KERNEL_IMAGE" "$ANDROID_PRODUCT_OUT/kernel"
-verify_args=("$ANDROID_BUILD_TOP" "$out" "$PS4_KERNEL_SHA256")
-adb_auth_required=${PS4_ADB_AUTH_REQUIRED:-true}
-case ${adb_auth_required,,} in
-    false|0|no)
-        # Unauthenticated ADB is the standard private eng bring-up option.
-        # Keep the normal verifier strict unless this switch was requested.
-        verify_args+=(--allow-unauthenticated-adb)
-        ;;
-esac
-python3 -B "$tools_dir/verify_product.py" "${verify_args[@]}"
+# Use the same eng defaults and PS4_ADB_AUTH_REQUIRED override as package_ps4.py.
+python3 -B "$tools_dir/verify_product.py" "$ANDROID_BUILD_TOP" "$out" "$PS4_KERNEL_SHA256"

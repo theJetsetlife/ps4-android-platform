@@ -119,16 +119,33 @@ def check_ext4(path, size):
     return struct.unpack_from("<I", sb, 48)[0]
 
 
-def storage_images(stage, product, host):
-    meta = stage / "metadata.ext4"
-    empty(meta, 64 * MIB)
-    run(host / "mke2fs", "-q", "-t", "ext4", "-b", "4096", "-I", "256",
-        "-U", "43f28cd5-56f6-406e-9b49-ef71c0225336", "-E",
-        "hash_seed=f264c311-20f8-44ba-b42c-40e3b24bccde,lazy_itable_init=0,lazy_journal_init=0",
-        "-L", "metadata", meta, "16384",
+def empty_ext4(path, size, label, uuid, hash_seed, product, host, *options):
+    empty(path, size)
+    run(host / "mke2fs", "-q", "-t", "ext4", "-b", "4096", "-I", "256", *options,
+        "-U", uuid, "-E",
+        f"hash_seed={hash_seed},lazy_itable_init=0,lazy_journal_init=0",
+        "-L", label, path, str(size // 4096),
         env=dict(ENV, E2FSPROGS_FAKE_TIME=ENV["SOURCE_DATE_EPOCH"],
                  MKE2FS_CONFIG=str(product / "system/etc/mke2fs.conf")))
-    check_ext4(meta, 64 * MIB)
+    check_ext4(path, size)
+    return path
+
+
+def log_partition(stage, build_type, product, host):
+    """Eng and userdebug images keep their boot logs in GBLOG (device/sony/ps4/bootlog)."""
+    require(build_type in ("eng", "userdebug", "user"), f"Unknown build type {build_type!r}")
+    if build_type == "user":
+        return {}
+    logs = empty_ext4(stage / "bootlog.ext4", 256 * MIB, "GBLOG",
+                      "dcb9a50e-6b34-4aa3-9a11-6cb4a4a0f0a5", "0c6c3df4-0d62-4d0e-8d43-3b1b5b0c5b7e",
+                      product, host, "-m", "0", "-i", "65536", "-J", "size=8")
+    return {33: ("GBLOG", logs)}
+
+
+def storage_images(stage, product, host):
+    meta = empty_ext4(stage / "metadata.ext4", 64 * MIB, "metadata",
+                      "43f28cd5-56f6-406e-9b49-ef71c0225336",
+                      "f264c311-20f8-44ba-b42c-40e3b24bccde", product, host)
     seed = stage / "userdata.ext4"
     run(host / "simg2img", product / "userdata.img", seed)
     timestamp = check_ext4(seed, DATA_TARGET)
@@ -258,6 +275,9 @@ def main():
              17: ("metadata", meta), 18: ("init_boot_a", product / "init_boot.img"),
              # ps4-abl boots it for adb reboot recovery / adb reboot fastboot.
              27: ("recovery_a", product / "recovery.img")}
+    build_type = re.search(r"^ro\.build\.type=(\w+)$",
+                           (product / "system/build.prop").read_text(), re.M)[1]
+    files.update(log_partition(stage, build_type, product, host))
     raw = stage / "ps4-android17-cp2a-eng.raw"
     partial = raw.with_suffix(".partial")
     assemble(partial, files)

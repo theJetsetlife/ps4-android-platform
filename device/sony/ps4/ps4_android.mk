@@ -141,18 +141,17 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.vulkan.level-1.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.level-1.xml \
     frameworks/native/data/etc/android.hardware.vulkan.compute-0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.compute-0.xml \
     device/sony/ps4/wifi/init.ps4-wifi.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.ps4-wifi.rc \
-    device/sony/ps4/wifi/wpa_supplicant.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant.conf
+    device/sony/ps4/wifi/wpa_supplicant.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant.conf \
+    device/sony/ps4/wifi/wpa_supplicant_overlay.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant_overlay.conf
 
-# The ACK kernel configuration is intended to include a PS4 MT7668
-# combo-radio path. Android 17's WifiNative has an existing-interface fallback
-# for devices without a supported vendor HAL, using wifi.interface with
-# wificond and supplicant. Product 29 left Wi-Fi disabled and recorded no scan
-# attempt, so this path has not been qualified on the console. The MT7668 board
-# calibration record is also missing from the checked inputs; do not claim
-# that the kernel radio or Wi-Fi association works until both are verified.
+# Android init starts Marvell modules asynchronously on boot. MediaTek stays built in.
+# Android 17's WifiNative uses the existing wifi.interface with wificond and
+# supplicant when no vendor HAL is supported. Scan and association still
+# require hardware validation. See docs/WIFI-BRINGUP.md.
 PRODUCT_PACKAGES += \
     android.hardware.bluetooth-service.default \
     libwpa_client \
+    toolbox_vendor \
     wpa_supplicant \
     hostapd \
     wificond
@@ -259,14 +258,20 @@ PRODUCT_SYSTEM_PROPERTIES += sys.use_memfd=true
 PRODUCT_SYSTEM_PROPERTIES += debug.stagefright.c2inputsurface=-1
 # AC-only console. Use Android’s power-loss writeback policy.
 PRODUCT_SYSTEM_PROPERTIES += ro.config.batteryless=true
+# apexd would map each installed module out of the userdata partition with
+# device-mapper. /data is mounted straight from that partition, so the kernel
+# refuses ("device busy") and no module update installs. Without this it copies
+# modules to /data/apex. The image's compressed modules already rule out the
+# single-pass start that the mapping would allow.
+PRODUCT_SYSTEM_PROPERTIES += apexd.config.use_fiemap=false
 
-# Engineering bring-up uses unauthenticated TCP ADB by default so a tester
-# never has to disclose a private host key. Userdebug and user builds require
+# Eng and userdebug bring-up images use unauthenticated TCP ADB by default so a
+# tester never has to hold or share a private host key. User builds require
 # host authentication; an unauthenticated override is rejected below.
-PS4_ADB_AUTH_REQUIRED ?= $(if $(filter eng,$(TARGET_BUILD_VARIANT)),false,true)
+PS4_ADB_AUTH_REQUIRED ?= $(if $(filter eng userdebug,$(TARGET_BUILD_VARIANT)),false,true)
 ifneq ($(filter false 0 no,$(strip $(PS4_ADB_AUTH_REQUIRED))),)
-ifneq ($(TARGET_BUILD_VARIANT),eng)
-$(error PS4_ADB_AUTH_REQUIRED=false is only supported on eng builds)
+ifeq ($(filter eng userdebug,$(TARGET_BUILD_VARIANT)),)
+$(error PS4_ADB_AUTH_REQUIRED=false is only supported on eng/userdebug builds)
 endif
 PRODUCT_SYSTEM_PROPERTIES += ro.adb.secure=0
 else
@@ -279,6 +284,13 @@ endif
 # still applies through ro.adb.secure. With PS4_ADB_AUTH_REQUIRED=false,
 # Android 17's debuggable adbd keeps this listener but skips host-key auth.
 PRODUCT_SYSTEM_PROPERTIES += service.adb.tcp.port=5555
+ifneq ($(TARGET_BUILD_VARIANT),user)
+PRODUCT_SYSTEM_PROPERTIES += persist.adb.tcp.port=5555
+
+# Boot log collector: starts itself before /data is mounted and adbd before the
+# framework, and keeps one folder of logs per boot (bootlog/).
+PRODUCT_PACKAGES_DEBUG += ps4-bootlog
+endif
 
 # With ro.adb.secure=1 and no UI to approve a host, adb works only for a key
 # already authorised. Install the one named by PS4_ADB_KEYS into the image so

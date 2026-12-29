@@ -193,6 +193,9 @@ def package(args):
             18: ("init_boot_a", partition_paths["init_boot"]),
             27: ("recovery_a", partition_paths["recovery"]),
         }
+        # A fingerprint ends in <build type>/<signing keys>.
+        build_type = post_build.rsplit(":", 1)[-1].split("/")[0]
+        files.update(pack.log_partition(temporary, build_type, product, host))
         partial = stage / (raw.name + ".partial")
         pack.assemble(partial, files)
         partition_hashes = {name: {"size_bytes": path.stat().st_size,

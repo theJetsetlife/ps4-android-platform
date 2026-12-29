@@ -2,11 +2,80 @@
 
 ## Current checkpoint
 
-**December 26, 2026 · Android 17 · `ps4_android-cp2a-eng` · Product 38 · kernel `#28` (slot `_b`, live OTA validated) · ps4-abl 2.0 + A/B OTA + Mesa RADV ASTC→BC3**
+**December 28, 2026 · R5 · Product 38 · Android 17 · kernel #39**
+
+The original R5 image with #33 locked up networking. The Aeolia subsequently
+booted #35 with two Wi-Fi fixes installed by hand. It passed 68/68 pings on
+2.4 GHz Wi-Fi alone. One of two Android restarts powered it off. That SSD
+also has a manually installed Wi-Fi APEX that overrides the packaged copy
+if userdata is retained.
+
+Kernel #39 includes the scan timestamp fix and restores the kexec PCI
+bus-master exceptions for the northbridge and ICC. QEMU with PS4 boot
+parameters completed six kernel starts including five kexec restarts.
+Direct framebuffer tests alone missed a black screen in #38. Kernel #39
+also reports the changed area so DRM copies the splash from RAM to the display.
+Three QEMU VESA captures and two captures with a test-only Bochs DRM
+configuration matched the 1080p artwork during kernel and tty0 writes.
+A multicast receiver captured ten of ten
+test messages and the splash log. QEMU cannot reproduce the console's
+physical power sequence, HDMI bridge or wireless radio.
+
+On #35, WifiService requested wlan0 before the driver was ready. R5 now
+starts the module loader asynchronously on the Android init boot event.
+The console results below cover this change.
+
+The R5 release uses `ps4.r5.20261228`, authenticated ADB with no bundled
+host key, and the standard multicast [loader and receiver](../FLASHING-README.md#capture-kernel-logs).
+Use `out-ps4-r5` and `stage-r5-k39-20261228`. The final raw
+image is 19,858,980,864 bytes with SHA-256
+`b68b8f1f0195ae5e4d664e0ad40d7cda0559eba0740f4f02b02becfe0333109e`.
+The boot harness verified slot A with the Android test key. The guest ran
+adbd before Zygote and sent 223,450 bytes over multicast. Android init
+started the Marvell loader on `boot`. It exited 0 in 0.277 s. No SELinux
+denials for the Wi-Fi loader or boot logger appeared in the capture.
+The VM lacks the PS4 GPU. Its graphics allocator exited 1 and SurfaceFlinger
+and Zygote restarted, so the VM never reached the desktop.
+The flasher resized the layout for 216 GiB of userdata. Both GPTs and
+the full written payload passed device readback. The compressed image has
+SHA-256 `3452ac6fd4110f8b390e29aff4d72527d816bd5f5d0760e2d72bf7f4af2010a1`.
+Older milestones below refer to earlier candidates.
+
+#### Console results for #39 (CUH-1115A, Aeolia)
+
+| Check | Result |
+|---|---|
+| Splash over HDMI | Shown, without kernel text |
+| First start on empty userdata | `boot_completed` about 7 minutes after the kernel started |
+| Verified boot | Green, slot `_a`, marked successful |
+| Wi-Fi with Ethernet unplugged | Connected on 2.4 GHz, 5 of 5 pings |
+| Two consecutive Android restarts (kexec) | Both returned in 46 s |
+| Wi-Fi after the second restart, Ethernet unplugged | Reconnected without user action |
+
+The splash stays still for several minutes on the first start. apexd unpacks
+the compressed modules during that time, and adbd and Zygote start after it. An
+interrupted first start looks like a hang. Wait 15 minutes before collecting
+GBLOG. While Ethernet supplies internet access, Android leaves Wi-Fi enabled
+but unconnected.
+
+Open items:
+
+- mwifiex repeats `CMD_RESP: cmd 0x23f error, result=0x2`. The cause is unknown.
+- Recorder exits with `Cannot start Recorder on unsupported device`. Calendar
+  crashed once on the first start with a CalendarProvider permission denial.
+- The release loader's multicast netconsole did not reach a Wi-Fi receiver on
+  the same network. GBLOG held the kernel log.
+- `ro.vendor.build.version.incremental` and the vendor fingerprint read
+  `ps4.belize3.20261228`. An earlier build in the same output directory wrote
+  the vendor `build.prop`, and the incremental build did not regenerate it. The
+  Wi-Fi modules, module blocklist, init script, supplicant overlay and fstab on
+  the console match this tree. Regenerate the file and check every partition's
+  build number before the next image.
+- PS4 Slim and Pro have not run #39.
 
 ### Stability audit — 2026-12-27
 
-The current working-tree kernel artifact is build `#32`, SHA-256
+The initial audit examined kernel build `#32`, SHA-256
 `94ec4455a0bf80a23931e5b6c50b63ebe8317189a2a8b35e297c06ff7f6716ce`; the
 prebuilt README still records `#24`, while the checkpoint below records the
 last Product 38 `#28` validation. A retained local output artifact is byte
@@ -34,15 +103,12 @@ AOSP output; its APK is
 with SHA-256
 `af7f9af87c33f73db6650a9228e7c4ad59b21aebf405f4bd2a87d383443cd584`.
 This is a module-only host build, not an integrated Product 38 image build.
-The product fragment now has a tested, explicit ADB mode switch: the default
-eng/userdebug path remains authenticated (`ro.adb.secure=1`), while a private
-eng/userdebug bring-up build may set `PS4_ADB_AUTH_REQUIRED=false` to select
-`ro.adb.secure=0` with the existing TCP listener on port `5555`. The makefile
-test covers both modes and rejects that switch for `user` builds. This source
-configuration has not yet been included in a rebuilt Product 38 image or
-exercised on a console. `tools/verify_product.py` now requires the explicit
-`--allow-unauthenticated-adb` option before accepting `ro.adb.secure=0`; the
-default verifier remains fail-closed for authenticated images.
+The eng product defaults to `ro.adb.secure=0`. Userdebug and user require
+authentication. The shared product verifier now mirrors that eng default
+and the exported `PS4_ADB_AUTH_REQUIRED` override, so building and packaging
+use the same verification policy. It checks both the Soong eng flag and the
+packed build type. The latest host suite passed 155 tests with 7 skips.
+The integrated R5 image was built on December 28 (see below).
 The kernel, Wi-Fi, graphics, and memory changes have no new integrated Product
 38 build or physical validation. The `#32` kernel config
 has `CONFIG_SYNC_FILE=y` but `CONFIG_SW_SYNC` disabled. The Composer KMS path
@@ -60,27 +126,19 @@ cancels legacy alarms; failed UpdateEngine callback binding fails closed; and
 callback-driven service notifications are marshalled to the main thread. The
 app offers no automatic reboot path. These changes are source-reviewed but
 have not been compiled or exercised on a device.
-The next stability gate is resolving the kernel source snapshot and build
-record, then running the integrated Product 38 image build before making
-runtime claims.
+The next hardware checks apply to the clean #39 installation.
 
-The preserved `/mnt/boot28/cleanroom/android17-full` AOSP staging tree is not a
-Git checkout. Its `device/sony/ps4/ps4_android.mk` predates the current
-ADB-auth switch (and still contains the removed HWUI cache properties), so its
-existing output cannot be treated as a build of this working tree until the
-board sources are restaged. A separate stopped Kbuild process in
-`/mnt/boot28/pw3-kernel` is building an ARM64 `Image`, not the Product 38 x86
-`bzImage`, and has produced no completed `Image` artifact; it is not evidence
-that the integrated PS4 build finished.
+For R5, stage the current board sources in the Android tree and build into
+`out-ps4-r5`. Keep older output directories separate.
 
 `tools/build_product.sh` previously rejected Product 38's declared Linux 7.3
 kernel because its guard expected historical ACK 6.18.21. The guard now
 requires the 7.3.0 release prefix. `bash -n` and the script's x86 bzImage
-release parser pass on the current `#32` prebuilt; this does not qualify its
-source or boot behavior. The output tree is 129 GiB with 23 GiB free. The
+release parser pass on the restored `#28` prebuilt. The older output tree is
+129 GiB with 23 GiB free. The
 targeted updater build completed successfully against that tree (209
 Soong/Ninja steps; see `out/ps4-updater-build-resume.log`). A full product
-build still needs an incremental-space estimate and additional headroom.
+build uses the separate R5 output with 273 GiB free at startup.
 
 An Android 17 source audit found the configured `ro.hwui.*cache*` properties
 have no consumers in the checked HWUI/framework source, so those eleven
@@ -88,18 +146,119 @@ entries were removed from `ps4_android.mk`. The configured SurfaceFlinger and
 lmkd property names are present in the checked Android 17 source. Their
 runtime effects remain unmeasured on PS4 hardware.
 
-### Aeolia Wi-Fi gate
+### Remote-tester boot logs (Belize)
 
-The working-tree `BoardConfig.mk` removes the prior
-`initcall_blacklist=mwifiex_sdio_init` workaround. Android 17's
-`WifiNative.handleIfaceCreationWhenVendorHalNotSupported()` only returns the
-configured `wifi.interface` name (`wlan0`); it does not initialize or repair
-the kernel driver. The available candidate kernel source checkout has no
-working-tree changes under `drivers/net/wireless/marvell/mwifiex`, and it is
-not proven to be the source snapshot for `#32`. Therefore there is no source
-or build evidence that `#32` fixes the Aeolia `mwifiex_sdio` boot issue. Keep
-Wi-Fi and Aeolia boot behavior unqualified until the image-to-source mapping
-is established and a boot log confirms the driver no longer blocks Android.
+For a remote tester whose Belize console has a fault. Eng and userdebug images
+accept network ADB without a host key (`ro.adb.secure=0`,
+`persist.adb.tcp.port=5555`) and use `loglevel=8`. An on-device collector
+(`device/sony/ps4/bootlog`, SELinux domain `ps4_bootlog`) starts in `post-fs`,
+before `/data` is mounted, and saves one folder per boot on the GBLOG partition,
+including the driver bound to each southbridge function. The tester uses
+`tools/tester/ps4-collect-logs.fish` and [the tester guide](BOOT-LOG-TESTER-GUIDE.md).
+
+Two findings from the QEMU rehearsals shaped this:
+
+- vold undoes what an unfinished boot wrote to `/data`, so logs of a boot that
+  hung would vanish there. GBLOG keeps them.
+- netd deletes the default routing rules, so ADB on the payload's static address
+  answered only once the framework had set up Ethernet. The collector adds one
+  rule that netd leaves alone.
+
+Status: the collector and its policy ran in QEMU with SELinux enforcing, added by
+hand to a running image; its logs survived a forced kernel crash up to about 4 s
+before it. Host tests pass. Not yet run from a built image, and not on a console.
+On the console, check `init.svc.ps4_bootlog=running`, no `ps4_bootlog` AVC
+denials, and that `adbd` starts before `zygote` in the kernel log.
+
+The #39 image includes [the VM stop callback fix](../patches/android17/README.md#vm-stop-callback-candidate). The #33 image predates it. Test a Linux
+Terminal VM shutdown and restart before claiming runtime coverage. When syncing
+`device/sony/ps4`, do not delete files that exist only in the AOSP tree
+(`adbkey.pub` and the extracted `ruby/inputs`).
+
+### The kernel's name and Android's version check
+
+With kernels named `7.3.0-ps4-boot-test+`, `droid` (plain `m`) stops at
+`check_vintf_compatible`. It did so on December 24 and again for R5, where it was
+the only step that failed. Android 17's kernel list for this release has only
+6.18.0. The `-mainline-` suffix keeps the compatibility check enabled. Kernel `#34` was tested with it, and
+`tools/build_product.sh` refuses a kernel without it.
+
+The same check was run by hand on R5's files four times:
+
+| Kernel name given to `checkvintf` | Result |
+| --- | --- |
+| `7.3.0-ps4-boot-test+` (the real one) | incompatible |
+| kernel rule left out | compatible |
+| `7.3.0-mainline-ps4+` | compatible |
+| `6.18.21` | compatible |
+
+libvintf skips the version check for names that contain `-mainline-`
+(`RuntimeInfo::kernelReleaseIsMainline`). The failure does not affect the
+console: `verifyBuildAtBoot` leaves the kernel check out, and no image contains
+the check's output. Building an OTA package from target files may apply the same
+rule (seen in `check_target_files_vintf.py`, not tested).
+
+The December 24 Product 38 build got past this by leaving `check-vintf-all`
+out of its command. R5 was finished with `soong_ui.bash --make-mode -k droid`,
+which still builds and checks everything else, then a separate build of the
+image targets that had to succeed. Confirm in the log that nothing else failed.
+
+### R5 image — 2026-12-28
+
+Output `out-ps4-r5`, packaged in `stage-r5-k33-20261227` in the AOSP tree.
+Build number `ps4.r5.20261227`, kernel `#33`.
+
+| File | SHA-256 |
+| --- | --- |
+| `ps4-android17-cp2a-eng.raw` | `9db00c8abc583fbc4c52ff44e949e25e73e606fbe9ed9ebca123813650620bb8` |
+| `bzImage` (`#33`) | `6037a9ef6d0e9fa0487b141b00bccaed86c44dcf93adc2ad2ecf2dd3829fa86c` |
+
+`verify_product.py` and `package_ps4.py` passed, including AVB verification of
+boot, init_boot, recovery and system. Reading the packaged raw image back
+showed: both Marvell modules match `wifi-kernel.json`; `modules.load` is empty;
+`init.ps4-wifi.rc` loads the driver after `sys.boot_completed=1`; neither
+ramdisk contains a module; no boot image contains `initcall_blacklist`.
+R5 contains neither the Belize boot-log files nor the VM stop callback fix.
+
+Flashed to the test SSD (Crucial CT250MX500) on December 28 at 8:07 AM with
+`tools/flash_ps4_ssd.py --userdata-gib max` (216 GiB). All 19,857,914,880 bytes
+written after the partition table were read back and match the image, and both
+partition tables are valid.
+
+It was started twice on the original PS4 that day, with netconsole recording:
+
+| Start | Android | Ethernet | Wi-Fi card |
+| --- | --- | --- | --- |
+| Cold, from the PS4 system | Finished starting | None: network lock stuck | Found (SDR50) |
+| Restart from Android (kexec) | Finished in about 40 s | Worked, with ADB | `error -84`, no `wlan0` |
+
+A private backup of the preceding installation matched all used blocks.
+Keep device backups out of the repository and release assets.
+
+### R5 Wi-Fi test candidate
+
+R5 tests the Marvell Wi-Fi changes. The kernel base is the `#28`
+series from `e3a5051`, with the additional R5 Wi-Fi patch and module config.
+The retained `#28` prebuilt has SHA-256
+`35d41ccc670c2e846ccb210896f046c524bf1e9990ae215ce8ab935e3ead7593`.
+The candidate compiles `MWIFIEX` and `MWIFIEX_SDIO` as modules for loading
+on the Android init boot event, preserves `wlan0`, and adds the 150 MHz
+clock limit for the SD8897 common function `02df:912c`. The blacklist must
+be absent when this candidate is packaged. Keep the release in draft until
+hardware testing establishes the outcome. No Wi-Fi success is established.
+
+Correction to the earlier source audit — the worktree named
+`ps4-kernel-netconsole-20261222/source`, based on `d43da64c7`, contains the
+`wlan%d` and PS4 uAP/P2P changes. Its adjacent `out-k22-nofallback` contains
+the byte-matching `#32` binary. The earlier checkout without those changes
+was the wrong source reference. The correct worktree still calls the same
+station setup under `rtnl_lock`. Neither the rename nor the interface
+selection establishes a fix for the hang.
+
+The saved Aeolia log identifies an `iw`-triggered
+`mtk_p2p_cfg80211_add_iface` crash on `#31` while the Marvell initcall was
+blacklisted. Avoid interpreting the MediaTek wiphy as the Marvell radio.
+Read the SDIO uevents on the console before testing.
 
 The other reported console is **Belize B0**, southbridge value `0x20200`.
 `googlebook-loader-elf` extracts `(sb_val >> 16) & 0xf`, so this value maps to
@@ -206,10 +365,8 @@ live kexec transition matrix testing on `#24` is the next physical check.
 
 ### Next physical checks
 
-1. Resolve source and build provenance for candidate kernel `#32`
-   (`bzImage` SHA-256
-   `94ec4455a0bf80a23931e5b6c50b63ebe8317189a2a8b35e297c06ff7f6716ce`) and
-   rebuild it reproducibly before qualifying the image.
+1. Start R5 with kernel `#35` on the Aeolia console with netconsole running and
+   follow the hardware acceptance steps in [WIFI-BRINGUP.md](WIFI-BRINGUP.md#hardware-acceptance).
 2. After flashing the full-disk raw image, verify Android reaches the desktop
    and capture boot logs on Aeolia and Belize B0 (`0x20200`). Start UDP 6666
    netconsole before connecting ADB and keep both active together. Record

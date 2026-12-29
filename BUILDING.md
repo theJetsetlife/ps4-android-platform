@@ -24,13 +24,19 @@ Key build requirements learned during Product 38 bring-up:
   `metalava` JVMs (~14 GiB RSS each) do not trip `systemd-oomd` (`exit 143`).
   Incremental `sepolicy` / `VmTerminalApp` / image-only repacks run safely at `-j4`.
 - **Linux 7.3.0 kernel rebuild**: Build from base commit
-  `d43da64c7ce678a14384409d1625556551df93d1` + the 5 ordered patches in
+  `d43da64c7ce678a14384409d1625556551df93d1` + the ordered patches in
   [patches/kernel/README.md](patches/kernel/README.md) +
-  `device/sony/ps4/kernel/ps4-mainline-7.3.config` using Android clang `r596125`:
+  `device/sony/ps4/kernel/ps4-mainline-7.3.config`. Prebuilt `#39` uses the
+  [Wi-Fi build inputs](docs/WIFI-BRINGUP.md#build-inputs), including Android
+  clang `r547379`. The kernel's name must contain `-mainline-`
+  (`CONFIG_LOCALVERSION`): Android 17 has no version rule for kernel 7.3, and
+  its `check_vintf_compatible` step accepts one only with that name.
+  `tools/build_product.sh` checks the name before it builds. Example with
+  `r547379`:
 
 ```bash
-PATH="$ANDROID_BUILD_TOP/prebuilts/clang/host/linux-x86/clang-r596125/bin:$PATH" \
-  make -C "$KERNEL_SRC" O="$KERNEL_OUT" ARCH=x86_64 LLVM=1 LLVM_IAS=1 -j2 bzImage
+PATH="$ANDROID_BUILD_TOP/prebuilts/clang/host/linux-x86/clang-r547379/bin:$PATH" \
+  make -C "$KERNEL_SRC" O="$KERNEL_OUT" ARCH=x86_64 LLVM=1 LLVM_IAS=1 -j2 bzImage modules
 ```
 
 ## Product 36
@@ -176,8 +182,9 @@ invalidate dependent Java and DEX targets.
 
 ## Development SSD with authenticated TCP ADB
 
-For the private diagnostic build, export `PS4_ADB_KEYS=device/sony/ps4/adbkey.pub`
-before lunch and retain it across every image pass. Compare that file in the
+For the authenticated diagnostic build, export `PS4_ADB_AUTH_REQUIRED=true`
+and `PS4_ADB_KEYS=device/sony/ps4/adbkey.pub` before lunch and retain both
+across every image pass. Compare that file in the
 AOSP checkout with `$HOME/.android/adbkey.pub`. Keep both keys outside Git.
 Run the following before packaging for the development SSD. Without this
 option, the verifier also accepts builds deliberately made without a host key.
@@ -202,14 +209,25 @@ get_build_var PRODUCT_SYSTEM_PROPERTIES | tr ' ' '\n' | \
     grep -E '^(ro\.adb\.secure=0|service\.adb\.tcp\.port=5555)$'
 
 python3 -B "$PS4_PLATFORM/tools/verify_product.py" \
-    "$ANDROID_BUILD_TOP" "$NVME_OUT" "$PS4_KERNEL_SHA256" \
-    --allow-unauthenticated-adb
+    "$ANDROID_BUILD_TOP" "$NVME_OUT" "$PS4_KERNEL_SHA256"
 ```
 
-`userdebug` and `user` builds require authenticated ADB. Setting
-`PS4_ADB_AUTH_REQUIRED=false` for either variant is a product-configuration
-error. The verifier rejects `ro.adb.secure=0` unless the explicit option above
-is passed; the default verification path continues to require authentication.
+`userdebug` builds have the same default. `user` builds require authenticated
+ADB, and `PS4_ADB_AUTH_REQUIRED=false` is a product-configuration error there.
+The verifier checks that Soong and the packed product both identify an
+`eng` build. It defaults to `ro.adb.secure=0` and honors the exported
+`PS4_ADB_AUTH_REQUIRED` setting, so both `build_product.sh` and
+`package_ps4.py` use the same policy. For standalone verification of an
+authenticated eng image, use `--require-authenticated-adb`. The older
+`--allow-unauthenticated-adb` option remains accepted.
+
+### Kernel messages on the TV
+
+The release boot header passes `ps4_silent_hdmi vt.color=0x00 vt.global_cursor_default=0`.
+On PS4, kernel #39 suppresses fbcon rendering before takeover. It draws the
+1920×1080 splash on a sufficiently large 32-bit fb0 during normal startup.
+Restart failures stay in the kernel log. Netconsole and GBLOG remain active.
+Use `PS4_KERNEL_LOG_ON_TV=true` only for a separate diagnostic build.
 
 ## Incremental image build
 
@@ -460,7 +478,7 @@ and Gatekeeper service labels.
 
 The EROFS checks cover the PS4 product identity, API 37, x86-64 ABI,
 eng variant, full security patch date and the selected `ro.adb.secure` value
-(`1` by default, or `0` only with `--allow-unauthenticated-adb`) in
+(`0` by default for eng, or `1` when authentication is requested) in
 `/system/build.prop`. They also cover the four locked
 Ruby APKs, serviceability JAR, permission files, five Mesa libraries,
 graphics services, mapper, allocator and DRM libraries, driver properties,

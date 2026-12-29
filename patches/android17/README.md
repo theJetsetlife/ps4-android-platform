@@ -54,6 +54,10 @@ Product 36 (superseding `ruby-37-launch.patch`) via `./reproduce/product38/apply
   leaves `privacy_mode` at `BTM_PRIVACY_NONE`, so the resolving list is never loaded and
   the command is never sent. That is a non-persistent diagnostic workaround, not the fix:
   it also drops host address privacy.
+- [wifi-nl80211-feature-bits.patch](wifi-nl80211-feature-bits.patch) (`packages/modules/Wifi`):
+  `Nl80211Utils.createWiphyFeatures()` used the bit positions 29 and 30 as masks, so
+  almost every driver looked able to scan with a random MAC address. The kernel refused
+  each scan on the original PS4's Marvell card and Android listed no networks.
 - [init-reboot-rescue-target.patch](init-reboot-rescue-target.patch) (`system/core`):
   handle `sys.powerctl=reboot,rescue` (`adb reboot rescue`) in `init/reboot.cpp` by
   writing `boot-rescue` into the BCB (`misc`) and transitioning through recovery via

@@ -1,0 +1,63 @@
+ps4: power-cycle the BT/WLAN chip when the ICC driver starts (#36)
+
+The PS4 kexec payload turns the shared Bluetooth/WLAN chip off
+(kern.wlanbt(0x2)) before it starts Linux, and icc_wlan_power_on() turned it
+back on. A Linux to Linux kexec, which is how Android reboots, skipped the
+off step, so the chip kept its state from the previous kernel. On an
+original PS4 the next start then failed with "mmc0: error -84 whilst
+initialising SDIO card", and later ones usually found no card at all, until
+the console was next started from the PS4 system.
+
+Send off, wait 500 ms, then on, at every start and on every southbridge.
+ICC starts before the SDHCI host can probe, so no driver uses the chip yet.
+
+Values 2 (off) and 3 (on) are those of published PS4 kernels. offline-ant's
+linux-ps4-starwberry patch 0010 found the same fault and reports that 500 ms
+recovers the card on Aeolia.
+
+diff --git a/drivers/ps4/sb-icc.c b/drivers/ps4/sb-icc.c
+index 35b1d944e..2b210b2b1 100644
+--- a/drivers/ps4/sb-icc.c
++++ b/drivers/ps4/sb-icc.c
+@@ -440,15 +440,25 @@ static void icc_usb_power_on(void)
+ 		pr_err("icc: USB enable failed: %d\n", ret);
+ }
+ 
+-static void icc_wlan_power_on(void)
++/*
++ * The PS4 kexec payload turns the BT/WLAN chip off before it starts Linux. A
++ * Linux to Linux kexec does not, and the chip then fails SDIO setup (-84) or
++ * does not answer at all, so always start it from power off.
++ */
++static void icc_wlan_power_cycle(void)
+ {
+-	u8 on = 3;
++	static const u8 off = 2, on = 3;
+ 	u8 resp[20];
+-	int ret;
+-
+-	ret = ps4sb_icc_cmd(5, 0, &on, sizeof(on), resp, 20);
+-	if (ret < 0)
+-		pr_err("icc: BT/WLAN enable failed: %d\n", ret);
++	int off_ret, on_ret;
++
++	off_ret = ps4sb_icc_cmd(5, 0, &off, sizeof(off), resp, sizeof(resp));
++	msleep(500);
++	on_ret = ps4sb_icc_cmd(5, 0, &on, sizeof(on), resp, sizeof(resp));
++	if (off_ret < 0 || on_ret < 0)
++		pr_err("icc: BT/WLAN power cycle failed: off %d, on %d\n",
++		       off_ret, on_ret);
++	else
++		pr_info("icc: BT/WLAN power cycled\n");
+ }
+ 
+ #define ICC_LED_CONFIG(blue, white) {		\
+@@ -692,7 +702,7 @@ int ps4sb_icc_init(struct ps4sb_dev *sc)
+ 		sc_err("icc: i2c init failed: %d\n", ret);
+ 		goto unassign_global;
+ 	}
+-	icc_wlan_power_on();
++	icc_wlan_power_cycle();
+ 	if (sc->family->icc_usb_power)
+ 		icc_usb_power_on();
+ 

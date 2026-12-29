@@ -9,7 +9,7 @@ PS4_PAYLOAD_SDK ?= $(HOME)/opt/ps-payload-sdk/ps4
 include $(PS4_PAYLOAD_SDK)/toolchain/orbis.mk
 
 # ps4-abl (the Android bootloader) and libavb, built from their own tree.
-ABL     ?= $(CURDIR)/../ps4-abl
+ABL     ?= ../ps4-abl
 ABL_KEYS ?= $(ABL)/keys/aosp-testkey_rsa4096.avbpubkey
 AVB_DIR := $(ABL)/third_party/avb/libavb
 
@@ -29,7 +29,8 @@ ABL_OBJ := $(patsubst %.c,build/abl/%.o,$(notdir $(ABL_SRC)))
 BLOBS   := $(wildcard kexec/*/kexec.bin)
 CFLAGS  := -O2 -Wall -Werror -Wno-unused-function -Isrc -I$(ABL)/platform/orbis \
            -Wa,-I$(CURDIR)
-# Development only: netconsole receiver, e.g. NETCONSOLE=6666@192.168.1.2/aa:bb:cc:dd:ee:ff
+# Release default. NETCONSOLE= opts out. A private build can specify a unicast receiver.
+NETCONSOLE ?= 6666@239.255.66.66/01:00:5e:7f:42:42
 ifneq ($(NETCONSOLE),)
 CFLAGS += -DNETCONSOLE_TARGET='"$(NETCONSOLE)"'
 endif
@@ -39,7 +40,9 @@ AVB_CFLAGS := -O2 -std=gnu11 -DAVB_COMPILATION -Wall -Werror \
 
 all: $(ELF)
 
-$(ELF): $(SRCS) $(wildcard src/*.h) $(BLOBS) $(ABL_OBJ) $(AVB_OBJ)
+# Re-link when changing the receiver, even with a populated build directory.
+.PHONY: force-loader
+$(ELF): force-loader $(SRCS) $(wildcard src/*.h) $(BLOBS) $(ABL_OBJ) $(AVB_OBJ)
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ $(SRCS) $(ABL_OBJ) $(AVB_OBJ) -ldl
 	sha256sum $@ > $@.sha256

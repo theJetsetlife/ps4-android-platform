@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import hashlib
+import json
 import re
 import struct
 import subprocess
@@ -14,6 +15,21 @@ from unittest.mock import patch
 from zipfile import ZIP_STORED, ZipFile
 
 from tools import verify_product as product
+
+
+class WifiStartupTest(unittest.TestCase):
+    def test_start_driver_asynchronously_during_android_boot(self):
+        rc = (product.RUBY.parent / "wifi/init.ps4-wifi.rc").read_text()
+        action = None
+        triggers = []
+        for line in rc.splitlines():
+            words = line.partition("#")[0].split()
+            if words[:1] in (["on"], ["service"]):
+                action = words
+            elif words == ["start", "vendor.ps4-wifi-driver"]:
+                triggers.append(action)
+        self.assertEqual(triggers, [["on", "boot"]])
+        self.assertIn("service vendor.ps4-wifi-driver /vendor/bin/modprobe ", rc)
 
 
 class DesktopPolicyTest(unittest.TestCase):
@@ -134,6 +150,9 @@ class SystemProductTest(unittest.TestCase):
         supplicant = (device / "wifi/wpa_supplicant.conf").read_text()
         for setting in ("update_config=1", "eapol_version=1", "ap_scan=1"):
             self.assertIn(setting, supplicant)
+        self.assertIn("p2p_disabled=1\n", (device / "wifi/wpa_supplicant_overlay.conf").read_text())
+        self.assertIn("wpa_supplicant_overlay.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/"
+                      "wpa_supplicant_overlay.conf\n", makefile)
 
     def test_ruby_setup_shared_modules_and_store_policy(self):
         config = ET.parse(product.RUBY / "services/ps4-ruby-product-sysconfig.xml")
@@ -185,6 +204,13 @@ class SystemProductTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "AIDL interface"):
                 product.verify_radio_services(system)
             rc.write_text(f"{service}\n{interface}\n")
+            overlay = wifi.with_name("wpa_supplicant_overlay.conf")
+            for missing in (None, "#p2p_disabled=1\n"):
+                if missing:
+                    overlay.write_text(missing)
+                with self.assertRaisesRegex(ValueError, "Wi-Fi Direct must be off"):
+                    product.verify_radio_services(system)
+            overlay.write_text("p2p_disabled=1\n")
             product.verify_radio_services(system)
             stale = fragments / "android.hardware.wifi-service.xml"
             stale.write_text('<manifest><hal><name>android.hardware.wifi</name>'
@@ -224,6 +250,15 @@ class SystemProductTest(unittest.TestCase):
                 info = SimpleNamespace(**{**header, key: value})
                 product.verify_boot_header("init_boot", info, "2026-06-05")
 
+    def test_eng_adb_policy(self):
+        for setting in (None, "false", "0", "no"):
+            self.assertFalse(product.eng_adb_auth_required({"Eng": True}, setting))
+        for setting in ("true", "1", "yes"):
+            self.assertTrue(product.eng_adb_auth_required({"Eng": True}, setting))
+        for variables in ({}, {"Eng": False}, {"Eng": "false"}, {"Debuggable": True}):
+            with self.subTest(variables=variables), self.assertRaisesRegex(ValueError, "eng"):
+                product.eng_adb_auth_required(variables, "false")
+
     def test_ps4_system_identity(self):
         properties = {
             "ro.product.system.name": "ps4_android",
@@ -234,7 +269,7 @@ class SystemProductTest(unittest.TestCase):
             "ro.build.version.sdk": "37",
             "ro.build.version.security_patch": "2026-06-05",
             "ro.build.type": "eng",
-            "ro.adb.secure": "1",
+            "ro.adb.secure": "0",
             "sys.use_memfd": "true",
             "ro.config.batteryless": "true",
         }
@@ -253,11 +288,14 @@ class SystemProductTest(unittest.TestCase):
                         prop.write_text(contents.replace(line, change))
                         product.verify_system_properties(prop, "2026-06-05")
 
-            no_auth = contents.replace("ro.adb.secure=1\n", "ro.adb.secure=0\n")
-            prop.write_text(no_auth)
+            prop.write_text(contents)
             product.verify_system_properties(prop, "2026-06-05", adb_auth_required=False)
             with self.assertRaisesRegex(ValueError, "ro.adb.secure"):
                 product.verify_system_properties(prop, "2026-06-05", adb_auth_required=True)
+            prop.write_text(contents.replace("ro.adb.secure=0\n", "ro.adb.secure=1\n"))
+            product.verify_system_properties(prop, "2026-06-05", adb_auth_required=True)
+            with self.assertRaisesRegex(ValueError, "ro.adb.secure"):
+                product.verify_system_properties(prop, "2026-06-05")
 
 
 class GraphicsProductTest(unittest.TestCase):
@@ -485,3 +523,21 @@ class KernelReleaseTest(unittest.TestCase):
                      self.bzimage(b"Linux version 6.18.21"), b"\0" * 0x400):
             with self.subTest(data=data[0x1000:0x1020]):
                 self.assertNotEqual(self.release(data).returncode, 0)
+
+    def test_kernel_name_passes_android_version_check(self):
+        root = Path(product.__file__).parents[1]
+        kernel = root / "device/sony/ps4/kernel"
+        release = self.release((kernel / "prebuilt-7.3/bzImage").read_bytes()).stdout.strip()
+        record = json.loads((kernel / "prebuilt-7.3/wifi-kernel.json").read_text())
+        suffix = re.search(r'^CONFIG_LOCALVERSION="(.*)"$',
+                           (kernel / "ps4-mainline-7.3.config").read_text(), re.MULTILINE).group(1)
+        self.assertEqual(release, record["kernel_release"])
+        self.assertEqual(release, f"7.3.0{suffix}+")
+        guard = re.search(r"^\[\[ \$kernel_release == \*-mainline-\* \]\].*?^}",
+                          (root / "tools/build_product.sh").read_text(),
+                          re.MULTILINE | re.DOTALL).group(0)
+        for name, accepted in ((release, True), ("7.3.0-ps4-boot-test+", False)):
+            with self.subTest(name=name):
+                result = subprocess.run(["bash", "-c", guard], env={"kernel_release": name},
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, accepted, result.stderr)

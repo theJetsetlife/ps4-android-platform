@@ -1,0 +1,2 @@
+# Defer SDIO modalias autoload to vendor.ps4-wifi-driver on the Android init boot event.
+blocklist mwifiex_sdio

@@ -1,0 +1,161 @@
+wifi: mt76x8: do not deadlock on a regulatory change (#36)
+
+initWlan() registered the MediaTek station and P2P wiphys on every console,
+including those without a MediaTek chip. When another driver, such as
+mwifiex, hinted a country, cfg80211 called mtk_reg_notify() with the RTNL
+held, and wiphy_apply_custom_regulatory() took the RTNL again. That worker
+never returned, so every later network request blocked: no Ethernet and no
+Wi-Fi until power-off.
+
+Seen on an original PS4 (CUH-1115A) with kernel #33, in the blocked-task
+dump at shutdown, and reproduced in QEMU with "iw reg set DE".
+
+1. Register both wiphys when a matching device first reaches wlanProbe().
+   This part is offline-ant's patch 0009 from linux-ps4-starwberry
+   ("wifi: mt76x8: defer wiphy registration until first probe"), unchanged.
+2. Set the channel flags with the new wiphy_apply_custom_channel_flags(),
+   which takes no lock, so consoles that do have the chip are safe too.
+
+diff --git a/drivers/net/wireless/mediatek/mt76x8/drv_wlan/MT6632/wlan/os/linux/gl_cfg80211.c b/drivers/net/wireless/mediatek/mt76x8/drv_wlan/MT6632/wlan/os/linux/gl_cfg80211.c
+index 4880ec6d4..5d6184d45 100644
+--- a/drivers/net/wireless/mediatek/mt76x8/drv_wlan/MT6632/wlan/os/linux/gl_cfg80211.c
++++ b/drivers/net/wireless/mediatek/mt76x8/drv_wlan/MT6632/wlan/os/linux/gl_cfg80211.c
+@@ -3683,8 +3683,11 @@ mtk_apply_custom_regulatory(IN struct wiphy *pWiphy,
+ 
+ 	}
+ 
+-	/* update to kernel */
+-	wiphy_apply_custom_regulatory(pWiphy, pRegdom);
++	/*
++	 * mtk_reg_notify() runs under the RTNL, which
++	 * wiphy_apply_custom_regulatory() would take again.
++	 */
++	wiphy_apply_custom_channel_flags(pWiphy, pRegdom);
+ }
+ 
+ void
+diff --git a/drivers/net/wireless/mediatek/mt76x8/drv_wlan/MT6632/wlan/os/linux/gl_init.c b/drivers/net/wireless/mediatek/mt76x8/drv_wlan/MT6632/wlan/os/linux/gl_init.c
+index 5230b93ba..3fb92790b 100644
+--- a/drivers/net/wireless/mediatek/mt76x8/drv_wlan/MT6632/wlan/os/linux/gl_init.c
++++ b/drivers/net/wireless/mediatek/mt76x8/drv_wlan/MT6632/wlan/os/linux/gl_init.c
+@@ -1606,6 +1606,9 @@ static void wlanCreateWirelessDevice(void)
+ 	}
+ 	prWdev->wiphy = prWiphy;
+ 	gprWdev = prWdev;
++
++	glP2pCreateWirelessDevice(wiphy_priv(prWiphy));
++	gprP2pWdev = gprP2pRoleWdev[0];
+ 	DBGLOG(INIT, INFO, "create wireless device success\n");
+ 	return;
+ 
+@@ -2321,6 +2324,9 @@ static INT_32 wlanProbe(PVOID pvData, PVOID pvDriverData)
+ 			break;
+ 		}
+ 		/* 4 <2> Create network device, Adapter, KalInfo, prDevHandler(netdev) */
++		/* Register the shared wiphys only on the first matching probe. */
++		if (!gprWdev)
++			wlanCreateWirelessDevice();
+ 		prWdev = wlanNetCreate(pvData, pvDriverData);
+ 		if (prWdev == NULL) {
+ 			DBGLOG(INIT, ERROR, "wlanProbe: No memory for dev and its private\n");
+@@ -2933,11 +2939,6 @@ static int initWlan(void)
+ 	procInitFs();
+ #endif
+ 
+-	wlanCreateWirelessDevice();
+-	if (gprWdev)
+-		glP2pCreateWirelessDevice((P_GLUE_INFO_T) wiphy_priv(gprWdev->wiphy));
+-	gprP2pWdev = gprP2pRoleWdev[0];/* P2PDev and P2PRole[0] share the same Wdev */
+-
+ 	ret = ((glRegisterBus(wlanProbe, wlanRemove) == WLAN_STATUS_SUCCESS) ? 0 : -EIO);
+ 
+ 	if (ret == -EIO) {
+@@ -2966,8 +2967,10 @@ static VOID exitWlan(void)
+ 
+ 	/* free pre-allocated memory */
+ 	kalUninitIOBuffer();
+-	wlanDestroyWirelessDevice();
+-	glP2pDestroyWirelessDevice();
++	if (gprP2pWdev)
++		glP2pDestroyWirelessDevice();
++	if (gprWdev)
++		wlanDestroyWirelessDevice();
+ #if WLAN_INCLUDE_PROC
+ 	procUninitProcFs();
+ #endif
+diff --git a/include/net/cfg80211.h b/include/net/cfg80211.h
+index a74eea878..25d6a0731 100644
+--- a/include/net/cfg80211.h
++++ b/include/net/cfg80211.h
+@@ -8133,6 +8133,19 @@ int regulatory_set_wiphy_regd_sync(struct wiphy *wiphy,
+ void wiphy_apply_custom_regulatory(struct wiphy *wiphy,
+ 				   const struct ieee80211_regdomain *regd);
+ 
++/**
++ * wiphy_apply_custom_channel_flags - set channel flags from a custom regdomain
++ * @wiphy: the wireless device
++ * @regd: the custom regulatory domain
++ *
++ * The channel part of wiphy_apply_custom_regulatory(), without its locking. A
++ * reg_notifier runs under the RTNL and must use this one instead.
++ *
++ * Return: the number of bands that were updated.
++ */
++unsigned int wiphy_apply_custom_channel_flags(struct wiphy *wiphy,
++					      const struct ieee80211_regdomain *regd);
++
+ /**
+  * freq_reg_info - get regulatory information for the given frequency
+  * @wiphy: the wiphy for which we want to process this rule for
+diff --git a/net/wireless/reg.c b/net/wireless/reg.c
+index 11665e0a7..90a981a8b 100644
+--- a/net/wireless/reg.c
++++ b/net/wireless/reg.c
+@@ -2643,30 +2643,38 @@ static void handle_band_custom(struct wiphy *wiphy,
+ 				      MHZ_TO_KHZ(20));
+ }
+ 
+-/* Used by drivers prior to wiphy registration */
+-void wiphy_apply_custom_regulatory(struct wiphy *wiphy,
+-				   const struct ieee80211_regdomain *regd)
++/* Takes no lock, so a reg_notifier, which runs under the RTNL, may call it. */
++unsigned int wiphy_apply_custom_channel_flags(struct wiphy *wiphy,
++					      const struct ieee80211_regdomain *regd)
+ {
+-	const struct ieee80211_regdomain *new_regd, *tmp;
+ 	enum nl80211_band band;
+ 	unsigned int bands_set = 0;
+ 
+-	WARN(!(wiphy->regulatory_flags & REGULATORY_CUSTOM_REG),
+-	     "wiphy should have REGULATORY_CUSTOM_REG\n");
+-	wiphy->regulatory_flags |= REGULATORY_CUSTOM_REG;
+-
+ 	for (band = 0; band < NUM_NL80211_BANDS; band++) {
+ 		if (!wiphy->bands[band])
+ 			continue;
+ 		handle_band_custom(wiphy, wiphy->bands[band], regd);
+ 		bands_set++;
+ 	}
++	return bands_set;
++}
++EXPORT_SYMBOL(wiphy_apply_custom_channel_flags);
++
++/* Used by drivers prior to wiphy registration */
++void wiphy_apply_custom_regulatory(struct wiphy *wiphy,
++				   const struct ieee80211_regdomain *regd)
++{
++	const struct ieee80211_regdomain *new_regd, *tmp;
++
++	WARN(!(wiphy->regulatory_flags & REGULATORY_CUSTOM_REG),
++	     "wiphy should have REGULATORY_CUSTOM_REG\n");
++	wiphy->regulatory_flags |= REGULATORY_CUSTOM_REG;
+ 
+ 	/*
+ 	 * no point in calling this if it won't have any effect
+ 	 * on your device's supported bands.
+ 	 */
+-	WARN_ON(!bands_set);
++	WARN_ON(!wiphy_apply_custom_channel_flags(wiphy, regd));
+ 	new_regd = reg_copy_regd(regd);
+ 	if (IS_ERR(new_regd))
+ 		return;

@@ -90,7 +90,8 @@ therefore also runs on Linux, as `ps4-abl-kexec`:
    reporting `is-userspace=no`). `boot-recovery --fastboot` enters upstream
    userspace FastbootD (`is-userspace=yes`), and `boot-rescue` enters Android
    Rescue Mode. See [OTA-AND-BOOTLOADER.md](OTA-AND-BOOTLOADER.md) for the full
-   4×4 transition matrix and A/B OTA architecture.
+   4×4 transition matrix and A/B OTA architecture. A failure goes to the kernel
+   log and netconsole. [HDMI stays silent](../BUILDING.md#kernel-messages-on-the-tv).
 4. At the restart the kernel executes that kernel instead of resetting
    (`ps4: restart: executing the kernel ps4-abl loaded`, kernel patch 10).
    It never resets the hardware (patch 12): with nothing loaded, or if

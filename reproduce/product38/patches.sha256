@@ -15,6 +15,7 @@ aa4c76911aecf700f146ece0c13fdc99e4e46f87240cf9e57b89b58c8e039315  patches/androi
 8e0af143a191d52d109441e5e393d26f81e0ed7e9735e0c45d0724b3fdab87aa  patches/android17/mesa3d-ps4-radv-vram-heap.patch
 3c123105ec16ab3b773a68c91592b1cb7263b664108d4bc2d50e7ff27e953c02  patches/android17/mesa3d-radeonsi-utrace-fini-null.patch
 16570396aa1e14aac919083ab32bb64b6f666ba90e7ec0d5ea47f3e40bde7743  patches/android17/mesa3d-radv-astc-bc3.patch
+518c8aa09325569f8400406e38421ae8c735d3fbc2af714a3d6001ff0cd25680  patches/android17/wifi-nl80211-feature-bits.patch
 e0d37a6a93699ddd5199bbbc17ba9618d382bca43c42cd31186e1424920eea8c  patches/kernel/android-mainline-7.3.0-ps4-bridge-atomic-create-state.patch
 0fe15219f147c9e96ff295e832603e1b069c50c5ef3677b91c14dc18e6359e05  patches/kernel/android-mainline-7.3.0-ps4-7.3.4-backports.patch
 8e3453c9138341570ea24b2891cca2470fc59e1508286df539c2fd57e9937a20  patches/kernel/android-mainline-7.3.0-ps4-hdmi-iec958-unmute.patch
@@ -30,3 +31,10 @@ c648700fc59d79b17f67ba572b8309e753bf9d1eaf1b7bdcbbaa64d0b860d500  patches/kernel
 fc3a491de39334c48ed2d1461dcb40e294d104ececb880d22b3873297a654e8f  patches/kernel/android-mainline-7.3.0-ps4-kexec-baikal-and-quiesce.patch
 6187e517ae50014c6c9b785432a9b52c06c3755688eac7692d4dc9b6049f1aaf  patches/kernel/android-mainline-7.3.0-ps4-kexec-reliability.patch
 6b705ae43217aa50df2620f28064f7d48b2bb5c4d8b11a1602f8916df2fe9e54  patches/kernel/android-mainline-7.3.0-ps4-kexec-and-dce8-polish.patch
+6d8518027895defe8b064519a8d81a43a1130df9b1245d5a510679598f8ccc36  patches/kernel/android-mainline-7.3.0-ps4-r5-wifi.patch
+43487935d4f1133cc60e901f48d5375df63c3a075a89a147fc645db6e4a9f55b  patches/kernel/android-mainline-7.3.0-ps4-mt76x8-regulatory-deadlock.patch
+0326875628c10dfad83944e44201cf55586ae59c5cc609ba7230fee01ced732a  patches/kernel/android-mainline-7.3.0-ps4-wlan-power-cycle.patch
+606145ae1b1e47841d9a91b8ececb4fa4b81fe6d5c5a3326bd7ef33f3c419a4e  patches/android17/virtualization-vm-stop.patch
+c1408eed3b5089aa5bb130b4579939d793faba064bd2b0e8d8f6ad934fd09969  patches/kernel/android-mainline-7.3.0-ps4-mwifiex-scan-boottime.patch
+8b0acc0a940fa47c8733065b00c59a8e2e7bbaf53b0c29f2eeab44a82aa288ee  patches/kernel/android-mainline-7.3.0-ps4-kexec-bus-master.patch
+039450367c14528c1af28d2e4fa311776bc12e56617ff339e04a2af462b96cbe  patches/kernel/android-mainline-7.3.0-ps4-silent-splash.patch

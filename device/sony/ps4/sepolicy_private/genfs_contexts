@@ -1,0 +1,2 @@
+# ps4-bootlog (eng/userdebug) reads which driver is bound to each PCI function.
+genfscon proc /bus/pci/devices u:object_r:proc_ps4_pci_devices:s0

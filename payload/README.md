@@ -25,8 +25,10 @@ and Orbis→Linux `kexec`).
 make -C payload/googlebook-loader-elf PS4_PAYLOAD_SDK=~/opt/ps-payload-sdk/ps4
 ```
 
-Optional development build with UDP netconsole forwarding (supply your own
-receiver port, host IP, and MAC — never commit personal network addresses):
+The default release build sends kernel logs over wired IPv4 multicast to
+`239.255.66.66` on UDP 6666. Start [the receiver](../FLASHING-README.md#capture-kernel-logs)
+before boot. Set `NETCONSOLE=` to opt out. For a private unicast build, replace
+both placeholders with the wired receiver's addresses and keep that ELF private.
 
 ```sh
 make -C payload/googlebook-loader-elf \

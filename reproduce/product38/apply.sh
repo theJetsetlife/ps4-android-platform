@@ -35,8 +35,10 @@ apply_patch external/mesa3d                       "$android/mesa3d-ps4-radv-vram
 apply_patch external/mesa3d                       "$android/mesa3d-radeonsi-utrace-fini-null.patch"
 apply_patch external/mesa3d                       "$android/mesa3d-radv-astc-bc3.patch"
 apply_patch packages/modules/Virtualization       "$android/ps4-terminal-default-enabled.patch"
+apply_patch packages/modules/Virtualization       "$android/virtualization-vm-stop.patch"
 apply_patch hardware/interfaces                   "$android/audio-aidl-hdmi-external-port.patch"
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-mt7668-sniff-subrating.patch"
+apply_patch packages/modules/Wifi                 "$android/wifi-nl80211-feature-bits.patch"
 apply_patch system/sepolicy                     "$android/sepolicy-kexec-loader.patch"
 apply_patch system/core                         "$android/init-reboot-rescue-target.patch"
 
