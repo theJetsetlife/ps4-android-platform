@@ -1,0 +1,239 @@
+PS4 Pro (Gladius): power up the shader units at start, keep the TCP steering that
+Orbis programmed, finish DP training without the bridge's empty status, and log
+the display registers Orbis left behind.
+
+diff --git a/drivers/gpu/drm/amd/amdgpu/atombios_dp.c b/drivers/gpu/drm/amd/amdgpu/atombios_dp.c
+index d2fe83cee..546897530 100644
+--- a/drivers/gpu/drm/amd/amdgpu/atombios_dp.c
++++ b/drivers/gpu/drm/amd/amdgpu/atombios_dp.c
+@@ -798,7 +798,8 @@ int amdgpu_atombios_dp_link_train(struct drm_encoder *encoder,
+ 	dp_info.dp_lane_count = dig_connector->dp_lane_count;
+ 	dp_info.dp_clock = dig_connector->dp_clock;
+ 	dp_info.aux = &amdgpu_connector->ddc_bus->aux;
+-	dp_info.skip_status_check = adev->asic_type == CHIP_LIVERPOOL &&
++	dp_info.skip_status_check = (adev->asic_type == CHIP_LIVERPOOL ||
++				     adev->asic_type == CHIP_GLADIUS) &&
+ 				    adev->pdev->device != 0x9920 &&
+ 				    !ps4_is_baikal();
+ 
+diff --git a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
+index 296f38511..506dfbeb6 100644
+--- a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
+@@ -3116,6 +3116,30 @@ static int dce_v8_0_hw_init(struct amdgpu_ip_block *ip_block)
+ 	int i;
+ 	struct amdgpu_device *adev = ip_block->adev;
+ 
++	if (adev->asic_type == CHIP_GLADIUS) {
++		dev_info(adev->dev,
++			 "Gladius Orbis DCE pre-init: default_dispclk=%u PIPE0_DMIF=0x%08x LB_CTRL=0x%08x LB_SIZE=0x%08x DPG_ARB1=0x%08x ARB2=0x%08x URG=0x%08x DPM=0x%08x STUT=0x%08x NBP=0x%08x\n",
++			 adev->clock.default_dispclk,
++			 RREG32(mmPIPE0_DMIF_BUFFER_CONTROL),
++			 RREG32(mmLB_MEMORY_CTRL), RREG32(mmLB_MEMORY_SIZE_STATUS),
++			 RREG32(mmDPG_PIPE_ARBITRATION_CONTROL1),
++			 RREG32(mmDPG_PIPE_ARBITRATION_CONTROL2),
++			 RREG32(mmDPG_PIPE_URGENCY_CONTROL),
++			 RREG32(mmDPG_PIPE_DPM_CONTROL),
++			 RREG32(mmDPG_PIPE_STUTTER_CONTROL),
++			 RREG32(mmDPG_PIPE_NB_PSTATE_CHANGE_CONTROL));
++		dev_info(adev->dev,
++			 "Gladius Orbis DCE timing: HTOT=0x%08x HBLK=0x%08x HSYNC=0x%08x HEARLY=0x%08x VTOT=0x%08x VBLK=0x%08x CTRL=0x%08x START=0x%08x GRPH=0x%08x PITCH=0x%08x XEND=0x%08x YEND=0x%08x DP_FMT=0x%08x DP_TIM=0x%08x DP_M=0x%08x DP_N=0x%08x\n",
++			 RREG32(mmCRTC_H_TOTAL), RREG32(mmCRTC_H_BLANK_START_END),
++			 RREG32(mmCRTC_H_SYNC_A), RREG32(mmCRTC_H_BLANK_EARLY_NUM),
++			 RREG32(mmCRTC_V_TOTAL), RREG32(mmCRTC_V_BLANK_START_END),
++			 RREG32(mmCRTC_CONTROL), RREG32(mmCRTC_START_LINE_CONTROL),
++			 RREG32(mmGRPH_CONTROL), RREG32(mmGRPH_PITCH),
++			 RREG32(mmGRPH_X_END), RREG32(mmGRPH_Y_END),
++			 RREG32(mmDP_PIXEL_FORMAT), RREG32(mmDP_VID_TIMING),
++			 RREG32(mmDP_VID_M), RREG32(mmDP_VID_N));
++	}
++
+ 	/* disable vga render */
+ 	dce_v8_0_set_vga_render_state(adev, false);
+ 	/* init dig PHYs, disp eng pll */
+diff --git a/drivers/gpu/drm/amd/amdgpu/gfx_v7_0.c b/drivers/gpu/drm/amd/amdgpu/gfx_v7_0.c
+index ac07488d8..25225a7c2 100644
+--- a/drivers/gpu/drm/amd/amdgpu/gfx_v7_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/gfx_v7_0.c
+@@ -3013,14 +3013,78 @@ static const u32 gladius_golden_var1[] =
+ 	0x1401, 0x00002000, 0x00002000,
+ };
+ 
++static bool gladius_orbis_saved;
++static u32 gladius_orbis_tcp_steer_lo;
++static u32 gladius_orbis_tcp_steer_hi;
++static u32 gladius_orbis_tcp_addr_cfg;
++static u32 gladius_orbis_pa_sc_fifo;
++static u32 gladius_orbis_sh_static;
++static u32 gladius_orbis_cc_prim;
++static u32 gladius_orbis_vgt_wave;
++static u32 gladius_orbis_gds_wave;
++
++static void gladius_capture_orbis_regs(struct amdgpu_device *adev)
++{
++	if (gladius_orbis_saved)
++		return;
++	gladius_orbis_saved = true;
++	gladius_orbis_tcp_steer_lo = RREG32(mmTCP_CHAN_STEER_LO);
++	gladius_orbis_tcp_steer_hi = RREG32(mmTCP_CHAN_STEER_HI);
++	gladius_orbis_tcp_addr_cfg = RREG32(mmTCP_ADDR_CONFIG);
++	gladius_orbis_pa_sc_fifo   = RREG32(mmPA_SC_FIFO_SIZE);
++	gladius_orbis_sh_static    = RREG32(mmSH_STATIC_MEM_CONFIG);
++	gladius_orbis_cc_prim      = RREG32(mmCC_GC_PRIM_CONFIG);
++	gladius_orbis_vgt_wave     = RREG32(mmVGT_VS_MAX_WAVE_ID);
++	gladius_orbis_gds_wave     = RREG32(mmGDS_COMPUTE_MAX_WAVE_ID);
++	dev_info(adev->dev,
++		 "Gladius Orbis pre-init: 0x203e=0x%08x TCP_STEER_LO=0x%08x HI=0x%08x TCP_CFG=0x%08x PA_SC_FIFO=0x%08x SH_STATIC=0x%08x CC_PRIM=0x%08x VGT_WAVE=0x%08x GDS_WAVE=0x%08x TCC_CTRL=0x%08x\n",
++		 RREG32(0x203e), gladius_orbis_tcp_steer_lo,
++		 gladius_orbis_tcp_steer_hi, gladius_orbis_tcp_addr_cfg,
++		 gladius_orbis_pa_sc_fifo, gladius_orbis_sh_static,
++		 gladius_orbis_cc_prim, gladius_orbis_vgt_wave,
++		 gladius_orbis_gds_wave, RREG32(mmTCC_CTRL));
++}
++
++static void gladius_restore_tcp_steering(struct amdgpu_device *adev)
++{
++	/*
++	 * gladius_golden_var1 writes TCP_CHAN_STEER_LO=0xfedcba98 (channels 8..15)
++	 * alongside TCP_ADDR_CONFIG=0x7 (only 8 TCCs 0..7), which blackholes every
++	 * shader L1->L2 memory access on Belize Pro boards with (0x203e & 2).
++	 * Preserve Orbis OS's live TCP steering & wave limits when present; if
++	 * Orbis values were cleared, fall back to a valid steer matching the
++	 * active TCC bank count (never channels 8..15 on an 8-TCC config).
++	 */
++	if (gladius_orbis_tcp_steer_lo || gladius_orbis_tcp_steer_hi) {
++		WREG32(mmTCP_CHAN_STEER_LO, gladius_orbis_tcp_steer_lo);
++		WREG32(mmTCP_CHAN_STEER_HI, gladius_orbis_tcp_steer_hi);
++		if (gladius_orbis_tcp_addr_cfg)
++			WREG32(mmTCP_ADDR_CONFIG, gladius_orbis_tcp_addr_cfg);
++	} else {
++		WREG32(mmTCP_CHAN_STEER_HI, 0x00000000);
++		WREG32(mmTCP_CHAN_STEER_LO, 0x32761054);
++		WREG32(mmTCP_ADDR_CONFIG, 0x000000f7);
++	}
++	if (gladius_orbis_vgt_wave)
++		WREG32(mmVGT_VS_MAX_WAVE_ID, gladius_orbis_vgt_wave);
++	else if (!(RREG32(0x203e) & 1))
++		WREG32(mmVGT_VS_MAX_WAVE_ID, 0x0000063f);
++	if (gladius_orbis_gds_wave)
++		WREG32(mmGDS_COMPUTE_MAX_WAVE_ID, gladius_orbis_gds_wave);
++	else if (!(RREG32(0x203e) & 1))
++		WREG32(mmGDS_COMPUTE_MAX_WAVE_ID, 0x0000063f);
++}
++
+ static void gladius_apply_golden(struct amdgpu_device *adev)
+ {
++	gladius_capture_orbis_regs(adev);
+ 	if (RREG32(0x203e) & 2)
+ 		amdgpu_device_program_register_sequence(adev, gladius_golden_var1,
+ 							ARRAY_SIZE(gladius_golden_var1));
+ 	else
+ 		amdgpu_device_program_register_sequence(adev, gladius_golden_var0,
+ 							ARRAY_SIZE(gladius_golden_var0));
++	gladius_restore_tcp_steering(adev);
+ }
+ 
+ static void gfx_v7_0_config_init(struct amdgpu_device *adev)
+@@ -3048,9 +3112,10 @@ static void gladius_constants_init(struct amdgpu_device *adev)
+ 	       SPI_CONFIG_CNTL_1__CRC_SIMD_ID_WADDR_DISABLE_MASK |
+ 	       (0x100 << SPI_CONFIG_CNTL_1__PC_LIMIT_SIZE__SHIFT));
+ 	WREG32(mmDB_DEBUG3, 0);
+-	WREG32(mmPA_SC_FIFO_SIZE, 0);
+-	WREG32(mmSH_STATIC_MEM_CONFIG, 0x0000f000);
+-	WREG32(mmSPI_ARB_PRIORITY, 0);
++	/* Keep valid PA_SC_FIFO_SIZE, SH_STATIC_MEM_CONFIG, and SPI_ARB_PRIORITY
++	 * programmed by gfx_v7_0_constants_init() (or Orbis live PA_SC_FIFO_SIZE). */
++	if (gladius_orbis_pa_sc_fifo)
++		WREG32(mmPA_SC_FIFO_SIZE, gladius_orbis_pa_sc_fifo);
+ 	WREG32(mmRLC_PG_CNTL, 0);
+ 	WREG32(mmRLC_PG_DELAY, 0x00101010);
+ 	WREG32(mmRLC_PG_ALWAYS_ON_CU_MASK, 3);
+@@ -3060,18 +3125,14 @@ static void gladius_constants_init(struct amdgpu_device *adev)
+ 	WREG32(mmRLC_SPM_VMID, 0);
+ 	mutex_unlock(&adev->grbm_idx_mutex);
+ 
+-	mutex_lock(&adev->srbm_mutex);
+-	cik_srbm_select(adev, 0, 0, 0, 0);
+-	WREG32(mmSH_MEM_CONFIG, 0);
+-	mutex_unlock(&adev->srbm_mutex);
+-
+ 	adev->gds.gds_compute_max_wave_id = RREG32(mmGDS_COMPUTE_MAX_WAVE_ID);
+ 
+ 	dev_info(adev->dev,
+-		 "Gladius GB_ADDR_CONFIG 0x%08x HDP 0x%08x DMIF 0x%08x DB_DEBUG2 0x%08x CB_HW_CONTROL 0x%08x TCP_ADDR_CONFIG 0x%08x GDS_MAX_WAVE 0x%08x sw 0x%08x\n",
++		 "Gladius GB_ADDR_CONFIG 0x%08x HDP 0x%08x DMIF 0x%08x TCP_STEER_LO 0x%08x HI 0x%08x TCP_CFG 0x%08x PA_SC_FIFO 0x%08x SH_STATIC 0x%08x GDS_MAX_WAVE 0x%08x sw 0x%08x\n",
+ 		 RREG32(mmGB_ADDR_CONFIG), RREG32(mmHDP_ADDR_CONFIG),
+-		 RREG32(mmDMIF_ADDR_CALC), RREG32(mmDB_DEBUG2),
+-		 RREG32(mmCB_HW_CONTROL), RREG32(mmTCP_ADDR_CONFIG),
++		 RREG32(mmDMIF_ADDR_CALC), RREG32(mmTCP_CHAN_STEER_LO),
++		 RREG32(mmTCP_CHAN_STEER_HI), RREG32(mmTCP_ADDR_CONFIG),
++		 RREG32(mmPA_SC_FIFO_SIZE), RREG32(mmSH_STATIC_MEM_CONFIG),
+ 		 adev->gds.gds_compute_max_wave_id, sw);
+ }
+ 
+@@ -5847,6 +5908,8 @@ static void gfx_v7_0_init_golden_registers(struct amdgpu_device *adev)
+ {
+ 	switch (adev->asic_type) {
+ 	case CHIP_GLADIUS:
++		/* Capture live Orbis OS register state before any golden writes. */
++		gladius_capture_orbis_regs(adev);
+ 		/* Sole Gladius golden path. cik.c does not program this chip. */
+ 		amdgpu_device_program_register_sequence(adev,
+ 							gladius_mgcg_cgcg_init,
+@@ -5864,6 +5927,46 @@ static void gfx_v7_0_init_golden_registers(struct amdgpu_device *adev)
+ 	}
+ }
+ 
++static void gladius_power_up_cus(struct amdgpu_device *adev)
++{
++	u32 rlc;
++
++	/*
++	 * When booted from a cold Orbis OS home screen (no PS4 game running),
++	 * Orbis powers down the Gladius shader CUs over the RLC SERDES bus
++	 * (RLC_SERDES_WR_CTRL = 0x000009ff: POWER_DOWN | P2_SELECT).
++	 * Disable clock gating and broadcast POWER_UP across all SEs/SHs/CUs
++	 * so SPI can allocate shader waves immediately without manual pokes.
++	 */
++	rlc = gfx_v7_0_halt_rlc(adev);
++	gfx_v7_0_wait_for_rlc_serdes(adev);
++
++	mutex_lock(&adev->grbm_idx_mutex);
++	gfx_v7_0_select_se_sh(adev, 0xffffffff, 0xffffffff, 0xffffffff, 0);
++	WREG32(mmRLC_SERDES_WR_CU_MASTER_MASK, 0xffffffff);
++	WREG32(mmRLC_SERDES_WR_NONCU_MASTER_MASK, 0xffffffff);
++	WREG32(mmRLC_SERDES_WR_CTRL, 0x00a800ff);
++	mutex_unlock(&adev->grbm_idx_mutex);
++	gfx_v7_0_wait_for_rlc_serdes(adev);
++
++	mutex_lock(&adev->grbm_idx_mutex);
++	gfx_v7_0_select_se_sh(adev, 0xffffffff, 0xffffffff, 0xffffffff, 0);
++	WREG32(mmRLC_SERDES_WR_CTRL, 0x000002ff);
++	mutex_unlock(&adev->grbm_idx_mutex);
++	gfx_v7_0_wait_for_rlc_serdes(adev);
++
++	mutex_lock(&adev->grbm_idx_mutex);
++	gfx_v7_0_select_se_sh(adev, 0xffffffff, 0xffffffff, 0xffffffff, 0);
++	WREG32(mmRLC_SERDES_WR_CTRL, 0x00000aff);
++	mutex_unlock(&adev->grbm_idx_mutex);
++	gfx_v7_0_wait_for_rlc_serdes(adev);
++
++	gfx_v7_0_update_rlc(adev, rlc);
++	dev_info(adev->dev,
++		 "Gladius RLC SERDES CU power-up complete (WR_CTRL=0x%08x)\n",
++		 RREG32(mmRLC_SERDES_WR_CTRL));
++}
++
+ static int gfx_v7_0_hw_init(struct amdgpu_ip_block *ip_block)
+ {
+ 	int r;
+@@ -5879,6 +5982,9 @@ static int gfx_v7_0_hw_init(struct amdgpu_ip_block *ip_block)
+ 	if (r)
+ 		return r;
+ 
++	if (adev->asic_type == CHIP_GLADIUS)
++		gladius_power_up_cus(adev);
++
+ 	r = gfx_v7_0_cp_resume(adev);
+ 	if (r)
+ 		return r;

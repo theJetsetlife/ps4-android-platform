@@ -22,3 +22,7 @@ android-mainline-7.3.0-ps4-silent-splash.patch
 android-mainline-7.3.0-ps4-restart-from-kernel.patch
 android-mainline-7.3.0-ps4-kexec-sdio-wlan.patch
 android-mainline-7.3.0-ps4-kexec-sky2-no-carrier.patch
+android-mainline-7.3.0-ps4-mts-baikal-kexec-rx-storm.patch
+android-mainline-7.3.0-ps4-restart-to-orbis.patch
+android-mainline-7.3.0-ps4-gladius-shader-power-up.patch
+android-mainline-7.3.0-ps4-gladius-dp-pixel-clock.patch

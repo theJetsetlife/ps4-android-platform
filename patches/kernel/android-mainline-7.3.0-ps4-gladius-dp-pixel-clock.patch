@@ -1,0 +1,71 @@
+PS4 Pro (Gladius): program the DP pixel clock for the real, down-spread DPREFCLK.
+ATOMBIOS assumes the nominal clock, so 4K ran 0.24% slow and the picture wrapped.
+
+diff --git a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
+index 506dfbeb6..e5f4fc190 100644
+--- a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
+@@ -2778,6 +2778,52 @@ static void dce_v8_0_crtc_disable(struct drm_crtc *crtc)
+ 	amdgpu_crtc->connector = NULL;
+ }
+ 
++#ifdef CONFIG_X86_PS4
++/*
++ * The Gladius ATOMBIOS programs the DP pixel clock DTO for the nominal DPREFCLK
++ * (3.2 GHz / divider), but the clock is down-spread and really runs about 0.24%
++ * slower. The pixel clock is then 0.24% slow, and at 4K the HDMI picture wraps
++ * around after some seconds. Program the DTO for the real DPREFCLK instead.
++ */
++static void dce_v8_0_gladius_fix_dp_dto(struct amdgpu_device *adev,
++					struct amdgpu_crtc *amdgpu_crtc, u32 clock)
++{
++	u32 offset = amdgpu_crtc->crtc_id * (mmDP_DTO1_PHASE - mmDP_DTO0_PHASE);
++	u32 wdiv, dfs_div, dprefclk_khz, phase, old;
++	u64 modulo;
++
++	if (!clock || !(RREG32(mmCRTC0_PIXEL_RATE_CNTL + offset) &
++			CRTC0_PIXEL_RATE_CNTL__DP_DTO0_ENABLE_MASK))
++		return;
++
++	wdiv = (RREG32(mmDENTIST_DISPCLK_CNTL) &
++		DENTIST_DISPCLK_CNTL__DENTIST_DPREFCLK_WDIVIDER_MASK) >>
++	       DENTIST_DISPCLK_CNTL__DENTIST_DPREFCLK_WDIVIDER__SHIFT;
++	dfs_div = dce_v8_0_ps4_decode_dfs_div(wdiv);
++	if (!dfs_div)
++		return;
++	dprefclk_khz = 3192374ULL * 100ULL / dfs_div;
++
++	phase = RREG32(mmDP_DTO0_PHASE + offset);
++	old = RREG32(mmDP_DTO0_MODULO + offset);
++	modulo = div_u64((u64)phase * dprefclk_khz, clock);
++
++	/* Only a small correction is expected; anything else means a wrong assumption. */
++	if (modulo > U32_MAX || abs_diff(modulo, (u64)old) > old / 100) {
++		dev_warn(adev->dev,
++			 "Gladius DP DTO left at %u/%u: %llu is not a small correction (%u kHz)\n",
++			 phase, old, modulo, clock);
++		return;
++	}
++
++	/* The new ratio is taken over when MODULO is written after PHASE. */
++	WREG32(mmDP_DTO0_PHASE + offset, phase);
++	WREG32(mmDP_DTO0_MODULO + offset, (u32)modulo);
++	dev_info(adev->dev, "Gladius DP DTO %u/%u -> %u for %u kHz (DPREFCLK %u kHz)\n",
++		 phase, old, (u32)modulo, clock, dprefclk_khz);
++}
++#endif
++
+ static int dce_v8_0_crtc_mode_set(struct drm_crtc *crtc,
+ 				  struct drm_display_mode *mode,
+ 				  struct drm_display_mode *adjusted_mode,
+@@ -2802,6 +2848,10 @@ static int dce_v8_0_crtc_mode_set(struct drm_crtc *crtc,
+ 			      amdgpu_crtc->adjusted_clock, amdgpu_crtc->pll_id);
+ 
+ 	amdgpu_atombios_crtc_set_pll(crtc, adjusted_mode);
++#ifdef CONFIG_X86_PS4
++	if (adev->asic_type == CHIP_GLADIUS)
++		dce_v8_0_gladius_fix_dp_dto(adev, amdgpu_crtc, adjusted_mode->clock);
++#endif
+ 	amdgpu_atombios_crtc_set_dtd_timing(crtc, adjusted_mode);
+ 	dce_v8_0_crtc_do_set_base(crtc, old_fb, x, y);
+ 	amdgpu_atombios_crtc_overscan_setup(crtc, mode, adjusted_mode);

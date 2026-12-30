@@ -1,0 +1,13 @@
+diff --git a/quickstep/src/com/android/quickstep/RecentTasksList.kt b/quickstep/src/com/android/quickstep/RecentTasksList.kt
+index a4370c047d..dcb794e1b6 100644
+--- a/quickstep/src/com/android/quickstep/RecentTasksList.kt
++++ b/quickstep/src/com/android/quickstep/RecentTasksList.kt
+@@ -109,7 +109,7 @@ constructor(
+     init {
+         val recentTasksListener =
+             object : IRecentTasksListener.Stub() {
+-                override fun onRecentTasksChanged() {
++                override fun onRecentTasksChanged(updatedFlags: Int) {
+                     mainThreadExecutor.execute { this@RecentTasksList.onRecentTasksChanged() }
+                 }
+ 

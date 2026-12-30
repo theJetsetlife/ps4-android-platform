@@ -152,6 +152,12 @@ open hardware checks.
     Close `sky2` cleanly during Aeolia kexec when `eth0` has no carrier (`carrier=0`), stopping `netconsole` and TX/RX DMA instead of leaving a carrier-off TX ring open across the jump.
 25. [android-mainline-7.3.0-ps4-mts-baikal-kexec-rx-storm.patch](android-mainline-7.3.0-ps4-mts-baikal-kexec-rx-storm.patch)
     (`#44`): add `.shutdown = mts_shutdown` to Baikal GbE (`mts`), stop stale DMA and mask interrupts in `mts_probe()`, `mts_init_hw()`, and `mts_stop()`, and rebuild/mask zero-progress `MTS_ISR_RX_EMPTY` stalls in `mts_poll()` so kexec never leaves Baikal `eth0` desynced or storming CPU0 at ~145k IRQs/sec.
+26. [android-mainline-7.3.0-ps4-restart-to-orbis.patch](android-mainline-7.3.0-ps4-restart-to-orbis.patch)
+    An explicit `orbis` restart resets the hardware and returns to Orbis OS. Every other restart uses kexec.
+27. [android-mainline-7.3.0-ps4-gladius-shader-power-up.patch](android-mainline-7.3.0-ps4-gladius-shader-power-up.patch)
+    PS4 Pro: power up the shader units that Orbis leaves off, and keep the TCP steering that Orbis programmed.
+28. [android-mainline-7.3.0-ps4-gladius-dp-pixel-clock.patch](android-mainline-7.3.0-ps4-gladius-dp-pixel-clock.patch)
+    PS4 Pro: program the DP pixel clock for the real DPREFCLK. ATOMBIOS assumes a clock 0.24% higher, so the 4K picture wrapped.
 
 ## Historical ACK 6.18.21 series (Products 35–37)
 

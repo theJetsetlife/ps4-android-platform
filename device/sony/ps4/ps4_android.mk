@@ -58,7 +58,8 @@ PRODUCT_PACKAGES += \
     update_engine_sideload \
     update_verifier \
     otapreopt_script \
-    Ps4SystemUpdater
+    Ps4SystemUpdater \
+    Ps4RebootToOrbis
 
 AB_OTA_POSTINSTALL_CONFIG += \
     RUN_POSTINSTALL_system=true \

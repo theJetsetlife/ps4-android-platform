@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Reboot to Orbis</string>
+    <string name="dialog_title">Reboot to Orbis OS?</string>
+    <string name="dialog_message">Your PS4 will cleanly unmount Android and restart into Orbis OS (PS4 System Software).</string>
+    <string name="btn_reboot">Reboot to Orbis</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="rebooting_toast">Rebooting into Orbis OS…</string>
+    <string name="reboot_failed">Failed to reboot to Orbis OS: %1$s</string>
+</resources>

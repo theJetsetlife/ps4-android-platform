@@ -1,0 +1,27 @@
+PS4: an explicit "orbis" restart resets the hardware and returns to Orbis OS.
+Every other restart still goes through kexec.
+
+diff --git a/kernel/reboot.c b/kernel/reboot.c
+index 48138e0bf..8cf5e10da 100644
+--- a/kernel/reboot.c
++++ b/kernel/reboot.c
+@@ -302,10 +302,16 @@ static void ps4_restart(void);
+ void kernel_restart(char *cmd)
+ {
+ 	/*
+-	 * Also for restarts the kernel starts itself, such as dm-verity's on
+-	 * corruption. Does not return on a PS4.
++	 * Explicit request to return to Orbis OS ("orbis"): bypass kexec and
++	 * perform a clean hardware reset via ICC so the PS4 boots Orbis OS.
++	 * All other restarts (including dm-verity corruption) go through
++	 * ps4_restart() -> kexec.
+ 	 */
+-	ps4_restart();
++	if (cmd && strcmp(cmd, "orbis") == 0) {
++		pr_emerg("ps4: restart: explicit Orbis OS reboot requested; performing hardware reset\n");
++	} else {
++		ps4_restart();
++	}
+ 	kernel_restart_prepare(cmd);
+ 	do_kernel_restart_prepare();
+ 	migrate_to_reboot_cpu();

@@ -25,6 +25,15 @@
 - Release `googlebook-loader.elf` (`634,728` bytes): `36fb1c33f4e506c86af8bd0c61d930f519aa15d104f6df536999613703208441`
 - Kernel `#44` `bzImage`: `3e6ac32de24c546182c1fc35c0f272017a269723aed33bf1a5b6141d3ab9354d`
 
+#### `ps4.r5.5` preparation (branch `ps4-r5.5`)
+
+- **Merged from the dev channel (`ps4.r5.4.4-dev.20261230`):** the Reboot to Orbis OS app, the `1orbis` request in `ps4-abl-kexec`, and the kernel's `orbis` restart. Physically validated on the Slim.
+- **PS4 Pro (Belize, Gladius):** the shader power-up is boot-tested from kernel `#47` on. Without it, a cold boot from the Orbis home screen hangs every shader.
+- **PS4 Pro 4K picture:** ATOMBIOS assumes a DPREFCLK 0.24% above the real one, so the picture wrapped at the right edge. The corrected clock, set live on kernel `#50`, kept a 4K30 picture clean. Kernel `#51` sets it at each mode change. It is built, but not boot-tested. 4K60 is not tested with the correction.
+- **System update:** the endpoint button is removed (implemented, not built).
+- **Reproduction:** `apply.sh` and `kernel-series.txt` now include the r5.4 patches they missed.
+- **Next:** boot-test `#51` on the Pro, stage it in `prebuilt-7.3` (which still holds `#45`), then build Android.
+
 #### Queued for `ps4.r5.5` (Major Gaming, Hardware & UX Release)
 
 - **Graphics & gaming performance:** Composer3 fullscreen direct scanout (`DEVICE` composition instead of forced `CLIENT` composition), `TARGET_ARCH_VARIANT := jaguar`, `berberis.pcache=on`, `cpuset` isolation, low-latency game audio, and fullscreen window-control button auto-hide across all apps (`DefaultWindowDecoration.shouldShowCaption`).

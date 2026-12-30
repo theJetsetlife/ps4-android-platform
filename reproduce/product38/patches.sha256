@@ -48,3 +48,7 @@ c65c22491a567c72696c86ce3f7335c9cda70c945b7cee7c89559d063049d9dd  patches/kernel
 218ecd05d787c29a6d7cd51846d630bc4f0b18cffd4a152352f7c18fee8688e5  patches/android17/audiopolicy-voip-a2dp-independent-mic.patch
 f8f706648fa84464df88e8c937daa900394bf5a97b56e8ae683fb45490502599  patches/android17/audio-aidl-bt-amsco-hfp-fix.patch
 0551033aad3e6ab1ba983c970c76f430ddaeaa032432d0adc91f1604fc84507b  patches/android17/ps4-desktop-keyboard-shortcuts.patch
+7abba7600d64e591ab13dd6e1646e5b1af5bd8e71c5e68ed9e47c566e43b67d3  patches/kernel/android-mainline-7.3.0-ps4-restart-to-orbis.patch
+649dfaf17a68c27b424d056643131126ea86b8fcc33708181b81fde7a9587ee9  patches/kernel/android-mainline-7.3.0-ps4-gladius-shader-power-up.patch
+b1b135fb50f5a997fdbca959d7fd75a777e5059c923746d6e32c4f0baa0bd2dd  patches/kernel/android-mainline-7.3.0-ps4-gladius-dp-pixel-clock.patch
+a44a2f61b9b933998d1f693afe3915769934359fa6103c4d1e5d00df7022b252  patches/android17/launcher3-recent-tasks-listener-flags.patch

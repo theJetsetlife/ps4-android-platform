@@ -688,6 +688,13 @@ int main(int argc, char **argv) {
     log_info("shutdown requested '%s': power off, nothing to load", request);
     return 0;
   }
+  if (!strcmp(request, "1orbis")) {
+    log_info("reboot to Orbis OS requested ('%s'): unloading kexec image for hardware reset",
+             request);
+    if (!no_load)
+      kexec_unload();
+    return 0;
+  }
   if (request[0] && request[0] != '1') {
     stop("STOP: unknown shutdown request '%s'; nothing loaded", request);
     return 1;

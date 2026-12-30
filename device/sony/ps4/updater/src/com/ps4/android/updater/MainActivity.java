@@ -183,14 +183,6 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
                 mManager.setScheduledInstallEnabled(checked));
         addPreferenceSwitch(preferencesCard, schedSwitch);
 
-        Button btnEndpoint = new Button(this);
-        btnEndpoint.setText("Configure OTA endpoint");
-        btnEndpoint.setOnClickListener(v -> promptEndpoint());
-        LinearLayout.LayoutParams endpointParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        endpointParams.topMargin = dp(8);
-        preferencesCard.addView(btnEndpoint, endpointParams);
-
         LinearLayout historyCard = addCard(root);
         addSectionLabel(historyCard, "UPDATE HISTORY");
         mHistoryView = new TextView(this);
@@ -310,20 +302,6 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
                 Build.VERSION.RELEASE, Build.VERSION.SDK_INT,
                 Build.DISPLAY, Build.VERSION.SECURITY_PATCH,
                 slot, bl, vb);
-    }
-
-    private void promptEndpoint() {
-        EditText input = new EditText(this);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        input.setText(mManager.getEndpointTemplate());
-        new AlertDialog.Builder(this)
-                .setTitle("OTA Manifest Endpoint URL")
-                .setMessage("Use %s as the channel placeholder (stable/beta/dev).")
-                .setView(input)
-                .setPositiveButton("Save", (d, w) ->
-                        mManager.setEndpointTemplate(input.getText().toString()))
-                .setNegativeButton("Cancel", null)
-                .show();
     }
 
     private void promptLocalPackage() {

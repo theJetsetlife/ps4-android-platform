@@ -157,6 +157,10 @@ Check Home, the app drawer and recent tasks with the pinned Ruby APK.
 
 ## Ruby taskbar window list
 
+[`launcher3-recent-tasks-listener-flags.patch`](launcher3-recent-tasks-listener-flags.patch)
+applies to `packages/apps/Launcher3`. AOSP's launcher needs it to compile with
+`ruby-taskbar-recent-tasks.patch`.
+
 [`ruby-taskbar-recent-tasks.patch`](ruby-taskbar-recent-tasks.patch) applies to
 `frameworks/base`. Ruby's `IRecentTasksListener.onRecentTasksChanged` takes an
 int of update flags, and the taskbar reloads its window list only when

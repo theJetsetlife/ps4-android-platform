@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Assemble the exact Linux 7.3.0 PS4 kernel (#43) source tree using a disposable
+# Assemble the exact Linux 7.3.0 PS4 kernel (#51) source tree using a disposable
 # Git index, verify firmware and Kconfig fragments, build bzImage + Marvell Wi-Fi
 # modules, and stage a verified prebuilt-7.3 directory.
 set -euo pipefail
@@ -19,7 +19,7 @@ export PATH="$clang:$PATH"
 upstream_base=f560422e05b78b2bd66b55ff70e3a4de104e0c65
 upstream_tree=49551b234d362bd87c8bf7514ecb9cdce98c3773
 ps4_base_tree=cbd219d1d11fc3f77babd73299428acd62959d1e
-k43_tree=05e6dcacdfb481bf2d2eb1170fd1474c81646961
+k51_tree=bb29e1fa83035cd29335063cc6ce85118d95673e
 
 test "$(git -C "$mainline" rev-parse "$upstream_base^{tree}")" = "$upstream_tree"
 (cd "$repo" && sha256sum -c "$here/patches.sha256" >/dev/null)
@@ -40,7 +40,7 @@ xz -dc "$here/mainline-7.3-ps4-base.patch.xz" > "$work/base.patch"
         [[ -z "$patch" || "$patch" == \#* ]] && continue
         git apply --whitespace=nowarn --cached "$repo/patches/kernel/$patch"
     done < "$here/kernel-series.txt"
-    test "$(git write-tree)" = "$k43_tree"
+    test "$(git write-tree)" = "$k51_tree"
     git checkout-index -a --prefix="$work/source/"
 )
 rm -f "$work/base.patch"
@@ -53,10 +53,10 @@ sed "s|^CONFIG_EXTRA_FIRMWARE_DIR=.*|CONFIG_EXTRA_FIRMWARE_DIR=\"$work/source/fi
     "$repo/device/sony/ps4/kernel/ps4-mainline-7.3.config" > "$work/out/.config"
 
 export ARCH=x86_64 LLVM=1 LLVM_IAS=1
-export KBUILD_BUILD_VERSION=43
+export KBUILD_BUILD_VERSION=51
 export KBUILD_BUILD_USER=ps4-builder
 export KBUILD_BUILD_HOST=ps4-build
-export KBUILD_BUILD_TIMESTAMP="Tue Dec 29 03:50:00 UTC 2026"
+export KBUILD_BUILD_TIMESTAMP="Wed Dec 30 22:24:30 UTC 2026"
 
 cd "$work/source"
 make O="$work/out" olddefconfig
