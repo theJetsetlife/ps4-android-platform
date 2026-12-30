@@ -1190,7 +1190,7 @@ def main() -> None:
     parser.add_argument("--skip-sha256", action="store_true", help="Skip SHA-256 check of input image")
     parser.add_argument(
         "--download",
-        action="store_true",
+        action="store_true", default=True,
         help=f"Download {DEFAULT_RELEASE_ASSET} from GitHub Releases into the current directory before flashing",
     )
     parser.add_argument(
