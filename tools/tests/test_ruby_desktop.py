@@ -200,7 +200,10 @@ class RubyDesktopTest(unittest.TestCase):
     def test_partition_permission_scope(self):
         source = Path(__file__).resolve().parents[2] / "device/sony/ps4/ruby"
         expected = {
-            "product": {"com.google.android.setupwizard": (13, 18)},
+            "product": {
+                "com.google.android.setupwizard": (13, 18),
+                "com.google.android.factory.taskmanager": (2, 0),
+            },
             "system_ext": {
                 "com.google.android.desktop.identity.login": (3, 0),
                 "com.google.android.desktop.setupwizard": (9, 4),

@@ -64,3 +64,5 @@ YouTubeMusicPrebuiltTwa
 YouTubeTwa
 ZeroG
 glowbar_disco
+com.android.desktop.serviceability
+vendor.google.desktop.serviceability

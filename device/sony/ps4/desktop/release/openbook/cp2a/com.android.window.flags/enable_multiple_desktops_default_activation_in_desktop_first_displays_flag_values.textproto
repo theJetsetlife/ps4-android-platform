@@ -1,0 +1,8 @@
+# Declared in frameworks/base/core/java/android/window/flags/lse_desktop_experience.aconfig
+# Activates the default desk on desktop-first displays with multiple desks enabled.
+flag_value {
+  package: "com.android.window.flags"
+  name: "enable_multiple_desktops_default_activation_in_desktop_first_displays"
+  state: ENABLED
+  permission: READ_ONLY
+}

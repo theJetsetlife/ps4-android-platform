@@ -21,7 +21,10 @@ import subprocess
 
 CONFIG = Path(__file__).resolve().parents[1] / "device/sony/ps4/ruby/apps"
 LOCK = CONFIG / "17068098-apps.sha256"
-PARTS = ("product", "system_ext")
+PARTS = ("product", "system_ext", "vendor")
+OVERRIDES = {
+    "LatinIMEGoogleDesktopPrebuilt": ["LatinIME"],
+}
 
 
 def digest(path):
@@ -100,15 +103,18 @@ def stage(tree, aapt2, destination):
         apk = find_app(tree, name).relative_to(tree)
         part, kind = apk.parts[0], apk.parts[1]
         required, optional = libraries(aapt2, tree / apk)
+        part_prop = "vendor: true," if part == "vendor" else f"{part}_specific: true,"
         lines = [
             "android_app_import {",
             f'    name: "Ruby_{name}",',
             f'    apk: "{apk}",',
             "    preprocessed: true,",
-            f"    {part}_specific: true,",
+            f"    {part_prop}",
         ]
         if kind == "priv-app":
             lines.append("    privileged: true,")
+        if name in OVERRIDES:
+            lines.append("    overrides: [" + ", ".join(f'"{o}"' for o in OVERRIDES[name]) + "],")
         # An app that runs in a platform shared user (android.uid.system ...)
         # must carry this build's platform key, or PackageManager refuses it
         # and system_server stops at boot. Re-sign those; keep the rest as

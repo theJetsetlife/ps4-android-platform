@@ -1,37 +1,51 @@
-# Documentation
+# Documentation Hub
 
-[Project overview](../README.md) · [Current checkpoint](HANDOFF.md)
+[← Back to Project Overview](../README.md) · [Current Checkpoint](HANDOFF.md) · [Flashing Guide](../FLASHING-README.md)
 
-## Build and verify
+---
 
-| Task | Start here |
+## 1. Users & Testers
+
+| Goal | Guide |
 | --- | --- |
-| Rebuild from a clean checkout | [Replay guide](../reproduce/README.md) |
-| Understand each revision | [35 base](../reproduce/product35/README.md) · [36 desktop](../reproduce/product36/README.md) · [37 launcher](../reproduce/product37/README.md) · [38 OpenBook + Linux 7.3](../reproduce/product38/README.md) |
-| Resume a build | [Job ownership](../BUILDING.md#nvme-resume) · [Output mapping](../BUILDING.md#output-directory-for-every-build) · [Incremental images](../BUILDING.md#incremental-image-build) |
-| Test the updater locally | [Loopback OTA test server](LOCAL-OTA-TESTING.md) |
-| Capture boot diagnostics | [Netconsole and ADB together](NETCONSOLE-ADB.md) |
-| Have a remote tester collect boot logs | [Tester guide: collect Android boot logs](BOOT-LOG-TESTER-GUIDE.md) |
-| Flash a release image | [Flashing guide](../FLASHING-README.md) · [Python flasher](../tools/flash_ps4_ssd.py) |
-| Investigate a warning | [Compiler diagnostics](BUILD-DEPRECATIONS.md) · [Android patches](../patches/android17/README.md) · [Kernel patches](../patches/kernel/README.md) |
-| Check the loader and disk | [Bootloader (ps4-abl)](BOOT-INTEGRATION.md#bootloader-ps4-abl) · [Reboot (kexec)](BOOT-INTEGRATION.md#reboot-ps4-abl-on-linux) · [Boot integration](BOOT-INTEGRATION.md) · [Private packaging](BOOT-INTEGRATION.md#packaging-a-private-test-image) · [Universal SSD flasher](../tools/flash_ps4_ssd.py) |
+| Flash an external SSD & boot PS4 Android | [Flashing Guide](../FLASHING-README.md) · [Python SSD Flasher](../tools/flash_ps4_ssd.py) |
+| Collect boot & crash logs from a PS4 | [Boot Log Tester Guide](BOOT-LOG-TESTER-GUIDE.md) |
+| Stream live kernel logs & connect ADB | [Netconsole and ADB Guide](NETCONSOLE-ADB.md) |
+| Test a signed OTA locally over `adb reverse` | [Loopback OTA Test Server](LOCAL-OTA-TESTING.md) |
 
-## Understand the platform
+---
 
-- [OpenBook & Linux 7.3 integration](OPENBOOK-7.3-INTEGRATION.md) tracks the fused desktop overlays, AVF Linux Terminal, USB UVC camera, and Linux 7.3 kernel.
-- [Architecture](ARCHITECTURE.md) explains how the Android product, kernel and graphics drivers fit together.
-- [Ruby Desktop](RUBY-DESKTOP.md) covers setup, launcher contracts and service dependencies.
-- [DroidDeck on PS4](DROIDDECK-PS4.md) is the plan for system-level x86-64 Steam (not started).
-- [Display integration](DISPLAY-INTEGRATION.md) covers buffer ownership, fences and HDMI recovery.
-- [DRM integration](DRM-INTEGRATION.md) documents Android 17 ClearKey AIDL DRM, media/HDMI capabilities, and Widevine L3 feasibility.
-- [OTA, Bootloader, Recovery, Fastboot & OEM Unlocking](OTA-AND-BOOTLOADER.md) documents the exclusive-kexec 4x4 boot matrix, OEM bootloader UI/TCP Fastboot, A/B OTA lifecycle, `IOemLock` HAL, AVB trust boundaries, and release/signing workflow.
-- [Mesa and minigbm](../hardware/ps4/graphics/mesa/patches/README.md) records source pins and driver changes.
-- [GPU firmware](PS4-GPU-FIRMWARE.md) tracks kernel inputs and board selection.
-- [ARM64 Binder experiments](../tools/arm64_binder/README.md) separates VM results from product support.
+## 2. Platform Architecture
 
-## Maintain the project
+| Subsystem | Guide |
+| --- | --- |
+| End-to-end system architecture | [Architecture](ARCHITECTURE.md) |
+| OpenBook desktop, Linux 7.3, AVF & USB UVC | [OpenBook & Linux 7.3 Integration](OPENBOOK-7.3-INTEGRATION.md) |
+| Ruby Desktop, launcher, Task Manager & hotkeys | [Ruby Desktop](RUBY-DESKTOP.md) |
+| Bootloader (`ps4-abl 2.0`), kexec & disk layout | [Boot Integration](BOOT-INTEGRATION.md) · [OTA, Bootloader, Recovery & Fastboot](OTA-AND-BOOTLOADER.md) |
+| Graphics, RADV Vulkan, RadeonSI & HDMI KMS | [Display Integration](DISPLAY-INTEGRATION.md) · [GPU Firmware](PS4-GPU-FIRMWARE.md) · [Mesa & minigbm](../hardware/ps4/graphics/mesa/patches/README.md) |
+| Wi-Fi & Bluetooth radio bring-up | [Wi-Fi Bring-up](WIFI-BRINGUP.md) |
+| ClearKey AIDL DRM & media capabilities | [DRM Integration](DRM-INTEGRATION.md) |
+| Planned x86-64 Steam integration | [DroidDeck on PS4](DROIDDECK-PS4.md) |
+| ARM64 Binder native-bridge experiments | [ARM64 Binder](../tools/arm64_binder/README.md) |
 
-Read the [requirements](../requests.md), [workflow](../AGENTS.md) and
-[bring-up checklist](../.agents/skills/aosp-bringup/SKILL.md).
-Use the [test archive](HISTORY.md) to investigate a regression and the
-[BOOT28 inventory](LEGACY-TOOL-INVENTORY.md) to trace older tools.
+---
+
+## 3. Building & Reproducing
+
+| Task | Guide |
+| --- | --- |
+| Rebuild from a clean checkout | [Replay Guide](../reproduce/README.md) · [Product 38 Kit](../reproduce/product38/README.md) |
+| Resume or run incremental NVMe builds | [Build Guide](../BUILDING.md) · [NVMe Resume](../BUILDING.md#nvme-resume) · [Incremental Images](../BUILDING.md#incremental-image-build) |
+| Inspect Android & kernel patch sets | [Android 17 Patches](../patches/android17/README.md) · [Kernel Patches](../patches/kernel/README.md) |
+| Historical product baselines | [Product 35](../reproduce/product35/README.md) · [Product 36](../reproduce/product36/README.md) · [Product 37](../reproduce/product37/README.md) · [Product 38](../reproduce/product38/README.md) |
+| Compiler & deprecation diagnostics | [Build Deprecations](BUILD-DEPRECATIONS.md) |
+
+---
+
+## 4. Engineering & Archives
+
+- **[Current Checkpoint & Handoff](HANDOFF.md)** — Latest release digests, console test matrices, and open work.
+- **[Engineering Requirements](../requests.md)** & **[Contributor Workflow](../AGENTS.md)** — Standing product direction and workflow rules.
+- **[Bring-up Checklist](../.agents/skills/aosp-bringup/SKILL.md)** — Hardware bring-up and verification checklist.
+- **[Test Archive](HISTORY.md)** & **[BOOT28 Legacy Tool Inventory](LEGACY-TOOL-INVENTORY.md)** — Historical console bring-up records and legacy tools.

@@ -1,5 +1,26 @@
 # Ruby Desktop compatibility on PS4
 
+## Task Manager, Desktop Hotkeys & Ruby AI Suite in `ps4.r5.4.x`
+
+Physically validated on PS4 Slim (`ps4.r5.4.2.20261229`, Kernel `#44`):
+
+- **Task Manager (`com.android.desktop.serviceability` + `vendor.google.desktop.serviceability`):**
+  Ruby's Task Manager binds to `com.android.desktop.serviceability.ServiceabilityService`
+  (`system_ext/priv-app`), which was added to `device/sony/ps4/ruby/apps/apps.txt` and
+  re-signed with the platform key in `tools/stage_ruby_apps.py` alongside `seapp_contexts`
+  (`levelFrom=user`) and `serviceability.te` (`proc_asound`). Launches cleanly via
+  `Ctrl+Shift+Esc` or `Meta+Shift+Esc` with live CPU, memory, swap, and process telemetry.
+- **Desktop/PC keyboard shortcuts (`ps4-desktop-keyboard-shortcuts.patch`):**
+  Wired 12 desktop shortcuts (`Alt+F4`, `Ctrl/Meta+Shift+Esc`, `Meta+Left/Right/Up/Down`,
+  `Meta+Ctrl+T`, and direct `Meta+E/C/P/F` for Gmail, Calendar, Contacts, and Files without
+  the duplicate AOSP `ResolverActivity` picker).
+- **Ruby desktop flags:** Enabled Desktop Switcher, taskbar customization/desktop clicks,
+  overview drag-and-drop, Cue Bar, Quick Insert, and Note-taking flags in
+  `device/sony/ps4/desktop/release/openbook/cp2a/`.
+- **Known `ps4.r5.5` item:** In Desktop Mode, `DefaultWindowDecoration.shouldShowCaption()`
+  keeps window control buttons visible over fullscreen apps while the desktop status bar is
+  active; auto-hide for fullscreen window controls is queued for `ps4.r5.5`.
+
 ## Product 38 desktop, login, drag-and-drop, and ARM64 updates
 
 [Product 38](../reproduce/product38/README.md) resolves the four remaining Ruby

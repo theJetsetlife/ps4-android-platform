@@ -150,6 +150,8 @@ open hardware checks.
     Wire `.shutdown` on `mwifiex_sdio` and `btmrvl_sdio`, reset `sdhci-pci` on PS4 `kexec_in_progress`, and power off BT/WLAN via ICC (`off = 2`) before disabling southbridge MSIs.
 24. [android-mainline-7.3.0-ps4-kexec-sky2-no-carrier.patch](android-mainline-7.3.0-ps4-kexec-sky2-no-carrier.patch)
     Close `sky2` cleanly during Aeolia kexec when `eth0` has no carrier (`carrier=0`), stopping `netconsole` and TX/RX DMA instead of leaving a carrier-off TX ring open across the jump.
+25. [android-mainline-7.3.0-ps4-mts-baikal-kexec-rx-storm.patch](android-mainline-7.3.0-ps4-mts-baikal-kexec-rx-storm.patch)
+    (`#44`): add `.shutdown = mts_shutdown` to Baikal GbE (`mts`), stop stale DMA and mask interrupts in `mts_probe()`, `mts_init_hw()`, and `mts_stop()`, and rebuild/mask zero-progress `MTS_ISR_RX_EMPTY` stalls in `mts_poll()` so kexec never leaves Baikal `eth0` desynced or storming CPU0 at ~145k IRQs/sec.
 
 ## Historical ACK 6.18.21 series (Products 35–37)
 

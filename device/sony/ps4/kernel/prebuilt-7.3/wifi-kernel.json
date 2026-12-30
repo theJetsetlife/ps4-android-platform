@@ -1,6 +1,6 @@
 {
   "kernel_release": "7.3.0-mainline-ps4-boot-test+",
-  "kernel_sha256": "b99b33edfad7eb71b309bb697bf2c859c933fc35b64239a6803a6c25b2e8f89a",
+  "kernel_sha256": "3e6ac32de24c546182c1fc35c0f272017a269723aed33bf1a5b6141d3ab9354d",
   "modules": {
     "mwifiex.ko": {
       "sha256": "3a341ebccd51c8376d44f3f26d0ec94ad543ca24e0d67c95f816a4e9c7599ef5",

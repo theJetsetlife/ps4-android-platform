@@ -1,0 +1,8 @@
+# Declared in frameworks/base/core/java/android/window/flags/lse_desktop_experience.aconfig
+# Enables desktop-first taskbar features in fullscreen mode.
+flag_value {
+  package: "com.android.window.flags"
+  name: "enable_desktop_taskbar_in_fullscreen_mode"
+  state: ENABLED
+  permission: READ_ONLY
+}

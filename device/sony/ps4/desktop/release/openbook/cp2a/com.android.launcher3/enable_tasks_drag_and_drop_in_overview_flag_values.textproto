@@ -1,0 +1,8 @@
+# Declared in packages/apps/Launcher3/aconfig/launcher_overview.aconfig
+# Allows dragging and dropping tasks between virtual desks in Overview.
+flag_value {
+  package: "com.android.launcher3"
+  name: "enable_tasks_drag_and_drop_in_overview"
+  state: ENABLED
+  permission: READ_ONLY
+}

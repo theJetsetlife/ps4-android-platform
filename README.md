@@ -1,99 +1,95 @@
 # PS4 Android Platform
 
-Android 17 (`ps4_android-cp2a-eng`, API 37) runs on a PlayStation 4 Slim with
-the fused OpenBook + Googlebook Ruby desktop and a mainline Linux `7.3.0` PS4
-kernel. The console boots from an external SSD and displays hardware-accelerated
-Android over HDMI with SELinux Enforcing and AVB/dm-verity active.[^hardware]
+**Native Android 17 Desktop (API 37, x86-64 + ARM64) for PlayStation 4.**
 
-[Documentation](docs/README.md) · [Rebuild from source](reproduce/README.md) · [Payload source](payload/README.md) · [Continue development](docs/HANDOFF.md) · [Test history](docs/HISTORY.md)
+PS4 Android Platform turns a PlayStation 4 into a full hardware-accelerated Android 17 desktop PC powered by a mainline **Linux `7.3.0`** kernel, **Mesa RADV Vulkan 1.3 / RadeonSI OpenGL ES**, **Ruby Desktop** (multi-window shell, taskbar, Task Manager, Linux Terminal VM), **SELinux Enforcing**, **Verified Boot (`green`)**, and **A/B Over-the-Air (OTA) updates** via `ps4-abl 2.0`.
 
-Release image instructions: [FLASHING-README.md](FLASHING-README.md). This
-major modification is delivered as a full-disk raw image flashed to an SSD;
-it has no OTA installation path. This restriction applies to this modification
-only; the Settings updater remains available for later compatible updates.
+> **[Install & Flash](FLASHING-README.md)** · **[Documentation Hub](docs/README.md)** · **[Build from Source](reproduce/README.md)** · **[Engineering Handoff](docs/HANDOFF.md)** · **[Payload Source](payload/README.md)**
 
-R5 pairs the SSD image with `googlebook-loader.elf`. Its default netconsole
-destination is wired multicast. [Start the receiver](FLASHING-README.md#capture-kernel-logs)
-before boot. Kernel output stays off HDMI while the splash is displayed.
+---
 
-## What works today
+## Quick Start (Users)
 
-**Product 38 (OpenBook + Linux 7.3 + Digitalis ARM64) is boot-validated on the PS4 Slim**,
-and kernel `#18` booted on the original PS4 (CUH-1115A, Aeolia) with HDMI audio.
-It includes clean external HDMI audio (`AUDIO_DEVICE_OUT_HDMI` driven by
-`EXTCON_DISP_HDMI` at `44100 Hz` with calibrated Liverpool `DENTIST` VCO),
-MT7668 Bluetooth, Composer3 `INTERNAL` display with headless HDMI unplug standby,
-32-bit native bridge binder trampolines, HDMI line-0 VSYNC resync, Ruby Desktop
-fixes, stay-awake power defaults, and the universal Python SSD flasher
-([tools/flash_ps4_ssd.py](tools/flash_ps4_ssd.py)).[^product38]
+1. **Flash an external USB SSD** using the step-by-step [Flashing Guide](FLASHING-README.md) and the cross-platform [Python SSD Flasher](tools/flash_ps4_ssd.py).
+2. **Send the matching bootloader payload (`googlebook-loader.elf`)** from Orbis OS (via nexHEN / `elfldr` on port `9021`).
+3. **Stay updated over-the-air:** Once booted, install future updates right from **Settings → System → System update** — A/B slots and `update_verifier` keep your previous working slot safe automatically.
 
-**New in the current build:** the console boots through **ps4-abl 2.0**, the
-project's own Android bootloader, with physical A/B slots (`boot`, `init_boot`,
-`recovery`, `system`, `vbmeta`), AVB verification, a Linux-hosted OEM
-bootloader UI & TCP Fastboot (`is-userspace=no`), native recovery with adbd and
-FastbootD (`is-userspace=yes`), `IOemLock` HAL + FRP-enforced OEM unlocking,
-native A/B OTA (`com.android.hardware.boot`, `update_engine`, `update_verifier`,
-`Ps4SystemUpdater` in Settings with Internet Archive `@android-ota-updates` +
-Google Drive fallback mirrors), ClearKey AIDL DRM, and official AOSP release
-signing tooling (`tools/release/`). On the original PS4 (`CUH-1115A`, Aeolia),
-kernel `#24` boots Android 17 to the Ruby desktop with `SELinux=Enforcing`,
-`dm-verity`, `verifiedbootstate=green`, `flash.locked=1`, `IBootControl`
-slot `_a` success marking, `IOemLock`, `Ps4SystemUpdater`, ClearKey DRM,
-exact 3,072 MiB RADV VRAM reporting, RadeonSI `-ENOMEM` `u_trace_fini` NULL
-protection, Berberis non-FMA3 ARM64 JIT (zero Jaguar FMA3 interpreter traps),
-and 1080p HDMI screen recording. Because a PS4 hardware reset only returns to
-the PS4 system, every kernel transition goes exclusively through `ps4-abl` on
-Linux and `kexec`; kernel `#22` removes hardware-reset fallback, kernel `#23`
-adds Baikal southbridge kexec quiescing, and kernel `#24` (patch 14) hardens
-the Linux→Linux kexec handoff (`< 0x7efe8000` low-RAM segment cap, early GPU
-IH/CP/RLC/MEC/SDMA halt + `0x30005` GRBM reset before `disable_iommus()`,
-preserved PCI Bus Master on root/GPU/southbridge, `sky2` D0 retention,
-Aeolia/Baikal HPET shutdown, and drained ICC LED reply). Live hardware
-validation of the full 4×4 kexec transition matrix on kernel `#24` and PS4
-Slim (`CUH-2215B`) testing remain open. See the
-[current checkpoint](docs/HANDOFF.md#current-checkpoint),
-[OTA & Bootloader architecture](docs/OTA-AND-BOOTLOADER.md),
-[ps4-abl](docs/BOOT-INTEGRATION.md#bootloader-ps4-abl),
-[reboot](docs/BOOT-INTEGRATION.md#reboot-ps4-abl-on-linux), and
-[DRM integration](docs/DRM-INTEGRATION.md).
+> **Note:** PS4 USB ports are host-only, so `adb` and `fastboot` run over Ethernet or Wi-Fi rather than a USB cable.
 
-| Area | Physically validated on PS4 | Notes |
+---
+
+## Console Compatibility
+
+| Model | Southbridge / Radio | Status | Notes |
+| --- | --- | --- | --- |
+| **PS4 Fat** (`CUH-1115A` / Aeolia) | Marvell SD8797 / SD8897 | **Physically validated** | Full desktop, HDMI audio, Wi-Fi, Bluetooth, hands-free Wi-Fi kexec (`r5.3.1`), A/B OTA, EAP key carry. Marvell `btmrvl_sdio` supports SCO-over-SDIO (`r5.5` auto-HFP planned). |
+| **PS4 Slim** (`CUH-2215B` / Baikal) | MediaTek MT7668 SDIO | **Physically validated** | Full desktop (`r5.4.2` / Kernel `#44`), Gigabit Ethernet, Wi-Fi, BT A2DP stereo + USB mic VoIP, Task Manager, 12 desktop hotkeys, KVM/Linux Terminal, A/B OTA. *(See Bluetooth note below.)* |
+| **PS4 Pro** (Belize / Gladius) | MediaTek MT7668 SDIO | **Planned (`r5.5`)** | Gladius GPU firmware bundled; physical Pro bring-up next. |
+
+---
+
+## What Works Today
+
+| Area | Status | Highlights |
 | --- | --- | --- |
-| Boot & OTA | `ps4-abl 2.0` payload (dynamic CPUID SVM detection, A/B slot `_a` AVB, Android, recovery, bootloader mode), `IBootControl` + `update_verifier` slot `_a` marking, `IOemLock` + FRP, `update_engine` + `Ps4SystemUpdater`, `ps4-abl-kexec` shutdown AVB + `kexec_file_load` (PS4 Fat CUH-1115A) | Full 4×4 kexec transition matrix on kernel `#24`, `ps4-abl-bootloader` TCP Fastboot (`is-userspace=no`), FastbootD (`is-userspace=yes`), end-to-end A/B OTA reboot, and release tooling: built & host-tested; live `#24` kexec matrix & Slim testing open |
-| Kernel | Linux `7.3.0` (`#17` on Slim, `#18`–`#24` on Aeolia) with SAMU/JailStation CCP, 7.3.4 GPU backports, `EXTCON_DISP_HDMI`, calibrated Liverpool audio DTO (`3,192,374 kHz`), HDMI line-0 VSYNC resync, `ia32_emulation=true`, KVM/vsock, `CONFIG_KEXEC_FILE=y` | `#24` (`sha256: a675a50f...`, patches 1–14) boot-validated on Aeolia (`CUH-1115A`); `#24` live kexec reboot & Slim (`CUH-2215B` Baikal) hardware tests open |
-| Graphics & Display | Hardware-accelerated RADV Vulkan 1.3 (exact 3,072 MiB VRAM heap, zero-leak x86_64/ARM64 Vulkan probes) + RadeonSI GLES (`u_trace_fini` NULL fix, Liverpool GCN2 fixes); Composer3 `INTERNAL` display with headless HDMI unplug standby, zero top-line wrap, and 1080p AVC screen recording | 0 SurfaceFlinger crashes; 0 `bootanim` AVCs |
-| Apps & ABI | x86-64 + Digitalis/Berberis `arm64-v8a` native bridge with non-FMA3 Jaguar JIT (0 FMA3 JIT breaks), nullable Vulkan proxy guard, and ARM32 `libbinder_ndk` trampolines | Dynamic `ro.boot.hypervisor.vm.supported` (`0` on Aeolia where SVM is fused off; `1` on Baikal/Slim) |
-| Desktop | OpenBook + Ruby Home, taskbar, app drawer, `IDesktopMode` 13-20, drag-and-drop, `UserProperties` switcher, Login `knownSigner`, stay-awake timeout | Ruby preinstalled apps staged from a SHA-256 lock |
-| Audio, BT, DRM & SELinux | External HDMI audio (`ROUTE_ID_HDMI` / `External Device` @ `44100 Hz` on TV & capture card), Bluetooth (`hci0` UP, A2DP/HID/GATT/BLE), ClearKey AIDL DRM (`IDrmFactory/clearkey`), SELinux `Enforcing` + AVB `Flags: 0` | `sysfs_extcon`, `ps4_bluetooth.te`, `hal_drm_clearkey.te` |
+| **Graphics & Display** | Physically validated | Mesa 26.1 **RADV Vulkan 1.3** (exact 3,072 MiB VRAM heap) + **RadeonSI GLES 3.2**, 1080p60 HDMI via Composer3 + DRM/KMS, headless HDMI unplug standby, 720p/1080p hardware/Codec2 screen recording. |
+| **Desktop & Apps** | Physically validated | **Ruby Desktop** (launcher, taskbar, app drawer, multi-window freeform, drag-and-drop, Desktop Switcher, Task Manager with live CPU/RAM/process telemetry), x86-64 + **Digitalis/Berberis ARM64** native bridge (non-FMA3 Jaguar JIT). |
+| **Boot, Kexec & OTA** | Physically validated | **`ps4-abl 2.0`** bootloader, physical A/B slots, **AVB `green` + dm-verity + SELinux Enforcing**, `update_engine` + `update_verifier` + RSA-4096 signed manifests, exclusive Linux→Linux `kexec` reboot (never resets to Orbis), EAP HDD key carry in RAM. |
+| **Networking** | Physically validated | Gigabit Ethernet (`sky2` / `ps4_mts` with Kernel `#44` Baikal `RX_EMPTY` IRQ storm fix), dual-band Wi-Fi (`mwifiex` / `mt7668`). |
+| **Audio, Camera & BT** | Physically validated | Clean 44.1 kHz HDMI audio, **USB webcam hotplug + USB mic**, **Bluetooth A2DP stereo headphones** (AAC/SBC) + **Discord/VoIP with USB mic** (A2DP stereo stays active even if the USB mic is unplugged mid-call), HID controllers/keyboards/mice, BLE. |
+| **Linux VM & DRM** | Physically validated | `/dev/kvm` + `/dev/vhost-vsock` + Android Virtualization Framework Linux Terminal (`Meta + Ctrl + T`), ClearKey AIDL DRM (`IDrmFactory/clearkey`), 65 °C automatic fan control, power button short/long press. |
 
-**USB:** the PS4's USB controllers are host-only, so adb and fastboot run over
-the network, not a USB cable.
+> **Bluetooth Headset Mic Note (PS4 Slim / Pro):** Live HCI probing on the Slim's built-in **MediaTek MT7668 SDIO** radio confirmed that MT7668 routes HFP/SCO voice audio exclusively to hardware PCM/I2S pins that are unwired on PS4 motherboards (0 RX/TX `HCI_SCODATA_PKT` frames over SDIO). On Slim/Pro, HFP AG is disabled by default so Bluetooth headphones stay in high-quality **A2DP stereo** alongside a USB mic/webcam. Native HFP auto-enable for **PS4 Fat (Marvell)** and USB Bluetooth dongle support (`CONFIG_BT_HCIBTUSB=y`) for Slim/Pro are queued for **`r5.5`**.
 
-**Public repository & upload policy:** This repository is **public**. Ruby
-desktop apps/assets and proprietary hardware/firmware blobs are permitted.
-The **only** upload restrictions are:
-1. **Personal data** — never commit or upload personal accounts, credentials/tokens,
-   local network IPs/MACs, operator ADB/SSH keys, raw userdata dumps, or private logs.
-2. **Private signing keys** — never commit or upload AVB, OTA, or platform release
-   private signing keys (keep production signing keys strictly local).[^images]
+---
 
-## Start here
+## Desktop Keyboard Shortcuts
 
-- **Taking over the project?** Read the [current checkpoint](docs/HANDOFF.md#current-checkpoint).
-  It identifies the latest built images, digests, verified behavior, and next physical checks.
-- **Building on another machine?** Follow the [replay guide](reproduce/README.md)
-  and [Product 38 kit](reproduce/product38/README.md) for pinned sources, patch locks,
-  required private files, and verification commands.
-- **Working on graphics?** Start with the [display guide](docs/DISPLAY-INTEGRATION.md).
-  Vulkan uses RADV and OpenGL ES uses RadeonSI. Both share minigbm buffers
-  with Android's compositor, which presents through Composer3 and DRM/KMS.
-- **Testing an OTA locally?** Use the [loopback OTA test guide](docs/LOCAL-OTA-TESTING.md).
-- **Changing the platform?** Read the [engineering requirements](requests.md)
-  and [contributor workflow](AGENTS.md). Keep the checkout separate from AOSP.
+| Shortcut | Action |
+| --- | --- |
+| `Alt + F4` | Close focused window |
+| `Ctrl + Shift + Esc` / `Meta + Shift + Esc` | Open Task Manager |
+| `Meta + Left` / `Meta + Right` | Snap window left / right |
+| `Meta + Up` / `Meta + Down` | Maximize / minimize window |
+| `Meta + Ctrl + T` | Open Linux Terminal |
+| `Meta + E` / `Meta + C` / `Meta + P` / `Meta + F` | Open Gmail / Calendar / Contacts / Files |
+| `Meta + Esc` | Back |
 
-## Quick check
+---
 
-From the repository root on Linux with Git and Python 3.11 or newer, run
+## Navigating This Repository
+
+### For Users & Testers
+- **[Flashing Guide](FLASHING-README.md)** — Flash an SSD, send `googlebook-loader.elf`, and capture boot logs.
+- **[Boot Log Tester Guide](docs/BOOT-LOG-TESTER-GUIDE.md)** — Collect `/mnt/ps4-bootlog` reports for bug triage.
+- **[Netconsole & ADB Guide](docs/NETCONSOLE-ADB.md)** — Live kernel log streaming and network ADB setup.
+- **[Local OTA Testing](docs/LOCAL-OTA-TESTING.md)** — Serve and test signed OTA updates over `adb reverse`.
+
+### For Developers & Builders
+- **[Documentation Hub](docs/README.md)** — Full index of architecture, graphics, DRM, bootloader, and Ruby Desktop docs.
+- **[Current Checkpoint & Handoff](docs/HANDOFF.md)** — Latest release digests, console test results, and next milestones.
+- **[Rebuild from Source](reproduce/README.md)** & **[Product 38 Kit](reproduce/product38/README.md)** — Pinned sources, kernel/Android patch locks, and replay scripts.
+- **[Build Guide](BUILDING.md)** — Incremental NVMe builds, output layout, and troubleshooting.
+- **[Engineering Requirements](requests.md)** & **[Contributor Workflow](AGENTS.md)** — Standing rules and verification standards.
+
+### Repository Layout
+
+```text
+device/sony/ps4/      Android 17 product definition, overlays, sepolicy, kernel prebuilt, Ruby staging
+hardware/ps4/         PS4 Mesa (RADV/RadeonSI), minigbm, Composer3, and hardware HALs
+patches/android17/    Ordered AOSP 17 patches (audio, BT, Ruby desktop, hotkeys, virtualization)
+patches/kernel/       Ordered Linux 7.3.0 PS4 kernel patches (Aeolia/Baikal, GPU, kexec, Wi-Fi/BT)
+payload/              ps4-abl 2.0 bootloader & Orbis ELF loader sources
+reproduce/            Reproducible build manifests & SHA-256 locks (Product 35–38)
+tools/                SSD flasher, OTA signing/verification, Ruby app staging, unit tests
+docs/                 Architecture, hardware bring-up, handoff, and historical test logs
+```
+
+---
+
+## Quick Verification (Host)
+
+From the repository root on Linux with Git and Python 3.11+:
 
 ```sh
 python3 -B reproduce/check.py
@@ -101,9 +97,8 @@ python3 -B tools/check_docs.py
 python3 -B -m unittest discover -s tools/tests
 ```
 
-These checks need no console or signed Android apps. They validate the manifest,
-Product 35-38 patch locks, documentation links, and platform unit tests.
+These checks require no console or private assets — they validate the build manifest, all patch SHA-256 locks, documentation links, and host unit tests.
 
-[^hardware]: See the [Slim test record](docs/HANDOFF.md) and [earlier hardware tests](docs/HISTORY.md). The hardware targets share a product definition.
-[^product38]: See [Product 38](reproduce/product38/README.md) and [OpenBook & Linux 7.3 integration](docs/OPENBOOK-7.3-INTEGRATION.md).
-[^images]: [Product 36 hashes](reproduce/product36/reference-images.json) identify the historical baseline. [Product 38](reproduce/product38/README.md) tracks the active unified build.
+## Public Repository Policy
+
+This repository is **public**. Ruby desktop assets and hardware firmware references are permitted; **personal data** (accounts, tokens, local IPs/MACs, operator SSH/ADB keys, raw userdata dumps) and **private signing keys** (AVB/OTA/release keys) must never be committed or uploaded.

@@ -1,0 +1,8 @@
+# Declared in frameworks/base/packages/SystemUI/aconfig/systemui.aconfig
+# Enables Note Quick Settings tile opening the default notes role app.
+flag_value {
+  package: "com.android.systemui"
+  name: "enable_note_qs_tile"
+  state: ENABLED
+  permission: READ_ONLY
+}

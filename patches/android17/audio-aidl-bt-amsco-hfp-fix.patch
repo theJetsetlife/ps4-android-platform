@@ -1,0 +1,99 @@
+diff --git a/audio/aidl/default/Bluetooth.cpp b/audio/aidl/default/Bluetooth.cpp
+index 681683dcc4..445928963b 100644
+--- a/audio/aidl/default/Bluetooth.cpp
++++ b/audio/aidl/default/Bluetooth.cpp
+@@ -27,7 +27,11 @@ using aidl::android::media::audio::common::Int;
+ namespace aidl::android::hardware::audio::core {
+ 
+ Bluetooth::Bluetooth() {
+-    mScoConfig.isEnabled = Boolean{false};
++    // Leave isEnabled unset until an explicit BT_SCO=on/off parameter arrives.
++    // Under bluetooth.sco.managed_by_audio=true (AMSCO), AudioDeviceBroker does
++    // not send BT_SCO=on, so defaulting to false causes setScoConfig() updates
++    // from HeadsetStateMachine (BT_NREC/BT_SCO_WB) to disable HFP output.
++    mScoConfig.isEnabled = std::nullopt;
+     mScoConfig.isNrecEnabled = Boolean{false};
+     mScoConfig.mode = ScoConfig::Mode::SCO;
+     mHfpConfig.isEnabled = Boolean{false};
+@@ -66,8 +70,10 @@ ndk::ScopedAStatus Bluetooth::setHfpConfig(const HfpConfig& in_config, HfpConfig
+         LOG(ERROR) << __func__ << ": invalid sample rate: " << in_config.sampleRate.value().value;
+         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+     }
+-    if (in_config.volume.has_value() && (in_config.volume.value().value < HfpConfig::VOLUME_MIN ||
+-                                         in_config.volume.value().value > HfpConfig::VOLUME_MAX)) {
++    constexpr float minVolume = static_cast<float>(HfpConfig::VOLUME_MIN);
++    constexpr float maxVolume = static_cast<float>(HfpConfig::VOLUME_MAX);
++    if (in_config.volume.has_value() &&
++        (in_config.volume.value().value < minVolume || in_config.volume.value().value > maxVolume)) {
+         LOG(ERROR) << __func__ << ": invalid volume: " << in_config.volume.value().value;
+         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+     }
+diff --git a/audio/aidl/default/bluetooth/DevicePortProxy.cpp b/audio/aidl/default/bluetooth/DevicePortProxy.cpp
+index 88e94ec8b6..13dced8439 100644
+--- a/audio/aidl/default/bluetooth/DevicePortProxy.cpp
++++ b/audio/aidl/default/bluetooth/DevicePortProxy.cpp
+@@ -135,8 +135,9 @@ class BluetoothSession {
+ 
+ namespace {
+ 
+-// The maximum time to wait in std::condition_variable::wait_for()
+-constexpr unsigned int kMaxWaitingTimeMs = 4500;
++// The maximum time to wait in std::condition_variable::wait_for().
++// Kept well under audioserver's 5000 ms TimeCheck watchdog.
++constexpr unsigned int kMaxWaitingTimeMs = 1500;
+ constexpr unsigned int kScoMixPortFixedSampleRate = 32000;
+ 
+ }  // namespace
+@@ -528,6 +529,10 @@ bool BluetoothAudioPortAidl::standby() {
+         LOG(INFO) << __func__ << debugMessage() << ", " << previous_state << " -> " << mState;
+         return true;
+     }
++    if (mState == BluetoothStreamState::STANDBY || mState == BluetoothStreamState::STARTED ||
++        mState == BluetoothStreamState::STARTING) {
++        return true;
++    }
+     return false;
+ }
+ 
+@@ -631,6 +636,15 @@ bool BluetoothAudioPortAidl::suspend() {
+                    mState == BluetoothStreamState::STARTING) {
+             /* If port is in transient state, give some time to respond */
+             if (!condWaitState(&lock)) {
++                if (mState == BluetoothStreamState::STARTING) {
++                    LOG(WARNING) << __func__ << debugMessage()
++                                 << ", STARTING timed out; forcing suspend -> STANDBY";
++                    lock.unlock();
++                    mSession->suspendStream();
++                    lock.lock();
++                    mState = BluetoothStreamState::STANDBY;
++                    return true;
++                }
+                 LOG(ERROR) << __func__ << debugMessage() << ", state=" << mState << " failure";
+                 return false;
+             }
+diff --git a/audio/aidl/default/bluetooth/StreamBluetooth.cpp b/audio/aidl/default/bluetooth/StreamBluetooth.cpp
+index 782c51c4f0..ee9c6d6655 100644
+--- a/audio/aidl/default/bluetooth/StreamBluetooth.cpp
++++ b/audio/aidl/default/bluetooth/StreamBluetooth.cpp
+@@ -300,18 +300,19 @@ ndk::ScopedAStatus StreamBluetooth::bluetoothParametersUpdated() {
+     Bluetooth::ScoConfig scoConfig;
+     auto btHfp = mBluetoothHfp.lock();
+     hasScoParam = btHfp != nullptr && btHfp->setScoConfig({}, &scoConfig).isOk();
++    const bool enableSco = !scoConfig.isEnabled.has_value() || scoConfig.isEnabled.value().value;
+     std::lock_guard guard(mLock);
+     if (mBtDeviceProxy != nullptr) {
+         if ((hasA2dpParam && mBtDeviceProxy->isA2dp() && !applyParam(mBtDeviceProxy, enableA2dp)) ||
+             (hasLeParam && mBtDeviceProxy->isLeAudio() && !applyParam(mBtDeviceProxy, enableLe)) ||
+             (hasScoParam && mBtDeviceProxy->isHfp() &&
+-             !applyParam(mBtDeviceProxy, scoConfig.isEnabled.value().value))) {
++             !applyParam(mBtDeviceProxy, enableSco))) {
+             LOG(DEBUG) << __func__ << ": applyParam failed";
+             return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+         }
+         mEnabled = (mBtDeviceProxy->isA2dp() && enableA2dp) ||
+                    (mBtDeviceProxy->isLeAudio() && enableLe) ||
+-                   (mBtDeviceProxy->isHfp() && scoConfig.isEnabled.value().value);
++                   (mBtDeviceProxy->isHfp() && enableSco);
+         LOG(INFO) << __func__ << ": mEnabled: " << mEnabled;
+     }
+     return ndk::ScopedAStatus::ok();

@@ -1,0 +1,8 @@
+# Declared in packages/apps/Launcher3/aconfig/launcher.aconfig
+# Enables taskbar customization framework for Ruby NexusLauncherRelease.
+flag_value {
+  package: "com.android.launcher3"
+  name: "enable_taskbar_customization"
+  state: ENABLED
+  permission: READ_ONLY
+}

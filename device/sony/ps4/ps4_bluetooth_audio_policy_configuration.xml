@@ -28,11 +28,13 @@
                      samplingRates="8000 16000 24000 32000 44100 48000"
                      channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO"/>
         </mixPort>
-        <!-- Hands-free call ports: CVSD 8 kHz, mSBC 16 kHz, LC3-SWB 32 kHz -->
+        <!-- Hands-free call ports: DevicePortProxy resamples 8/16/32 kHz SCO to a fixed
+             32 kHz mix port and forces 16-bit mono output to stereo (downmixed in writeData),
+             while keeping input mono. -->
         <mixPort name="hfp output" role="source">
             <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
-                     samplingRates="8000 16000 32000"
-                     channelMasks="AUDIO_CHANNEL_OUT_MONO"/>
+                     samplingRates="32000"
+                     channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
         </mixPort>
         <mixPort name="hfp input" role="sink">
             <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"

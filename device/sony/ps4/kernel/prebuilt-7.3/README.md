@@ -1,13 +1,13 @@
 # PS4 Linux 7.3 kernel prebuilt
 
 `bzImage`, `mwifiex.ko` and `mwifiex_sdio.ko` are PS4 Linux
-`7.3.0-mainline-ps4-boot-test+`, build `#43`, all from one Kbuild run on
+`7.3.0-mainline-ps4-boot-test+`, build `#44`, all from one Kbuild run on
 December 29, 2026. `wifi-kernel.json` records the kernel's name and the three
 hashes. Every product build checks them with
 [check_wifi_modules.py](../../../../../tools/kernel/check_wifi_modules.py).
 
-- **`bzImage` SHA-256**: `b99b33edfad7eb71b309bb697bf2c859c933fc35b64239a6803a6c25b2e8f89a`
-- **Source**: base commit `d43da64c7ce678a14384409d1625556551df93d1` plus the 24
+- **`bzImage` SHA-256**: `3e6ac32de24c546182c1fc35c0f272017a269723aed33bf1a5b6141d3ab9354d`
+- **Source**: base commit `d43da64c7ce678a14384409d1625556551df93d1` plus the 25
   patches in [patches/kernel](../../../../../patches/kernel/README.md), in order.
 - **Config**: `../ps4-mainline-7.3.config` plus `../ps4-r5-wifi.config`, which
   checks that the two Marvell drivers are modules. No embedded initramfs.
@@ -20,13 +20,12 @@ exactly the same name.
 
 ## Status
 
-Kernel `#43` builds on `#42` (Marvell BT firmware p59, kernel-initiated kexec
-on disk corruption, SDIO Wi-Fi/BT/SDHCI/ICC kexec shutdown quiescing, and
-read-only `CONFIG_UFS_FS=y`) by adding patch 24 so `sky2_shutdown()` closes
-`eth0` cleanly during Aeolia kexec when Ethernet has no carrier (`carrier=0`),
-preventing cable-out kexec power-offs while keeping wired `netconsole` live
-when `carrier=1`. See the [handoff](../../../../../docs/HANDOFF.md) for test
-coverage.
+Kernel `#44` builds on `#43` by adding patch 25 (`mts` Baikal GbE `.shutdown`
+hook, stale DMA/IRQ quiescing in `mts_probe()` / `mts_init_hw()` / `mts_stop()`,
+and `MTS_ISR_RX_EMPTY` stall rebuild + storm guard) so PS4 Slim Ethernet
+survives Linux-to-Linux kexec without desynchronizing `RX_RING_CUR` or storming
+CPU0 at ~145k IRQs/sec. See the [handoff](../../../../../docs/HANDOFF.md) for
+test coverage.
 
 Android's boot image supplies the ramdisk, and `BoardConfig.mk` the command line.
 When the patch series changes, rebuild all three files and update
@@ -36,6 +35,7 @@ When the patch series changes, rebuild all three files and update
 
 | Build | Patches | SHA-256 of `bzImage` | Recorded result |
 | --- | --- | --- | --- |
+| `#43` | 1-24 | `b99b33edfad7eb71b309bb697bf2c859c933fc35b64239a6803a6c25b2e8f89a` | Shipped in `ps4.r5.3.1` on Fat & Slim; Fat cable-out Wi-Fi kexec passed; Slim Baikal `mts` RX_EMPTY IRQ storm observed after kexec |
 | `#42` | 1-23 | `ab05747b09d286d8ce4a2db7950ee4e36f74039d38e5013d19cdbe385e0d881e` | Fresh-flashed on original PS4: booted in 3m38s; Wi-Fi kexec passed 2/2 once `eth0` closed |
 | `#41` | 1-22 | `7727cf89b8f8f6d326a292a0aeab5790e27551e6ff3dad987391e4992e1b9a28` | Built (never booted; superseded by `#42`) |
 | `#39` | 1-21 | `e1c3cf50533fd874331c3636183e936a0d6a07c3b7d7d2de6a6cf10e285b2275` | R5 / r5.1 / r5.2 on original PS4: Ethernet kexec OK; Wi-Fi kexec powered off |

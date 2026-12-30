@@ -711,8 +711,15 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
     policy = "product/etc/sysconfig/preinstalled-packages-platform-handheld-product.xml"
     compare(policy)
     verify_desktop_app_policy(product / "system" / policy)
-    for app in ("Camera2", "Calendar", "DeskClock", "Gallery2", "Music", "Browser2", "LatinIME"):
+    for app in ("Camera2", "Calendar", "DeskClock", "Gallery2", "Music", "Browser2"):
         compare(f"product/app/{app}/{app}.apk")
+    gboard = "product/priv-app/Ruby_LatinIMEGoogleDesktopPrebuilt/Ruby_LatinIMEGoogleDesktopPrebuilt.apk"
+    if (product / "system" / gboard).is_file():
+        compare(gboard)
+        if erofs_lookup(image, "/system/product/app/LatinIME/LatinIME.apk"):
+            raise ValueError("AOSP LatinIME must be omitted when Ruby Gboard overrides it")
+    else:
+        compare("product/app/LatinIME/LatinIME.apk")
     for app in ("Contacts", "SettingsIntelligence"):
         compare(f"product/priv-app/{app}/{app}.apk")
     compare("system_ext/overlay/Ps4RubyLauncherOverlay.apk")

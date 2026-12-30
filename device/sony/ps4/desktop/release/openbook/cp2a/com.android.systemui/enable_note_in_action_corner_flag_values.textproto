@@ -1,0 +1,8 @@
+# Declared in frameworks/base/packages/SystemUI/aconfig/systemui.aconfig
+# Enables Notes app as a selectable option in action corner customization.
+flag_value {
+  package: "com.android.systemui"
+  name: "enable_note_in_action_corner"
+  state: ENABLED
+  permission: READ_ONLY
+}

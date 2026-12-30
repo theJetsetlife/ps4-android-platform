@@ -2,7 +2,38 @@
 
 ## Current checkpoint
 
-**December 29, 2026 · R5.3.1 (`ps4.r5.3.1.20261229`) · Product 38 · Android 17 · kernel #43**
+**December 30, 2026 · R5.4.3 (`ps4.r5.4.3.20261230`) · Product 38 · Android 17 · kernel #44**
+
+`ps4.r5.4.3.20261230` (built, `verify_product.py` passed, signed OTA ZIP verified, currently staged for Slim live validation) builds on the physically validated **`ps4.r5.4.2.20261229`** + **Kernel `#44`** baseline on PS4 Slim (Baikal):
+
+- **Kernel `#44` (`android-mainline-7.3.0-ps4-mts-baikal-kexec-rx-storm.patch`):**
+  - Fixes the Baikal `mts` Gigabit Ethernet `RX_EMPTY` 145k/s IRQ storm and adds kexec/shutdown quiesce; physically validated on Slim (`eth0` 1000 Mbps full duplex, 0 errors/drops).
+- **Task Manager & Ruby Desktop (`ps4.r5.4.2` — physically validated on Slim):**
+  - Added missing companion priv-app `com.android.desktop.serviceability` (`system_ext/priv-app`, re-signed with platform key in `tools/stage_ruby_apps.py`) alongside `vendor.google.desktop.serviceability`, plus `levelFrom=user` (`seapp_contexts`) and `proc_asound` (`serviceability.te`). Launches via `Ctrl+Shift+Esc` / `Meta+Shift+Esc` with 0 crashes and live CPU/RAM/process telemetry.
+  - Enabled Desktop Switcher, taskbar customization/clicks, overview drag-and-drop, Cue Bar, Quick Insert, and Note-taking aconfig flags.
+- **12 Fixed Desktop/PC Keyboard Shortcuts (`ps4-desktop-keyboard-shortcuts.patch` — physically validated on Slim):**
+  - `Alt+F4` (close focused window), `Ctrl+Shift+Esc` / `Meta+Shift+Esc` (Task Manager), `Meta+Left/Right/Up/Down` (Snap Left / Snap Right / Maximize / Minimize; `Meta+Esc` stays Back), `Meta+Ctrl+T` (Linux Terminal), and direct `Meta+E/C/P/F` (Gmail / Calendar / Contacts / Files without duplicate AOSP picker).
+- **Bluetooth Audio & VoIP Hardening (`ps4.r5.4.2` → `ps4.r5.4.3`):**
+  - `audio-aidl-bt-amsco-hfp-fix.patch`: leaves `Bluetooth::mScoConfig.isEnabled` unset (`std::nullopt`) under AMSCO, adds a `DevicePortProxy::standby()` no-op for active streams, and lowers `kMaxWaitingTimeMs` to `1500 ms` with a `STANDBY` fallback — eliminated `audioserver` 5 s `TimeCheck` watchdog crashes (0 tombstones on Slim).
+  - `audiopolicy-voip-a2dp-independent-mic.patch`: keeps BT A2DP stereo output active in VoIP (`AUDIO_MODE_IN_COMMUNICATION`) both with a USB mic attached and when `txDevice == nullptr` (USB mic unplugged mid-call) so Discord audio and headphone volume never drop to TV HDMI or silence.
+  - **MT7668 SDIO SCO Hardware Proof (measured live via `HCI_CHANNEL_USER` on Slim `hci0`):** MT7668 rejects all `0x043d` variants (`0x20`), connects legacy `0x0428` eSCO (CVSD `0x0060` & mSBC `0x0063`, default and four `0xfc72` payloads), yet returns `rx_sco=0` and `tx_completed(EVT 0x13)=0` across 24 transmitted `HCI_SCODATA_PKT` frames. MT7668 SDIO routes SCO to unwired motherboard PCM/I2S pins; `ps4.r5.4.3` sets `bluetooth.profile.hfp.ag.enabled=false` by default to prevent dead SCO takeover on Slim/Pro.
+- **Power button short/long press & USB webcam hotplug + Power HAL FMQ SELinux fix:** Physically validated on Slim.
+
+#### Release artifact hashes (`ps4.r5.4.3.20261230` — built & verified, pending live Slim sign-off)
+
+- Full OTA `.zip` (`2,864,093,320` bytes): `a4f93fbfe9c0eb983cba29d9cdd99cf7ed16016290935d514602f73c86ec236c`
+- Release `googlebook-loader.elf` (`634,728` bytes): `36fb1c33f4e506c86af8bd0c61d930f519aa15d104f6df536999613703208441`
+- Kernel `#44` `bzImage`: `3e6ac32de24c546182c1fc35c0f272017a269723aed33bf1a5b6141d3ab9354d`
+
+#### Queued for `ps4.r5.5` (Major Gaming, Hardware & UX Release)
+
+- **Graphics & gaming performance:** Composer3 fullscreen direct scanout (`DEVICE` composition instead of forced `CLIENT` composition), `TARGET_ARCH_VARIANT := jaguar`, `berberis.pcache=on`, `cpuset` isolation, low-latency game audio, and fullscreen window-control button auto-hide across all apps (`DefaultWindowDecoration.shouldShowCaption`).
+- **Bluetooth per-hardware HFP & USB dongles:** Auto-enable HFP AG + `0xFC1D` on **PS4 Fat (Marvell `0x02df`)** while keeping HFP off on **Slim/Pro (MT7668 SDIO)**, plus `CONFIG_BT_HCIBTUSB=y` in Kernel `#45` for USB Bluetooth dongles.
+- **Kernel `#45` & system polish:** Baikal `mts` cable-in kexec hard NIC/DMA/PHY quiesce (using live netconsole trace), `mt7668: TC4` dmesg rate-limit, dual-interface ARP flap fix (`arp_ignore=1` / `arp_announce=2`), `GBLOG` boot-log rotation, `InputManagerService.closeLightSession` NPE guard, and **PS4 Pro (Belize/Gladius)** physical bring-up.
+
+---
+
+### Previous checkpoint: December 29, 2026 · R5.3.1 (`ps4.r5.3.1.20261229`) · Product 38 · Android 17 · kernel #43
 
 `ps4.r5.3.1.20261229` is the first public GitHub release and Cloudflare R2 OTA
 on Product 38 (Android 17, API 37, Ruby Desktop 17068098, Linux `7.3.0` kernel

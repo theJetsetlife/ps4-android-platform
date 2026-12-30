@@ -1,0 +1,39 @@
+diff --git a/services/audiopolicy/enginedefault/src/Engine.cpp b/services/audiopolicy/enginedefault/src/Engine.cpp
+index c7a62ae02e..5213ed9ea1 100644
+--- a/services/audiopolicy/enginedefault/src/Engine.cpp
++++ b/services/audiopolicy/enginedefault/src/Engine.cpp
+@@ -212,12 +212,29 @@ void Engine::filterOutputDevicesForStrategy(legacy_strategy strategy,
+                 ALOGE("%s, STRATEGY_PHONE: Primary output not found", __func__);
+             }
+         }
+-        // Do not use A2DP devices when in call but use them when not in call
+-        // (e.g for voice mail playback)
++        // Do not use A2DP devices during a cellular call, or while Bluetooth SCO
++        // is active or selected as the communication TX microphone (Classic BT
++        // cannot run HFP SCO mic and A2DP output simultaneously on the same
++        // headset). In VoIP (AUDIO_MODE_IN_COMMUNICATION) with a non-SCO mic
++        // (e.g. USB webcam/desktop mic) or no mic attached and SCO inactive,
++        // keep A2DP available so desktop call audio stays on stereo Bluetooth
++        // headphones instead of falling back to TV HDMI.
+         if (isInCall()) {
+-            availableOutputDevices.remove(availableOutputDevices.getDevicesFromTypes({
+-                    AUDIO_DEVICE_OUT_BLUETOOTH_A2DP, AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES,
+-                    AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER, }));
++            bool a2dpBlockedByCall = (getPhoneState() == AUDIO_MODE_IN_CALL) ||
++                    isBtScoActive(availableOutputDevices);
++            if (!a2dpBlockedByCall) {
++                sp<DeviceDescriptor> txDevice =
++                        getDeviceForInputSource(AUDIO_SOURCE_VOICE_COMMUNICATION);
++                if (txDevice != nullptr &&
++                        audio_is_bluetooth_in_sco_device(txDevice->type())) {
++                    a2dpBlockedByCall = true;
++                }
++            }
++            if (a2dpBlockedByCall) {
++                availableOutputDevices.remove(availableOutputDevices.getDevicesFromTypes({
++                        AUDIO_DEVICE_OUT_BLUETOOTH_A2DP, AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES,
++                        AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER, }));
++            }
+         }
+         // If connected to a dock, never use the device speaker for calls
+         if (!availableOutputDevices.getDevicesFromTypes({AUDIO_DEVICE_OUT_DGTL_DOCK_HEADSET})

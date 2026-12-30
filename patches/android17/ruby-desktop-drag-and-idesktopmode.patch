@@ -30,7 +30,7 @@ index da515012c966..bfde0dc5c1a1 100644
       * A container for creating a DragEvent from a Parcel.
       */
 diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
-index 6594790897fa..e8aca9e2e64c 100644
+index 6594790897fa..6cddd01208e7 100644
 --- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
 +++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopTasksController.kt
 @@ -49,6 +49,7 @@ import android.os.Binder
@@ -41,7 +41,7 @@ index 6594790897fa..e8aca9e2e64c 100644
  import android.os.RemoteException
  import android.os.Trace
  import android.os.UserHandle
-@@ -6863,6 +6864,32 @@ class DesktopTasksController(
+@@ -6863,6 +6864,78 @@ class DesktopTasksController(
          private val desktopRemoteListener: DesktopRemoteListener,
      ) : IDesktopMode.Stub(), ExternalInterfaceBinder {
  
@@ -53,8 +53,54 @@ index 6594790897fa..e8aca9e2e64c 100644
 +        // vs oneway via IBinder.FLAG_ONEWAY rather than flags == 0.
 +        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
 +            val isOneway = (flags and android.os.IBinder.FLAG_ONEWAY) != 0
-+            if (isOneway && (code == 13 || code == 16)) {
++            if (isOneway && code == 13) {
 +                data.enforceInterface(IDesktopMode.DESCRIPTOR)
++                return true
++            }
++            if (isOneway && code == 16) {
++                data.enforceInterface(IDesktopMode.DESCRIPTOR)
++                val taskId = data.readInt()
++                val deskId = data.readInt()
++                val transitionSource =
++                    data.readTypedObject(DesktopModeTransitionSource.CREATOR)
++                        ?: DesktopModeTransitionSource.UNKNOWN
++                val callbackBinder = data.readStrongBinder()
++                data.enforceNoDataAvail()
++                executeRemoteCallWithTaskPermission(controller, "moveToDesk") { c ->
++                    val moved =
++                        c.moveTaskToDesk(
++                            taskId = taskId,
++                            deskId = deskId,
++                            transitionSource = transitionSource,
++                        )
++                    if (callbackBinder != null) {
++                        val cbData = Parcel.obtain()
++                        try {
++                            cbData.writeInterfaceToken(
++                                "com.android.wm.shell.desktopmode.IMoveToDeskCallback"
++                            )
++                            cbData.writeInt(1)
++                            val startPos = cbData.dataPosition()
++                            cbData.writeInt(0)
++                            cbData.writeInt(if (moved) 0 else 1)
++                            cbData.writeIntArray(IntArray(0))
++                            val endPos = cbData.dataPosition()
++                            cbData.setDataPosition(startPos)
++                            cbData.writeInt(endPos - startPos)
++                            cbData.setDataPosition(endPos)
++                            callbackBinder.transact(
++                                IBinder.FIRST_CALL_TRANSACTION,
++                                cbData,
++                                null,
++                                IBinder.FLAG_ONEWAY,
++                            )
++                        } catch (_: RemoteException) {
++                            // Caller process died before receiving moveToDesk result.
++                        } finally {
++                            cbData.recycle()
++                        }
++                    }
++                }
 +                return true
 +            }
 +            if (!isOneway && reply != null && code == 20) {
@@ -74,3 +120,31 @@ index 6594790897fa..e8aca9e2e64c 100644
          private lateinit var remoteListener:
              SingleInstanceRemoteListener<DesktopTasksController, IDesktopTaskListener>
  
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DisplayDeskState.aidl b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DisplayDeskState.aidl
+index 5f45192569e3..fad6bcc95c9d 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DisplayDeskState.aidl
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DisplayDeskState.aidl
+@@ -25,5 +25,6 @@ parcelable DisplayDeskState {
+     int displayId;
+     int activeDeskId;
+     int[] deskIds;
++    int defaultDeskId;
+ }
+ 
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/data/DesktopRepository.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/data/DesktopRepository.kt
+index 517d00170384..332c03d80f4c 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/data/DesktopRepository.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/data/DesktopRepository.kt
+@@ -1236,10 +1236,12 @@ class DesktopRepository(
+             .groupBy { it.displayId }
+             .map { (displayId, desks) ->
+                 val activeDeskId = desktopData.getActiveDesk(displayId)?.deskId
++                val defaultDeskId = desktopData.getDefaultDesk(displayId)?.deskId
+                 DisplayDeskState().apply {
+                     this.displayId = displayId
+                     this.activeDeskId = activeDeskId ?: INVALID_DESK_ID
+                     this.deskIds = desks.map { it.deskId }.toIntArray()
++                    this.defaultDeskId = defaultDeskId ?: INVALID_DESK_ID
+                 }
+             }
+             .toTypedArray()

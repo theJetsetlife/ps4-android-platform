@@ -127,7 +127,7 @@ snapshot() {
         network_pid=$!
     fi
     mkdir -p tombstones
-    cp -pu /data/tombstones/* tombstones/ 2>/dev/null
+    cp -u /data/tombstones/* tombstones/ 2>/dev/null
     echo "last snapshot at uptime $(uptime_s) s" > snapshot-time.txt
 }
 

@@ -32,7 +32,9 @@ product/etc/sysconfig/wellbeing.xml                                 product/etc/
 product/etc/sysconfig/google.xml                                    product/etc/sysconfig/ruby-google.xml
 product/etc/sysconfig/google-hiddenapi-package-whitelist.xml        product/etc/sysconfig/ruby-google-hiddenapi-package-whitelist.xml
 product/etc/sysconfig/desktop-feedback-sysconfig.xml                product/etc/sysconfig/ruby-desktop-feedback-sysconfig.xml
+product/etc/sysconfig/desktop-initial-package-stopped-states.xml    product/etc/sysconfig/ruby-desktop-initial-package-stopped-states.xml
 product/etc/sysconfig/feedback-bugreport-allowlist.xml              product/etc/sysconfig/ruby-feedback-bugreport-allowlist.xml
+product/etc/sysconfig/spoon.xml                                     product/etc/sysconfig/ruby-spoon.xml
 product/etc/sysconfig/preinstalled_packages_gms.xml                 product/etc/sysconfig/ruby-preinstalled_packages_gms.xml
 product/etc/sysconfig/preinstalled-packages.xml                     product/etc/sysconfig/ruby-preinstalled-packages.xml
 product/etc/sysconfig/preinstalled-packages-merged-product.xml      product/etc/sysconfig/ruby-preinstalled-packages-merged-product.xml
@@ -51,3 +53,8 @@ product/etc/default-permissions/default-permissions-com.google.android.apps.pixe
 product/etc/default-permissions/campaigns-manager-default-permissions.xml product/etc/default-permissions/ruby-campaigns-manager-default-permissions.xml
 product/etc/default-permissions/desktop-feedback-default-permissions.xml product/etc/default-permissions/ruby-desktop-feedback-default-permissions.xml
 product/overlay/GoogleWebViewOverlay.apk                            product/overlay/RubyGoogleWebViewOverlay.apk
+product/overlay/InputDevicesDesktopOverlay.apk                      product/overlay/RubyInputDevicesDesktopOverlay.apk
+product/overlay/PersonalContextConfigOverlay.apk                    product/overlay/RubyPersonalContextConfigOverlay.apk
+product/overlay/SpoonOverlay2025.apk                                product/overlay/RubySpoonOverlay2025.apk
+product/overlay/ProactiveAssistOverlay2026.apk                      product/overlay/RubyProactiveAssistOverlay2026.apk
+product/overlay/PixelNotesRoleOverlay.apk                           product/overlay/RubyPixelNotesRoleOverlay.apk

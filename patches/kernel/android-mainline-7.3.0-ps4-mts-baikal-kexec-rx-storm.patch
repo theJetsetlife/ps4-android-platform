@@ -1,0 +1,259 @@
+net: mts: quiesce Baikal GbE on probe/shutdown/open and guard RX_EMPTY IRQ storms
+
+On PS4 Slim (Baikal, PCI 104d:90d8), the mts Ethernet driver had no
+.shutdown hook and did not stop prior DMA in mts_probe() or mts_init_hw().
+Across a Linux-to-Linux kexec handoff, RX DMA could remain active or leave
+MTS_REG_RX_RING_CUR desynchronized from p->rx_head (observed live with
+RX_RING_CUR at descriptor #141 while rx_head=0, 0 RX packets received,
+and 6,171 hardware-missed frames).
+
+When hardware then asserted MTS_ISR_RX_EMPTY (BIT(5) = 0x20), mts_poll()
+drained zero descriptors, kicked MTS_DMA_KICK, and immediately unmasked
+MTS_ISR_RX_EMPTY in MTS_REG_IMR, triggering an infinite ~145,000 IRQ/sec
+storm on CPU0 (ksoftirqd/0 pinning a core even after unplugging the cable).
+
+Fix all three failure modes:
+1. Add mts_shutdown() (rtnl_lock + dev_close / mts_stop_dma + RX_EN=0 +
+   ISR clear) so Baikal GbE DMA and interrupts stop cleanly before kexec.
+2. Quiesce stale DMA and interrupts in mts_probe() before pci_set_master()
+   and ring allocation, at the start of mts_init_hw(), and in mts_stop().
+3. Add mts_rx_rebuild() for zero-progress MTS_ISR_RX_EMPTY stalls in
+   mts_poll() and mask MTS_ISR_RX_EMPTY via MTS_ST_RX_EMPTY_MASKED if a
+   stall persists across two rebuilds, re-arming cleanly on the next link-up
+   or RX completion so IRQ 33 can never storm CPU0.
+
+diff --git a/drivers/net/ethernet/sony/mts/mts.h b/drivers/net/ethernet/sony/mts/mts.h
+index ea16953..38be554 100644
+--- a/drivers/net/ethernet/sony/mts/mts.h
++++ b/drivers/net/ethernet/sony/mts/mts.h
+@@ -95,6 +95,8 @@ struct pci_dev;
+ 
+ #define MTS_ST_LSO_RECOVER	0
+ #define MTS_ST_RX_RESTART	1
++#define MTS_ST_RX_EMPTY_MASKED	2
++#define MTS_ST_RX_REBUILD	3
+ 
+ struct mts_desc {
+ 	__le32	flags;
+@@ -152,6 +154,7 @@ struct mts_priv {
+ 	bool			coal_on;
+ 	u32			irq_count;
+ 	u32			irq_seen;
++	u32			rx_empty_stalls;
+ };
+ 
+ static inline u32 mts_rd(struct mts_priv *p, u32 reg)
+diff --git a/drivers/net/ethernet/sony/mts/mts_main.c b/drivers/net/ethernet/sony/mts/mts_main.c
+index 6847949..51b5753 100644
+--- a/drivers/net/ethernet/sony/mts/mts_main.c
++++ b/drivers/net/ethernet/sony/mts/mts_main.c
+@@ -11,6 +11,7 @@
+ #include <linux/module.h>
+ #include <linux/netdevice.h>
+ #include <linux/pci.h>
++#include <linux/rtnetlink.h>
+ #include <asm/ps4.h>
+ 
+ #include "mts.h"
+@@ -19,6 +20,12 @@
+ #define MTS_GLUE_BAR		4
+ #define MTS_READRQ_SONY		2048
+ 
++static inline u32 mts_imr_normal(const struct mts_priv *p)
++{
++	return test_bit(MTS_ST_RX_EMPTY_MASKED, &p->state) ?
++		(MTS_IMR_NORMAL | MTS_ISR_RX_EMPTY) : MTS_IMR_NORMAL;
++}
++
+ static void mts_write_mac(struct mts_priv *p, const u8 *addr)
+ {
+ 	mts_wr(p, MTS_REG_MAC_HI, (addr[0] << 8) | addr[1]);
+@@ -126,7 +133,7 @@ static void mts_start_dma(struct mts_priv *p)
+ 	mts_set(p, MTS_REG_TX_DMA_CTRL, MTS_DMA_START);
+ 	mts_set(p, MTS_REG_RX_DMA_CTRL, MTS_DMA_START);
+ 	mts_wr(p, MTS_REG_ISR, mts_rd(p, MTS_REG_ISR));
+-	mts_wr(p, MTS_REG_IMR, MTS_IMR_NORMAL);
++	mts_wr(p, MTS_REG_IMR, mts_imr_normal(p));
+ }
+ 
+ static void mts_stop_dma(struct mts_priv *p)
+@@ -150,6 +157,8 @@ static void mts_stop_dma(struct mts_priv *p)
+ 
+ static void mts_init_hw(struct mts_priv *p)
+ {
++	mts_stop_dma(p);
++	mts_wr(p, MTS_REG_RX_EN, 0);
+ 	mts_wr(p, MTS_REG_WOL_CTRL, 0);
+ 	mts_wr(p, MTS_REG_ISR, mts_rd(p, MTS_REG_ISR));
+ 	usleep_range(680, 1000);
+@@ -406,6 +415,11 @@ static void mts_link_change(struct mts_priv *p)
+ 	netif_carrier_on(p->netdev);
+ 	netdev_info(p->netdev, "link up %d Mbps %s duplex (%#x)\n", speed,
+ 		    full ? "full" : "half", mts_rd(p, MTS_REG_LINK));
++
++	if (test_bit(MTS_ST_RX_EMPTY_MASKED, &p->state)) {
++		set_bit(MTS_ST_RX_REBUILD, &p->state);
++		napi_schedule(&p->napi);
++	}
+ }
+ 
+ static void mts_link_poll_work(struct work_struct *work)
+@@ -434,6 +448,23 @@ static void mts_tx_rebuild(struct mts_priv *p)
+ 	mts_set(p, MTS_REG_TX_DMA_CTRL, MTS_DMA_START);
+ }
+ 
++static void mts_rx_rebuild(struct mts_priv *p)
++{
++	u32 val;
++
++	mts_wr(p, MTS_REG_RX_EN, 0);
++	mts_set(p, MTS_REG_RX_DMA_CTRL, MTS_DMA_STOP);
++	readl_poll_timeout_atomic(p->base + MTS_REG_RX_DMA_CTRL, val,
++				  !(val & MTS_DMA_STOP), 1, 1000);
++	mts_init_rx_ring(p);
++	dma_wmb();
++	mts_wr(p, MTS_REG_RX_RING_BASE, p->rx_ring_dma);
++	mts_wr(p, MTS_REG_RX_RING_CUR, p->rx_ring_dma);
++	mts_wr(p, MTS_REG_ISR, MTS_ISR_RX_EMPTY | MTS_ISR_RX_DONE);
++	mts_wr(p, MTS_REG_RX_EN, 1);
++	mts_set(p, MTS_REG_RX_DMA_CTRL, MTS_DMA_START);
++}
++
+ static void mts_handle_status(struct mts_priv *p, u32 status)
+ {
+ 	p->irq_count++;
+@@ -460,6 +491,7 @@ static int mts_poll(struct napi_struct *napi, int budget)
+ 	unsigned int tail;
+ 	bool tx_busy;
+ 	int rx_done;
++	u32 imr;
+ 	u32 isr;
+ 
+ 	spin_lock(&p->lock);
+@@ -475,10 +507,34 @@ static int mts_poll(struct napi_struct *napi, int budget)
+ 		mts_set(p, MTS_REG_TX_DMA_CTRL, MTS_DMA_KICK);
+ 	spin_unlock(&p->lock);
+ 
++	if (test_and_clear_bit(MTS_ST_RX_REBUILD, &p->state)) {
++		mts_rx_rebuild(p);
++		p->rx_empty_stalls = 0;
++		clear_bit(MTS_ST_RX_EMPTY_MASKED, &p->state);
++	}
++
+ 	rx_done = mts_rx_poll(p, budget);
++	if (rx_done) {
++		p->rx_empty_stalls = 0;
++		clear_bit(MTS_ST_RX_EMPTY_MASKED, &p->state);
++	}
+ 
+-	if (test_and_clear_bit(MTS_ST_RX_RESTART, &p->state))
+-		mts_set(p, MTS_REG_RX_DMA_CTRL, MTS_DMA_KICK);
++	if (test_and_clear_bit(MTS_ST_RX_RESTART, &p->state)) {
++		if (rx_done) {
++			mts_set(p, MTS_REG_RX_DMA_CTRL, MTS_DMA_KICK);
++		} else if (++p->rx_empty_stalls <= 2) {
++			net_warn_ratelimited("%s: RX ring stalled (cur %#x base %#llx head %u), rebuilding\n",
++					     netdev_name(p->netdev),
++					     mts_rd(p, MTS_REG_RX_RING_CUR),
++					     (unsigned long long)p->rx_ring_dma,
++					     p->rx_head);
++			mts_rx_rebuild(p);
++		} else if (!test_and_set_bit(MTS_ST_RX_EMPTY_MASKED, &p->state)) {
++			net_warn_ratelimited("%s: masking stuck RX_EMPTY interrupt\n",
++					     netdev_name(p->netdev));
++			mts_wr(p, MTS_REG_ISR, MTS_ISR_RX_EMPTY);
++		}
++	}
+ 
+ 	if (rx_done >= budget)
+ 		return budget;
+@@ -500,9 +556,10 @@ static int mts_poll(struct napi_struct *napi, int budget)
+ 		p->coal_on = false;
+ 		mts_wr(p, MTS_REG_ISR, MTS_ISR_TIMER);
+ 	}
+-	mts_wr(p, MTS_REG_IMR, MTS_IMR_NORMAL);
++	imr = mts_imr_normal(p);
++	mts_wr(p, MTS_REG_IMR, imr);
+ 
+-	isr = mts_rd(p, MTS_REG_ISR) & ~(MTS_IMR_NORMAL | MTS_ISR_TIMER);
++	isr = mts_rd(p, MTS_REG_ISR) & ~(imr | MTS_ISR_TIMER);
+ 	if (isr) {
+ 		mts_wr(p, MTS_REG_ISR, isr);
+ 		mts_handle_status(p, isr);
+@@ -518,11 +575,13 @@ static int mts_poll(struct napi_struct *napi, int budget)
+ static irqreturn_t mts_isr(int irq, void *data)
+ {
+ 	struct mts_priv *p = data;
++	u32 imr = mts_imr_normal(p);
+ 	u32 status = mts_rd(p, MTS_REG_ISR);
+ 
+-	if (!(status & ~MTS_IMR_NORMAL))
++	if (!(status & ~imr))
+ 		return IRQ_NONE;
+ 
++	status &= ~imr;
+ 	mts_wr(p, MTS_REG_ISR, status);
+ 	mts_handle_status(p, status);
+ 
+@@ -545,6 +604,7 @@ static int mts_open(struct net_device *dev)
+ 
+ 	p->link_up = false;
+ 	p->state = 0;
++	p->rx_empty_stalls = 0;
+ 	netif_carrier_off(dev);
+ 
+ 	mts_init_hw(p);
+@@ -570,10 +630,34 @@ static int mts_stop(struct net_device *dev)
+ 	cancel_delayed_work_sync(&p->link_poll);
+ 	napi_disable(&p->napi);
+ 	mts_stop_dma(p);
++	mts_wr(p, MTS_REG_RX_EN, 0);
++	mts_wr(p, MTS_REG_ISR, mts_rd(p, MTS_REG_ISR));
+ 	free_irq(p->irq, p);
+ 	return 0;
+ }
+ 
++static void mts_shutdown(struct pci_dev *pdev)
++{
++	struct net_device *netdev = pci_get_drvdata(pdev);
++	struct mts_priv *p;
++
++	if (!netdev)
++		return;
++	p = netdev_priv(netdev);
++
++	rtnl_lock();
++	if (netif_running(netdev)) {
++		dev_close(netdev);
++		netif_device_detach(netdev);
++	} else {
++		netif_device_detach(netdev);
++		mts_stop_dma(p);
++		mts_wr(p, MTS_REG_RX_EN, 0);
++		mts_wr(p, MTS_REG_ISR, mts_rd(p, MTS_REG_ISR));
++	}
++	rtnl_unlock();
++}
++
+ static void mts_tx_timeout(struct net_device *dev, unsigned int txqueue)
+ {
+ 	struct mts_priv *p = netdev_priv(dev);
+@@ -625,6 +709,10 @@ static int mts_probe(struct pci_dev *pdev, const struct pci_device_id *id)
+ 	if (IS_ERR(p->base))
+ 		return PTR_ERR(p->base);
+ 
++	mts_stop_dma(p);
++	mts_wr(p, MTS_REG_RX_EN, 0);
++	mts_wr(p, MTS_REG_ISR, mts_rd(p, MTS_REG_ISR));
++
+ 	pci_set_master(pdev);
+ 
+ 	ret = dma_set_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(32));
+@@ -704,6 +792,7 @@ static struct pci_driver mts_driver = {
+ 	.id_table	= mts_pci_tbl,
+ 	.probe		= mts_probe,
+ 	.remove		= mts_remove,
++	.shutdown	= mts_shutdown,
+ };
+ module_pci_driver(mts_driver);
+ 

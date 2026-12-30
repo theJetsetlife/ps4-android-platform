@@ -158,7 +158,11 @@ PRODUCT_PACKAGES += \
     wificond
 
 # Enable standard desktop Bluetooth profiles (HID host for DualShock 4 / mice /
-# keyboards, A2DP source + AVRCP for audio, GATT/BLE, HFP, OPP, PAN, BAS).
+# keyboards, A2DP source + AVRCP for audio, GATT/BLE, OPP, PAN, BAS).
+# HFP AG is disabled by default because the PS4 Slim/Pro MT7668 SDIO combo
+# controller routes SCO to unwired PCM/I2S pins and does not carry HCI SCO
+# packets over SDIO; leaving HFP AG enabled causes VoIP calls without a USB mic
+# to hijack BT headphones onto a silent SCO link and drop A2DP stereo output.
 PRODUCT_PRODUCT_PROPERTIES += \
     bluetooth.device.class_of_device=108,1,4 \
     bluetooth.hfp.software_datapath.enabled=true \
@@ -166,12 +170,13 @@ PRODUCT_PRODUCT_PROPERTIES += \
     bluetooth.profile.avrcp.target.enabled=true \
     bluetooth.profile.bas.client.enabled=true \
     bluetooth.profile.gatt.enabled=true \
-    bluetooth.profile.hfp.ag.enabled=true \
+    bluetooth.profile.hfp.ag.enabled=false \
     bluetooth.profile.hid.device.enabled=true \
     bluetooth.profile.hid.host.enabled=true \
     bluetooth.profile.opp.enabled=true \
     bluetooth.profile.pan.nap.enabled=true \
     bluetooth.profile.pan.panu.enabled=true \
+    bluetooth.sco.disable_enhanced_connection=true \
     bluetooth.sco.managed_by_audio=true \
     ro.bluetooth.a2dp_offload.supported=false
 
@@ -403,8 +408,8 @@ endif
 # tools/stage_ruby_apps.py installs Ruby's preinstalled apps, features and
 # their permission files.
 ifneq ($(wildcard vendor/sony/ps4/ruby-apps/Android.bp),)
-ifneq ($(shell cd vendor/sony/ps4/ruby-apps && sha256sum -c 17068098-apps.sha256 >/dev/null && echo verified),verified)
-$(error Missing or altered Ruby 17068098 apps)
+ifneq ($(shell cmp -s device/sony/ps4/ruby/apps/17068098-apps.sha256 vendor/sony/ps4/ruby-apps/17068098-apps.sha256 && cd vendor/sony/ps4/ruby-apps && sha256sum -c 17068098-apps.sha256 >/dev/null && echo verified),verified)
+$(error Missing, stale, or altered Ruby 17068098 apps; re-run tools/stage_ruby_apps.py)
 endif
 $(call inherit-product, vendor/sony/ps4/ruby-apps/apps.mk)
 endif

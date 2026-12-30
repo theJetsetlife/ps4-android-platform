@@ -31,6 +31,11 @@ Product 36 (superseding `ruby-37-launch.patch`) via `./reproduce/product38/apply
 - [ruby-desktop-clipdata-and-user-switcher.patch](ruby-desktop-clipdata-and-user-switcher.patch) (`frameworks/base`):
   add `ClipData`/`ClipDescription.containsContentUri()` and `UserProperties.getShowInUserSwitcher()`
   (`UserTypeFactory`) required by Ruby Desktop Launcher and SystemUI user switcher.
+- [ps4-desktop-keyboard-shortcuts.patch](ps4-desktop-keyboard-shortcuts.patch) (`frameworks/base`):
+  wire standard PC/desktop hotkeys in `InputGestureManager` (`Alt+F4` close window,
+  `Ctrl+Shift+Esc` and `Meta+Shift+Esc` Task Manager, `Meta+Left/Right/Up/Down` window
+  snap/maximize/minimize, `Meta+Ctrl+T` Linux Terminal) and bind `bookmarks.xml`
+  `Meta+E/C/P/F` directly to Gmail, Google Calendar, Google Contacts, and Google Files.
 - [ps4-terminal-default-enabled.patch](ps4-terminal-default-enabled.patch) (`packages/modules/Virtualization`):
   set `android:enabled="true"` in `VmTerminalApp` so Linux Terminal appears in the
   app drawer out of the box.
@@ -40,6 +45,20 @@ Product 36 (superseding `ruby-37-launch.patch`) via `./reproduce/product38/apply
   Output streams that resolve to the default device also stay on `{0, 3}`: the PS4
   codec has no device 0, and opening it during a brief HDMI disconnect (display
   off/on) left the stream in `ERROR`, silencing audio until the HAL restarted.
+- [audiopolicy-voip-a2dp-independent-mic.patch](audiopolicy-voip-a2dp-independent-mic.patch) (`frameworks/av`):
+  keep `AUDIO_DEVICE_OUT_BLUETOOTH_A2DP` available during `AUDIO_MODE_IN_COMMUNICATION`
+  when Bluetooth SCO is inactive and no SCO microphone is selected (including when a
+  USB webcam/desktop mic is active or unplugged), so desktop VoIP apps like Discord
+  keep voice output on stereo Bluetooth headphones instead of falling back to TV HDMI.
+- [audio-aidl-bt-amsco-hfp-fix.patch](audio-aidl-bt-amsco-hfp-fix.patch) (`hardware/interfaces`):
+  leave `Bluetooth::mScoConfig.isEnabled` unset (`std::nullopt`) until an explicit
+  `BT_SCO=on/off` arrives so `HeadsetStateMachine` parameter updates under
+  `bluetooth.sco.managed_by_audio=true` (AMSCO) do not suspend and disable
+  `HFP_SOFTWARE_ENCODING_DATAPATH` speaker output, treat `DevicePortProxy::standby()`
+  on already-`STANDBY`/`STARTED`/`STARTING` streams as a no-op, and lower
+  `DevicePortProxy` `kMaxWaitingTimeMs` from 4500 ms to 1500 ms with a clean
+  `STANDBY` fallback on `STARTING` timeout so stalled SCO starts cannot trigger
+  `audioserver`'s 5 s `TimeCheck` watchdog crash.
 - [bluetooth-mt7668-sniff-subrating.patch](bluetooth-mt7668-sniff-subrating.patch) (`packages/modules/Bluetooth`):
   synthesize `CommandComplete` when MediaTek MT7668 (`btmtksdio`) responds to
   `HCI_Sniff_Subrating (0x0811)` with `CommandStatus`, preventing GD HCI fatal aborts.

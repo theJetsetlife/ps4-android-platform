@@ -1,0 +1,3 @@
+# Run Ruby's vendor desktop serviceability provider in its dedicated vendor app
+# domain so Task Manager can query CPU/RAM stats without widening system_app.
+user=system domain=serviceability seinfo=platform name=vendor.google.desktop.serviceability levelFrom=user

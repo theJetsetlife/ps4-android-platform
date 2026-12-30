@@ -27,4 +27,8 @@
     <bool name="config_letterboxIsRestartDialogEnabled">true</bool>
     <bool name="config_removeStatusBarInputLayer">false</bool>
     <dimen name="lock_icon_padding">24px</dimen>
+    <!-- Route screenshots to Ruby's Backpack viewer editor and status bar assistant to Google. -->
+    <string name="config_preferredScreenshotEditor" translatable="false">com.google.android.desktop.backpack.client/.app.screenshot_edit</string>
+    <string name="config_screenshotEditor" translatable="false">com.google.android.desktop.backpack.client/.app.screenshot_edit</string>
+    <string name="config_statusBarAssistantPackage" translatable="false">com.google.android.googlequicksearchbox</string>
 </resources>

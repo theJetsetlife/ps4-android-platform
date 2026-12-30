@@ -1,0 +1,8 @@
+# Declared in packages/apps/Launcher3/aconfig/launcher.aconfig
+# Enables desktop taskbar icon clicks (click-to-minimize and multi-window picking).
+flag_value {
+  package: "com.android.launcher3"
+  name: "enable_taskbar_icon_desktop_clicks"
+  state: ENABLED
+  permission: READ_ONLY
+}

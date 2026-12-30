@@ -1,0 +1,122 @@
+diff --git a/core/res/res/xml/bookmarks.xml b/core/res/res/xml/bookmarks.xml
+index 0812e6b9dd53..96dfc2fe84e9 100644
+--- a/core/res/res/xml/bookmarks.xml
++++ b/core/res/res/xml/bookmarks.xml
+@@ -33,15 +33,18 @@
+         androidprv:keycode="KEYCODE_B"
+         androidprv:modifierState="META" />
+     <bookmark
+-        category="android.intent.category.APP_CONTACTS"
++        package="com.google.android.contacts"
++        class="com.android.contacts.activities.PeopleActivity"
+         androidprv:keycode="KEYCODE_P"
+         androidprv:modifierState="META" />
+     <bookmark
+-        category="android.intent.category.APP_EMAIL"
++        package="com.google.android.gm"
++        class="com.google.android.apps.gmail.twa.TwaActivity"
+         androidprv:keycode="KEYCODE_E"
+         androidprv:modifierState="META" />
+     <bookmark
+-        category="android.intent.category.APP_CALENDAR"
++        package="com.google.android.calendar"
++        class="com.android.calendar.AllInOneActivity"
+         androidprv:keycode="KEYCODE_C"
+         androidprv:modifierState="META" />
+     <bookmark
+@@ -53,7 +56,8 @@
+         androidprv:keycode="KEYCODE_U"
+         androidprv:modifierState="META" />
+     <bookmark
+-        category="android.intent.category.APP_FILES"
++        package="com.google.android.apps.nbu.files"
++        class="com.google.android.apps.nbu.files.home.HomeActivity"
+         androidprv:keycode="KEYCODE_F"
+         androidprv:modifierState="META" />
+ </bookmarks>
+diff --git a/services/core/java/com/android/server/input/InputGestureManager.java b/services/core/java/com/android/server/input/InputGestureManager.java
+index 2ba274515a8e..5a7225f09c42 100644
+--- a/services/core/java/com/android/server/input/InputGestureManager.java
++++ b/services/core/java/com/android/server/input/InputGestureManager.java
+@@ -34,6 +34,7 @@ import android.annotation.Nullable;
+ import android.annotation.UserIdInt;
+ import android.app.role.RoleManager;
+ import android.content.Context;
++import android.hardware.input.AppLaunchData;
+ import android.hardware.input.InputGestureData;
+ import android.hardware.input.InputManager;
+ import android.hardware.input.KeyGestureEvent;
+@@ -176,8 +177,53 @@ final class InputGestureManager {
+                 createKeyGesture(
+                         KeyEvent.KEYCODE_DPAD_LEFT,
+                         KeyEvent.META_META_ON,
+-                        KeyGestureEvent.KEY_GESTURE_TYPE_BACK,
+-                        /* allowCaptureByFocusedWindow = */true
++                        KeyGestureEvent.KEY_GESTURE_TYPE_SNAP_LEFT_FREEFORM_WINDOW,
++                        /* allowCaptureByFocusedWindow = */false
++                ),
++                createKeyGesture(
++                        KeyEvent.KEYCODE_DPAD_RIGHT,
++                        KeyEvent.META_META_ON,
++                        KeyGestureEvent.KEY_GESTURE_TYPE_SNAP_RIGHT_FREEFORM_WINDOW,
++                        /* allowCaptureByFocusedWindow = */false
++                ),
++                createKeyGesture(
++                        KeyEvent.KEYCODE_DPAD_UP,
++                        KeyEvent.META_META_ON,
++                        KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MAXIMIZE_FREEFORM_WINDOW,
++                        /* allowCaptureByFocusedWindow = */false
++                ),
++                createKeyGesture(
++                        KeyEvent.KEYCODE_DPAD_DOWN,
++                        KeyEvent.META_META_ON,
++                        KeyGestureEvent.KEY_GESTURE_TYPE_MINIMIZE_FREEFORM_WINDOW,
++                        /* allowCaptureByFocusedWindow = */false
++                ),
++                createKeyGesture(
++                        KeyEvent.KEYCODE_F4,
++                        KeyEvent.META_ALT_ON,
++                        KeyGestureEvent.KEY_GESTURE_TYPE_QUIT_FOCUSED_DESKTOP_TASK,
++                        /* allowCaptureByFocusedWindow = */false
++                ),
++                createAppLaunchGesture(
++                        KeyEvent.KEYCODE_ESCAPE,
++                        KeyEvent.META_CTRL_ON | KeyEvent.META_SHIFT_ON,
++                        "com.google.android.factory.taskmanager",
++                        "com.google.android.factory.taskmanager.MainActivity",
++                        /* allowCaptureByFocusedWindow = */false
++                ),
++                createAppLaunchGesture(
++                        KeyEvent.KEYCODE_ESCAPE,
++                        KeyEvent.META_META_ON | KeyEvent.META_SHIFT_ON,
++                        "com.google.android.factory.taskmanager",
++                        "com.google.android.factory.taskmanager.MainActivity",
++                        /* allowCaptureByFocusedWindow = */false
++                ),
++                createAppLaunchGesture(
++                        KeyEvent.KEYCODE_T,
++                        KeyEvent.META_META_ON | KeyEvent.META_CTRL_ON,
++                        "com.android.virtualization.terminal",
++                        "com.android.virtualization.terminal.LauncherActivity",
++                        /* allowCaptureByFocusedWindow = */false
+                 ),
+                 createKeyGesture(
+                         KeyEvent.KEYCODE_DPAD_LEFT,
+@@ -582,6 +628,17 @@ final class InputGestureManager {
+                 .build();
+     }
+ 
++    private static InputGestureData createAppLaunchGesture(int keycode, int modifierState,
++            String packageName, String className, boolean allowCaptureByFocusedWindow) {
++        return new InputGestureData.Builder()
++                .setTrigger(createKeyTrigger(keycode, modifierState))
++                .setKeyGestureType(KeyGestureEvent.KEY_GESTURE_TYPE_LAUNCH_APPLICATION)
++                .setAppLaunchData(AppLaunchData.createLaunchDataForComponent(
++                        packageName, className))
++                .setAllowCaptureByFocusedWindow(allowCaptureByFocusedWindow)
++                .build();
++    }
++
+     private static boolean isKeyAllowedForCustomGesture(int keyCode) {
+         // Don't allow system keys that are always (or conditionally) consumed in
+         // interceptKeyBeforeQueueing, to be used for custom input gesture.

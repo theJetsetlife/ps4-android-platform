@@ -32,4 +32,9 @@
         <deny-permission name="android.permission.SUBSTITUTE_NOTIFICATION_APP_NAME" />
         <deny-permission name="android.permission.WRITE_APN_SETTINGS" />
     </privapp-permissions>
+
+    <privapp-permissions package="com.google.android.factory.taskmanager">
+        <permission name="android.permission.FORCE_STOP_APPLICATION" />
+        <permission name="android.permission.INTERACT_ACROSS_USERS_FULL" />
+    </privapp-permissions>
 </permissions>
