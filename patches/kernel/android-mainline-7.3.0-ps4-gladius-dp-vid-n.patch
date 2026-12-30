@@ -1,0 +1,57 @@
+PS4 Pro (Gladius): measure the DP Mvid/Nvid ratio over 0x80000 link symbols.
+With ATOMBIOS's 0x8000 the ratio varies by about 60 ppm, and the 4K picture
+settles 384 pixels to the left within a minute.
+
+diff --git a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
+index 55a8f3372..230fed2ff 100644
+--- a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
+@@ -1915,6 +1915,39 @@ void dce_v8_0_ps4_dp_audio_dpms(struct drm_encoder *encoder, bool enable)
+ 	}
+ }
+ 
++/*
++ * The DP encoder measures the Mvid/Nvid ratio over Nvid link symbols, and the
++ * HDMI bridge appears to rebuild its pixel clock from that ratio. ATOMBIOS
++ * leaves Nvid at 0x8000: on Gladius the measured ratio then varies by about
++ * 60 ppm, and at 4K the picture tears and settles 384 pixels to the left within
++ * a minute. Measuring over 0x80000 symbols brings the variation down to 2 ppm.
++ */
++#define GLADIUS_DP_VID_N	0x80000
++
++static void dce_v8_0_gladius_dp_set_vid_n(struct amdgpu_device *adev,
++					  struct drm_encoder *encoder, u32 offset)
++{
++	struct drm_connector *connector = amdgpu_get_connector_for_encoder(encoder);
++	struct amdgpu_connector_atom_dig *dig_connector;
++	const u32 n = GLADIUS_DP_VID_N;
++	u32 m;
++
++	if (adev->asic_type != CHIP_GLADIUS || !connector)
++		return;
++	dig_connector = to_amdgpu_connector(connector)->con_priv;
++	if (!dig_connector || !dig_connector->dp_clock)
++		return;
++	m = div_u64((u64)n * to_amdgpu_encoder(encoder)->pixel_clock,
++		    dig_connector->dp_clock);
++
++	WREG32_AND(mmDP_VID_TIMING + offset, ~DP_VID_TIMING__DP_VID_M_N_GEN_EN_MASK);
++	WREG32(mmDP_VID_N + offset, n);
++	WREG32(mmDP_VID_M + offset, m);
++	WREG32_OR(mmDP_VID_TIMING + offset, DP_VID_TIMING__DP_VID_M_N_GEN_EN_MASK);
++	dev_info(adev->dev, "Gladius DP Mvid/Nvid start %u/%u, link %u kHz\n",
++		 m, n, dig_connector->dp_clock);
++}
++
+ void dce_v8_0_ps4_dp_stream_resync(struct drm_encoder *encoder,
+ 				   void (*fifo_reset)(void *), void *ctx)
+ {
+@@ -1955,6 +1988,8 @@ void dce_v8_0_ps4_dp_stream_resync(struct drm_encoder *encoder,
+ 	if (fifo_reset)
+ 		fifo_reset(ctx);
+ 
++	dce_v8_0_gladius_dp_set_vid_n(adev, encoder, offset);
++
+ 	/* AMD DCE8 dp_unblank: start DIG front-end, release steer FIFO reset,
+ 	 * wait 100us for clock recovery, and re-enable DP video at VBLANK.
+ 	 */

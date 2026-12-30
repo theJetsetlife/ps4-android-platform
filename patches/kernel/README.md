@@ -157,7 +157,13 @@ open hardware checks.
 27. [android-mainline-7.3.0-ps4-gladius-shader-power-up.patch](android-mainline-7.3.0-ps4-gladius-shader-power-up.patch)
     PS4 Pro: power up the shader units that Orbis leaves off, and keep the TCP steering that Orbis programmed.
 28. [android-mainline-7.3.0-ps4-gladius-dp-pixel-clock.patch](android-mainline-7.3.0-ps4-gladius-dp-pixel-clock.patch)
-    PS4 Pro: program the DP pixel clock for the real DPREFCLK. ATOMBIOS assumes a clock 0.24% higher, so the 4K picture wrapped.
+    PS4 Pro: program the DP pixel clock for the real DPREFCLK. ATOMBIOS assumes a clock 0.24% higher.
+29. [android-mainline-7.3.0-ps4-gladius-dp-vid-n.patch](android-mainline-7.3.0-ps4-gladius-dp-vid-n.patch)
+    PS4 Pro: measure the DP Mvid/Nvid ratio over `0x80000` link symbols instead of `0x8000`. This cures the 4K picture that settled 384 px to the left.
+30. [android-mainline-7.3.0-ps4-kexec-ahci-ports.patch](android-mainline-7.3.0-ps4-kexec-ahci-ports.patch)
+    Stop the AHCI ports that share the xHCI PCI function at shutdown. Present in one working restart on the PS4 Pro; no fault has been traced to its absence.
+31. [android-mainline-7.3.0-ps4-kexec-display-idle.patch](android-mainline-7.3.0-ps4-kexec-display-idle.patch)
+    Before a kexec, wait for a running mode set and block new ones. Tested in four normal restarts in a row on the PS4 Pro.
 
 ## Historical ACK 6.18.21 series (Products 35–37)
 

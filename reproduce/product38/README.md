@@ -9,7 +9,7 @@ SELinux MLS policies, and default-enabled AVF Linux Terminal.
 ## Applying Product 38 patches
 
 Use the [replay wrapper](../README.md) with argument `38` (which now invokes
-[kernel.sh](kernel.sh) to reconstruct and compile Linux `7.3.0` `#51` directly
+[kernel.sh](kernel.sh) to reconstruct and compile Linux `7.3.0` `#54` directly
 from public `android-mainline` commit `f560422e05b78b2bd66b55ff70e3a4de104e0c65`
 plus [mainline-7.3-ps4-base.patch.xz](mainline-7.3-ps4-base.patch.xz),
 [kernel-series.txt](kernel-series.txt), and [firmware.sha256](firmware.sha256)),
@@ -23,7 +23,7 @@ or apply [apply.sh](apply.sh) to a Product 36 staged AOSP checkout (superseding
 
 All patch checksums are locked in [patches.sha256](patches.sha256) and checked
 by `python3 -B reproduce/check.py` (pass `--mainline "$MAINLINE_REPO"` to
-verify exact Kernel `#51` source tree hash `bb29e1fa83035cd29335063cc6ce85118d95673e`).
+verify exact Kernel `#54` source tree hash `3db0a9b7f96ee595577c351d6ae9e8bf3774f9a3`).
 
 ## Android 17 patch stack
 
@@ -131,11 +131,14 @@ Kernel `#42` and `#43` (`ps4.r5.3.1`) add patches 23–24 (plus read-only
 23. `patches/kernel/android-mainline-7.3.0-ps4-kexec-sdio-wlan.patch`
 24. `patches/kernel/android-mainline-7.3.0-ps4-kexec-sky2-no-carrier.patch`
 
-Kernels `#44` to `#51` (`ps4.r5.5`) add patches 25–28:
+Kernels `#44` to `#54` (`ps4.r5.5`) add patches 25–31:
 
 25. `patches/kernel/android-mainline-7.3.0-ps4-mts-baikal-kexec-rx-storm.patch`
 26. `patches/kernel/android-mainline-7.3.0-ps4-restart-to-orbis.patch`
 27. `patches/kernel/android-mainline-7.3.0-ps4-gladius-shader-power-up.patch`
 28. `patches/kernel/android-mainline-7.3.0-ps4-gladius-dp-pixel-clock.patch`
+29. `patches/kernel/android-mainline-7.3.0-ps4-gladius-dp-vid-n.patch`
+30. `patches/kernel/android-mainline-7.3.0-ps4-kexec-ahci-ports.patch`
+31. `patches/kernel/android-mainline-7.3.0-ps4-kexec-display-idle.patch`
 
 See [the build and test procedure](../../docs/WIFI-BRINGUP.md).

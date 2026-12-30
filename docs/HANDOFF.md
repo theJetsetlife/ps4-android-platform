@@ -29,10 +29,11 @@
 
 - **Merged from the dev channel (`ps4.r5.4.4-dev.20261230`):** the Reboot to Orbis OS app, the `1orbis` request in `ps4-abl-kexec`, and the kernel's `orbis` restart. Physically validated on the Slim.
 - **PS4 Pro (Belize, Gladius):** the shader power-up is boot-tested from kernel `#47` on. Without it, a cold boot from the Orbis home screen hangs every shader.
-- **PS4 Pro 4K picture:** ATOMBIOS assumes a DPREFCLK 0.24% above the real one, so the picture wrapped at the right edge. The corrected clock, set live on kernel `#50`, kept a 4K30 picture clean. Kernel `#51` sets it at each mode change. It is built, but not boot-tested. 4K60 is not tested with the correction.
+- **PS4 Pro 4K picture (fixed in `#53`, 4K30):** the picture settled 384 px too far left, with a strip repeated at the right edge. The DP encoder measured the Mvid/Nvid ratio over `0x8000` link symbols, and the result varied by about 60 ppm. Over `0x80000` symbols it varies by 2 ppm. On one kernel, switching the setting back brought the fault back within 12 seconds, and restoring it cured it. `#53` held a correct picture for 13 minutes on a capture card, and a TV shows it correctly too. 4K60 is not tested.
+- **PS4 Pro restart (fixed in `#54`):** two of the first three recorded Android-to-Android restarts ended with the console powered off. Restoring the text console sets the display mode again, and that was still running when the devices were shut down. Kernel `#54` waits for it. Four normal restarts in a row brought Android back in about 40 seconds each; the kernel log shows it waited about 0.3 seconds. A restart from `#53` with the display already idle worked as well. Netconsole loses the last lines before the jump, so it cannot show exactly where the power-offs happened.
 - **System update:** the endpoint button is removed (implemented, not built).
 - **Reproduction:** `apply.sh` and `kernel-series.txt` now include the r5.4 patches they missed.
-- **Next:** boot-test `#51` on the Pro, stage it in `prebuilt-7.3` (which still holds `#45`), then build Android.
+- **Next:** test `#54` on the Slim and the Fat, stage it in `prebuilt-7.3` (which still holds `#45`), then build Android.
 
 #### Queued for `ps4.r5.5` (Major Gaming, Hardware & UX Release)
 

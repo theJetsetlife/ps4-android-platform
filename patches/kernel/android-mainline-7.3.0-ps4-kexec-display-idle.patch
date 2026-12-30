@@ -1,0 +1,69 @@
+ps4_bridge: before a kexec, wait for a running mode set and block new ones.
+Restoring the text console takes over a second and overlapped the shutdown.
+
+diff --git a/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c b/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
+index 3422f3c4d..163efc24c 100644
+--- a/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
++++ b/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
+@@ -40,6 +40,7 @@
+ 
+ #include <drm/drm_bridge.h>
+ #include <drm/drm_encoder.h>
++#include <drm/drm_modeset_lock.h>
+ 
+ #include <linux/err.h>
+ #include <linux/extcon-provider.h>
+@@ -48,6 +49,8 @@
+ #include <linux/delay.h>
+ #include <linux/i2c.h>
+ #include <linux/i2c-algo-bit.h>
++#include <linux/kexec.h>
++#include <linux/reboot.h>
+ 
+ #include "amdgpu.h"
+ #include "amdgpu_i2c.h"
+@@ -1757,6 +1760,34 @@ static struct drm_bridge_funcs ps4_bridge_funcs = {
+ 	.atomic_destroy_state = drm_atomic_helper_bridge_destroy_state,
+ };
+ 
++/*
++ * When Android restarts, init kills the compositor. Its last DRM file closes,
++ * and the kernel restores the text console with a full mode set, which takes
++ * over a second here because the bridge is programmed through Syscon. The
++ * restart does not wait for that and shuts the hardware down under it.
++ *
++ * Before any device is shut down for a kexec, wait for the mode set and keep
++ * the locks, so that no other one can start. They are never released: the next
++ * kernel sets its own mode.
++ */
++static int ps4_bridge_reboot_notify(struct notifier_block *nb,
++				    unsigned long action, void *data)
++{
++	ktime_t start = ktime_get();
++
++	if (!kexec_in_progress || !g_bridge)
++		return NOTIFY_DONE;
++
++	drm_modeset_lock_all(g_bridge->connector->dev);
++	DRM_INFO("ps4_bridge: display idle for the restart after %lld ms\n",
++		 ktime_ms_delta(ktime_get(), start));
++	return NOTIFY_OK;
++}
++
++static struct notifier_block ps4_bridge_reboot_nb = {
++	.notifier_call = ps4_bridge_reboot_notify,
++};
++
+ int ps4_bridge_register(struct drm_connector *connector,
+ 			     struct drm_encoder *encoder)
+ {
+@@ -1813,5 +1844,9 @@ int ps4_bridge_register(struct drm_connector *connector,
+ 	}
+ 	ps4_bridge_events_start(dev, mn_bridge);
+ 
++	ret = devm_register_reboot_notifier(dev, &ps4_bridge_reboot_nb);
++	if (ret)
++		DRM_WARN("ps4_bridge: no reboot notifier: %d\n", ret);
++
+ 	return 0;
+ }

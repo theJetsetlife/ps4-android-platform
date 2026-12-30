@@ -1,11 +1,11 @@
 PS4 Pro (Gladius): program the DP pixel clock for the real, down-spread DPREFCLK.
-ATOMBIOS assumes the nominal clock, so 4K ran 0.24% slow and the picture wrapped.
+ATOMBIOS assumes the nominal clock, so 4K ran 0.24% slow.
 
 diff --git a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
-index 506dfbeb6..e5f4fc190 100644
+index 506dfbeb6..55a8f3372 100644
 --- a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
 +++ b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
-@@ -2778,6 +2778,52 @@ static void dce_v8_0_crtc_disable(struct drm_crtc *crtc)
+@@ -2778,6 +2778,52 @@ done:
  	amdgpu_crtc->connector = NULL;
  }
  
@@ -13,8 +13,8 @@ index 506dfbeb6..e5f4fc190 100644
 +/*
 + * The Gladius ATOMBIOS programs the DP pixel clock DTO for the nominal DPREFCLK
 + * (3.2 GHz / divider), but the clock is down-spread and really runs about 0.24%
-+ * slower. The pixel clock is then 0.24% slow, and at 4K the HDMI picture wraps
-+ * around after some seconds. Program the DTO for the real DPREFCLK instead.
++ * slower. The pixel clock is then 0.24% slow. Program the DTO for the real
++ * DPREFCLK instead.
 + */
 +static void dce_v8_0_gladius_fix_dp_dto(struct amdgpu_device *adev,
 +					struct amdgpu_crtc *amdgpu_crtc, u32 clock)

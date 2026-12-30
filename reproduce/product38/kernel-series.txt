@@ -26,3 +26,6 @@ android-mainline-7.3.0-ps4-mts-baikal-kexec-rx-storm.patch
 android-mainline-7.3.0-ps4-restart-to-orbis.patch
 android-mainline-7.3.0-ps4-gladius-shader-power-up.patch
 android-mainline-7.3.0-ps4-gladius-dp-pixel-clock.patch
+android-mainline-7.3.0-ps4-gladius-dp-vid-n.patch
+android-mainline-7.3.0-ps4-kexec-ahci-ports.patch
+android-mainline-7.3.0-ps4-kexec-display-idle.patch

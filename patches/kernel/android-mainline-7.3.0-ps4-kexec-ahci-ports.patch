@@ -1,0 +1,45 @@
+xhci-aeolia: stop the AHCI ports at shutdown, as ata_pci_shutdown_one() does.
+On Belize and Baikal the AHCI controller shares the xHCI PCI function.
+
+diff --git a/drivers/usb/host/xhci-aeolia.c b/drivers/usb/host/xhci-aeolia.c
+index f339caa14..46a1931af 100644
+--- a/drivers/usb/host/xhci-aeolia.c
++++ b/drivers/usb/host/xhci-aeolia.c
+@@ -547,6 +547,27 @@ static void xhci_aeolia_remove(struct pci_dev *dev)
+ 	pci_disable_device(dev);
+ }
+ 
++/*
++ * On Belize and Baikal the AHCI controller shares this PCI function. Stop its
++ * ports as ata_pci_shutdown_one() does for a separate controller: without
++ * this, a kexec leaves the port DMA engines pointing at the old kernel's
++ * memory.
++ */
++static void aeolia_ahci_shutdown(struct ata_host *host)
++{
++	unsigned int i;
++
++	for (i = 0; i < host->n_ports; i++) {
++		struct ata_port *ap = host->ports[i];
++
++		ap->pflags |= ATA_PFLAG_FROZEN;
++		if (ap->ops->freeze)
++			ap->ops->freeze(ap);
++		if (ap->ops->port_stop)
++			ap->ops->port_stop(ap);
++	}
++}
++
+ static void xhci_hcd_pci_shutdown(struct pci_dev *dev)
+ {
+ 	struct aeolia_xhci *axhci;
+@@ -571,6 +592,9 @@ static void xhci_hcd_pci_shutdown(struct pci_dev *dev)
+ 		    usb_hcd_is_primary_hcd(hcd) && hcd->irq > 0)
+ 			free_irq(hcd->irq, hcd);
+ 	}
++
++	if (axhci->host)
++		aeolia_ahci_shutdown(axhci->host);
+ }
+ 
+ static const struct pci_device_id pci_ids[] = {
