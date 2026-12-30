@@ -27,6 +27,7 @@ import struct
 import subprocess
 import sys
 import time
+from time import sleep
 from typing import BinaryIO
 import urllib.error
 import urllib.request
@@ -1103,16 +1104,30 @@ def interactive_select_userdata_gib(max_gib: int) -> int:
         print(f"Please choose a menu option or a whole number between {MIN_USERDATA_GIB} and {max_gib}.")
 
 
+def _windows_require_admin_and_hold(action: str) -> None:
+    print("\n" + "=" * 68)
+    print("  ADMINISTRATOR PRIVILEGES REQUIRED ON WINDOWS")
+    print("=" * 68)
+    print(f"  Windows requires Administrator permissions to {action}.")
+    print("  Right-click PowerShell or Windows Terminal -> 'Run as administrator',")
+    print("  then re-run:")
+    print("    py -3 " + " ".join(sys.argv))
+    print("=" * 68, flush=True)
+    sleep(8)
+    try:
+        if sys.stdin and sys.stdin.isatty():
+            input("\nPress Enter to close...")
+    except EOFError:
+        pass
+    sys.exit(1)
+
+
 def check_privileges_for_device() -> None:
     sys_name = platform.system().lower()
     if sys_name in ("linux", "darwin") and hasattr(os, "geteuid") and os.geteuid() != 0:
         sys.exit("Root privileges are required to flash a physical SSD. Re-run with: sudo python3 " + " ".join(sys.argv))
     if sys_name == "windows" and not _windows_is_admin():
-        sys.exit(
-            "Administrator privileges are required to flash a physical SSD on Windows.\n"
-            "Right-click PowerShell or Windows Terminal -> 'Run as administrator', then re-run:\n"
-            "  py -3 " + " ".join(sys.argv)
-        )
+        _windows_require_admin_and_hold("flash a physical SSD")
 
 
 def main() -> None:
@@ -1143,10 +1158,7 @@ def main() -> None:
 
     if args.list_drives:
         if platform.system().lower() == "windows" and not _windows_is_admin():
-            sys.exit(
-                "Administrator privileges are required to list physical drives on Windows.\n"
-                "Right-click PowerShell or Windows Terminal -> 'Run as administrator'."
-            )
+            _windows_require_admin_and_hold("list physical drives")
         drives = detect_drives()
         safe = [d for d in drives if not d.is_system]
         print("Detected drives:")
