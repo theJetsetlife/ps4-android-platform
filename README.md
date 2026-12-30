@@ -13,8 +13,9 @@ PS4 Android Platform turns a PlayStation 4 into a full hardware-accelerated Andr
 1. **Flash an external USB SSD** using the step-by-step [Flashing Guide](FLASHING-README.md) and the cross-platform [Python SSD Flasher](tools/flash_ps4_ssd.py).
 2. **Send the matching bootloader payload (`googlebook-loader.elf`)** from Orbis OS (via nexHEN / `elfldr` on port `9021`).
 3. **Stay updated over-the-air:** Once booted, install future updates right from **Settings → System → System update** — A/B slots and `update_verifier` keep your previous working slot safe automatically.
+4. **If using a capture card be sure to disable HDCP as Video Output will possible be broken or buggy for now.
 
-> **Note:** PS4 USB ports are host-only, so `adb` and `fastboot` run over Ethernet or Wi-Fi rather than a USB cable.
+> **Note:** PS4 USB ports are host-only, so `adb` and `fastboot` run over Ethernet or Wi-Fi rather than a USB cable. Be sure to only use NextHen rather than GoldenHen as NextHen has various payload calls required for this operating system to work properly. 
 
 ---
 
