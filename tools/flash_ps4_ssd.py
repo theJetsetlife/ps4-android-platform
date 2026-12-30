@@ -651,13 +651,23 @@ def _windows_powershell_exe() -> str:
     return shutil.which("powershell") or shutil.which("pwsh") or "powershell"
 
 
+def _is_windows() -> bool:
+    return os.name == "nt" or platform.system().lower().startswith(("windows", "mingw", "msys"))
+
+
 def _windows_is_admin() -> bool:
-    if platform.system().lower() != "windows":
+    if not _is_windows():
         return True
     try:
-        return bool(ctypes.windll.shell32.IsUserAnAdmin())  # type: ignore[attr-defined]
+        shell32 = ctypes.WinDLL("shell32")  # type: ignore[attr-defined]
+        shell32.IsUserAnAdmin.restype = ctypes.c_int
+        return bool(shell32.IsUserAnAdmin())
     except Exception:
-        return False
+        try:
+            res = subprocess.run(["net", "session"], capture_output=True, check=False)
+            return res.returncode == 0
+        except Exception:
+            return False
 
 
 def _windows_disk_number(path: str) -> int:
@@ -1105,7 +1115,7 @@ def interactive_select_userdata_gib(max_gib: int) -> int:
 
 
 def _windows_hold_before_exit(seconds: int = 8) -> None:
-    if platform.system().lower() != "windows":
+    if not _is_windows():
         return
     sleep(seconds)
     try:
@@ -1132,8 +1142,15 @@ def check_privileges_for_device() -> None:
     sys_name = platform.system().lower()
     if sys_name in ("linux", "darwin") and hasattr(os, "geteuid") and os.geteuid() != 0:
         sys.exit("Root privileges are required to flash a physical SSD. Re-run with: sudo python3 " + " ".join(sys.argv))
-    if sys_name == "windows" and not _windows_is_admin():
+    if _is_windows() and not _windows_is_admin():
         _windows_require_admin_and_hold("flash a physical SSD")
+
+
+def _safe_download_dir() -> Path:
+    cwd = Path.cwd()
+    if _is_windows() and "system32" in str(cwd).lower():
+        return Path(__file__).resolve().parent
+    return cwd
 
 
 def main() -> None:
@@ -1163,7 +1180,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.list_drives:
-        if platform.system().lower() == "windows" and not _windows_is_admin():
+        if _is_windows() and not _windows_is_admin():
             _windows_require_admin_and_hold("list physical drives")
         drives = detect_drives()
         safe = [d for d in drives if not d.is_system]
@@ -1171,9 +1188,13 @@ def main() -> None:
         print(format_drive_table(safe) if safe else "  (no non-OS drives detected)")
         return
 
+    # Fail fast BEFORE downloading 2.89 GiB if flashing a physical SSD without Admin/root.
+    if not args.output_file:
+        check_privileges_for_device()
+
     image_path: Path | None = args.image
     if args.download and image_path is None:
-        image_path = download_release_image(Path.cwd(), tag=args.release_tag)
+        image_path = download_release_image(_safe_download_dir(), tag=args.release_tag)
     if image_path is None:
         image_path = auto_find_image(Path.cwd()) or auto_find_image(Path(__file__).resolve().parent)
         if image_path is None:
@@ -1183,7 +1204,7 @@ def main() -> None:
             if not raw_in:
                 sys.exit("No image specified.")
             if raw_in.lower() == "d":
-                image_path = download_release_image(Path.cwd(), tag=args.release_tag)
+                image_path = download_release_image(_safe_download_dir(), tag=args.release_tag)
             else:
                 image_path = Path(raw_in)
     if image_path is not None and image_path.name.endswith(".part00"):
