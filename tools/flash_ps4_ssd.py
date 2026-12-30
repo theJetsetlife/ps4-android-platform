@@ -680,20 +680,21 @@ def _windows_disk_number(path: str) -> int:
 def detect_drives_windows() -> list[CandidateDrive]:
     drives: list[CandidateDrive] = []
     ps_cmd = (
+        "$ProgressPreference='SilentlyContinue'; "
         "$ErrorActionPreference='SilentlyContinue'; "
-        "$disks = Get-Disk | ForEach-Object { "
+        "$disks = @(Get-Disk | ForEach-Object { "
         "$n = $_.Number; "
-        "$letters = @(Get-Partition -DiskNumber $n | Where-Object { $_.DriveLetter } | "
+        "$letters = @(Get-Partition -DiskNumber $n | Where-Object { $_.DriveLetter -match '^[A-Za-z]$' } | "
         "ForEach-Object { ($_.DriveLetter.ToString().ToUpper() + ':\\') }); "
         "[PSCustomObject]@{ "
         "Number=$n; FriendlyName=$_.FriendlyName; BusType=[string]$_.BusType; "
         "Size=[int64]$_.Size; LogicalSectorSize=[int]$_.LogicalSectorSize; "
         "IsBoot=[bool]$_.IsBoot; IsSystem=[bool]$_.IsSystem; IsReadOnly=[bool]$_.IsReadOnly; "
-        "DriveLetters=$letters } }; "
-        "$disks | ConvertTo-Json -Compress -Depth 3"
+        "DriveLetters=$letters } }); "
+        "if ($disks.Count -gt 0) { $disks | ConvertTo-Json -Compress -Depth 3 }"
     )
     res = subprocess.run(
-        [_windows_powershell_exe(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_cmd],
+        [_windows_powershell_exe(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ps_cmd],
         capture_output=True,
         text=True,
         check=False,
@@ -714,7 +715,7 @@ def detect_drives_windows() -> list[CandidateDrive]:
         raw_letters = d.get("DriveLetters") or []
         if isinstance(raw_letters, str):
             raw_letters = [raw_letters]
-        mounted = tuple(str(x).upper() for x in raw_letters if x)
+        mounted = tuple(str(x).upper() for x in raw_letters if x and re.match(r"^[A-Za-z]:\\$", str(x)))
         is_sys = bool(d.get("IsBoot") or d.get("IsSystem") or sys_drive in mounted)
         ro = bool(d.get("IsReadOnly"))
         dev_path = f"\\\\.\\PhysicalDrive{num}"
@@ -810,21 +811,32 @@ def prepare_device_for_write(drive: CandidateDrive) -> None:
         disk_num = _windows_disk_number(drive.path)
         print(f"Cleaning and dismounting existing Windows volumes on PhysicalDrive{disk_num} ...")
         ps_clean = (
+            f"$ProgressPreference='SilentlyContinue'; "
             f"$ErrorActionPreference='Stop'; "
             f"Set-Disk -Number {disk_num} -IsOffline $false -ErrorAction SilentlyContinue; "
             f"Set-Disk -Number {disk_num} -IsReadOnly $false -ErrorAction SilentlyContinue; "
+            f"Get-Partition -DiskNumber {disk_num} -ErrorAction SilentlyContinue | "
+            f"Remove-Partition -Confirm:$false -ErrorAction SilentlyContinue; "
             f"Clear-Disk -Number {disk_num} -RemoveData -RemoveOEM -Confirm:$false -ErrorAction SilentlyContinue; "
             f"Update-HostStorageCache"
         )
         res = subprocess.run(
-            [_windows_powershell_exe(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_clean],
+            [
+                _windows_powershell_exe(),
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                ps_clean,
+            ],
             capture_output=True,
             text=True,
             check=False,
         )
         if res.returncode != 0:
             # Fallback to diskpart clean if Clear-Disk failed (e.g. RAW/uninitialized disk).
-            dp_script = f"select disk {disk_num}\nattributes disk clear readonly\nclean\n"
+            dp_script = f"select disk {disk_num}\nattributes disk clear readonly\nonline disk noerr\nclean\n"
             dp = subprocess.run(
                 ["diskpart"],
                 input=dp_script,
@@ -1130,10 +1142,20 @@ def _windows_require_admin_and_hold(action: str) -> None:
     print("  ADMINISTRATOR PRIVILEGES REQUIRED ON WINDOWS")
     print("=" * 68)
     print(f"  Windows requires Administrator permissions to {action}.")
-    print("  Right-click PowerShell or Windows Terminal -> 'Run as administrator',")
-    print("  then re-run:")
-    print("    py -3 " + " ".join(sys.argv))
+    print("  Attempting to relaunch in an elevated Administrator window (UAC)...")
     print("=" * 68, flush=True)
+    try:
+        shell32 = ctypes.WinDLL("shell32")  # type: ignore[attr-defined]
+        params = subprocess.list2cmdline(sys.argv)
+        rc = shell32.ShellExecuteW(None, "runas", sys.executable, params, str(_safe_download_dir()), 1)
+        if rc and int(rc) > 32:
+            sys.exit(0)
+    except Exception:
+        pass
+    print("\n  Could not auto-elevate. Right-click PowerShell -> 'Run as administrator',")
+    print("  then re-run:")
+    print("    py -3 " + subprocess.list2cmdline(sys.argv))
+    print("  (or: python " + subprocess.list2cmdline(sys.argv) + ")", flush=True)
     _windows_hold_before_exit(8)
     sys.exit(1)
 
