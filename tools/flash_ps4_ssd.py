@@ -1104,6 +1104,17 @@ def interactive_select_userdata_gib(max_gib: int) -> int:
         print(f"Please choose a menu option or a whole number between {MIN_USERDATA_GIB} and {max_gib}.")
 
 
+def _windows_hold_before_exit(seconds: int = 8) -> None:
+    if platform.system().lower() != "windows":
+        return
+    sleep(seconds)
+    try:
+        if sys.stdin and sys.stdin.isatty():
+            input("\nPress Enter to close...")
+    except EOFError:
+        pass
+
+
 def _windows_require_admin_and_hold(action: str) -> None:
     print("\n" + "=" * 68)
     print("  ADMINISTRATOR PRIVILEGES REQUIRED ON WINDOWS")
@@ -1113,12 +1124,7 @@ def _windows_require_admin_and_hold(action: str) -> None:
     print("  then re-run:")
     print("    py -3 " + " ".join(sys.argv))
     print("=" * 68, flush=True)
-    sleep(8)
-    try:
-        if sys.stdin and sys.stdin.isatty():
-            input("\nPress Enter to close...")
-    except EOFError:
-        pass
+    _windows_hold_before_exit(8)
     sys.exit(1)
 
 
@@ -1273,6 +1279,17 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        sys.exit("\nInterrupted by user.")
-    except (ValueError, IOError, OSError, RuntimeError, PermissionError) as exc:
-        sys.exit(f"Error: {exc}")
+        print("\nInterrupted by user.", file=sys.stderr, flush=True)
+        _windows_hold_before_exit(5)
+        sys.exit(130)
+    except SystemExit as exc:
+        code = exc.code
+        if isinstance(code, str) and code:
+            print(code, file=sys.stderr, flush=True)
+            _windows_hold_before_exit(8)
+            sys.exit(1)
+        raise
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr, flush=True)
+        _windows_hold_before_exit(8)
+        sys.exit(1)
