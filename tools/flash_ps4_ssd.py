@@ -10,6 +10,7 @@ streams the pre-signed PS4 Android `.raw` (or `.raw.gz` / `.raw.xz` / `.raw.zst`
 from __future__ import annotations
 
 import argparse
+import ctypes
 from dataclasses import dataclass
 import gzip
 import hashlib
@@ -20,6 +21,7 @@ import os
 from pathlib import Path
 import platform
 import plistlib
+import re
 import shutil
 import struct
 import subprocess
@@ -644,14 +646,43 @@ def detect_drives_macos() -> list[CandidateDrive]:
     return drives
 
 
+def _windows_powershell_exe() -> str:
+    return shutil.which("powershell") or shutil.which("pwsh") or "powershell"
+
+
+def _windows_is_admin() -> bool:
+    if platform.system().lower() != "windows":
+        return True
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())  # type: ignore[attr-defined]
+    except Exception:
+        return False
+
+
+def _windows_disk_number(path: str) -> int:
+    m = re.search(r"PhysicalDrive(\d+)$", path, re.IGNORECASE)
+    if not m:
+        raise ValueError(f"Cannot parse Windows disk number from {path!r}")
+    return int(m.group(1))
+
+
 def detect_drives_windows() -> list[CandidateDrive]:
     drives: list[CandidateDrive] = []
     ps_cmd = (
-        "Get-Disk | Select-Object Number,FriendlyName,BusType,Size,"
-        "LogicalSectorSize,IsBoot,IsSystem,IsReadOnly | ConvertTo-Json -Compress"
+        "$ErrorActionPreference='SilentlyContinue'; "
+        "$disks = Get-Disk | ForEach-Object { "
+        "$n = $_.Number; "
+        "$letters = @(Get-Partition -DiskNumber $n | Where-Object { $_.DriveLetter } | "
+        "ForEach-Object { ($_.DriveLetter.ToString().ToUpper() + ':\\') }); "
+        "[PSCustomObject]@{ "
+        "Number=$n; FriendlyName=$_.FriendlyName; BusType=[string]$_.BusType; "
+        "Size=[int64]$_.Size; LogicalSectorSize=[int]$_.LogicalSectorSize; "
+        "IsBoot=[bool]$_.IsBoot; IsSystem=[bool]$_.IsSystem; IsReadOnly=[bool]$_.IsReadOnly; "
+        "DriveLetters=$letters } }; "
+        "$disks | ConvertTo-Json -Compress -Depth 3"
     )
     res = subprocess.run(
-        ["powershell", "-NoProfile", "-Command", ps_cmd],
+        [_windows_powershell_exe(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_cmd],
         capture_output=True,
         text=True,
         check=False,
@@ -660,6 +691,7 @@ def detect_drives_windows() -> list[CandidateDrive]:
         return drives
     raw = json.loads(res.stdout)
     items = raw if isinstance(raw, list) else [raw]
+    sys_drive = (os.environ.get("SystemDrive", "C:") + "\\").upper()
     for d in items:
         num = d.get("Number")
         if num is None:
@@ -668,7 +700,11 @@ def detect_drives_windows() -> list[CandidateDrive]:
         sec = int(d.get("LogicalSectorSize") or SECTOR)
         bus = str(d.get("BusType") or "DISK").upper()
         model = str(d.get("FriendlyName") or f"Disk {num}").strip()
-        is_sys = bool(d.get("IsBoot") or d.get("IsSystem"))
+        raw_letters = d.get("DriveLetters") or []
+        if isinstance(raw_letters, str):
+            raw_letters = [raw_letters]
+        mounted = tuple(str(x).upper() for x in raw_letters if x)
+        is_sys = bool(d.get("IsBoot") or d.get("IsSystem") or sys_drive in mounted)
         ro = bool(d.get("IsReadOnly"))
         dev_path = f"\\\\.\\PhysicalDrive{num}"
         drives.append(
@@ -681,7 +717,7 @@ def detect_drives_windows() -> list[CandidateDrive]:
                 model=model,
                 bus=bus,
                 removable=(bus in ("USB", "SD", "MMC")),
-                mounted_points=(),
+                mounted_points=mounted,
                 is_system=is_sys,
                 read_only=ro,
             )
@@ -710,10 +746,16 @@ def detect_drives(protect_paths: tuple[Path, ...] = ()) -> list[CandidateDrive]:
         hosts_protected = False
         for mp in d.mounted_points:
             if mp and mp != "[SWAP]":
-                prefix = mp.rstrip("/") + "/"
-                if any(t == mp or t.startswith(prefix) for t in resolved_targets):
-                    hosts_protected = True
-                    break
+                if sys_name == "windows":
+                    mp_norm = mp.rstrip("\\/").upper() + "\\"
+                    if any(t.upper().startswith(mp_norm) for t in resolved_targets):
+                        hosts_protected = True
+                        break
+                else:
+                    prefix = mp.rstrip("/") + "/"
+                    if any(t == mp or t.startswith(prefix) for t in resolved_targets):
+                        hosts_protected = True
+                        break
         if hosts_protected and not d.is_system:
             d = CandidateDrive(
                 path=d.path,
@@ -753,6 +795,39 @@ def prepare_device_for_write(drive: CandidateDrive) -> None:
                 subprocess.run(["umount", parts[0]], check=True)
     elif sys_name == "darwin":
         subprocess.run(["diskutil", "unmountDisk", drive.path], check=True)
+    elif sys_name == "windows":
+        disk_num = _windows_disk_number(drive.path)
+        print(f"Cleaning and dismounting existing Windows volumes on PhysicalDrive{disk_num} ...")
+        ps_clean = (
+            f"$ErrorActionPreference='Stop'; "
+            f"Set-Disk -Number {disk_num} -IsOffline $false -ErrorAction SilentlyContinue; "
+            f"Set-Disk -Number {disk_num} -IsReadOnly $false -ErrorAction SilentlyContinue; "
+            f"Clear-Disk -Number {disk_num} -RemoveData -RemoveOEM -Confirm:$false -ErrorAction SilentlyContinue; "
+            f"Update-HostStorageCache"
+        )
+        res = subprocess.run(
+            [_windows_powershell_exe(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_clean],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            # Fallback to diskpart clean if Clear-Disk failed (e.g. RAW/uninitialized disk).
+            dp_script = f"select disk {disk_num}\nattributes disk clear readonly\nclean\n"
+            dp = subprocess.run(
+                ["diskpart"],
+                input=dp_script,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if dp.returncode != 0:
+                raise RuntimeError(
+                    f"Failed to clean/dismount PhysicalDrive{disk_num} on Windows.\n"
+                    f"PowerShell: {res.stderr.strip()}\n"
+                    f"diskpart: {dp.stdout.strip()} {dp.stderr.strip()}"
+                )
+        time.sleep(1.0)
 
 
 def refresh_partition_table(drive: CandidateDrive) -> None:
@@ -766,6 +841,73 @@ def refresh_partition_table(drive: CandidateDrive) -> None:
                 break
         if shutil.which("udevadm"):
             subprocess.run(["udevadm", "settle"], capture_output=True, check=False)
+    elif sys_name == "windows":
+        try:
+            disk_num = _windows_disk_number(drive.path)
+            subprocess.run(
+                [
+                    _windows_powershell_exe(),
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-Command",
+                    f"Update-Disk -Number {disk_num} -ErrorAction SilentlyContinue",
+                ],
+                capture_output=True,
+                check=False,
+            )
+        except Exception:
+            pass
+
+
+def _open_target_fd(target_path: Path | str, *, is_regular_file: bool) -> int:
+    if not is_regular_file and platform.system().lower() == "windows":
+        import msvcrt  # type: ignore[import-not-found]
+
+        GENERIC_READ = 0x80000000
+        GENERIC_WRITE = 0x40000000
+        FILE_SHARE_READ = 0x00000001
+        FILE_SHARE_WRITE = 0x00000002
+        OPEN_EXISTING = 3
+        FILE_FLAG_WRITE_THROUGH = 0x80000000
+        INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        kernel32.CreateFileW.restype = ctypes.c_void_p
+        handle = kernel32.CreateFileW(
+            str(target_path),
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_WRITE_THROUGH,
+            None,
+        )
+        if handle == INVALID_HANDLE_VALUE or not handle:
+            err = ctypes.get_last_error()
+            raise PermissionError(
+                f"Cannot open {target_path} for raw write (Win32 error {err}). "
+                "Make sure you are running PowerShell as Administrator and close any Explorer windows using this drive."
+            )
+        return msvcrt.open_osfhandle(handle, os.O_RDWR | getattr(os, "O_BINARY", 0))
+
+    flags = os.O_RDWR
+    if is_regular_file:
+        flags |= os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_BINARY"):
+        flags |= os.O_BINARY  # type: ignore[attr-defined]
+    return os.open(str(target_path), flags, 0o600)
+
+
+def _flush_target_fd(fd: int, *, is_regular_file: bool) -> None:
+    if not is_regular_file and platform.system().lower() == "windows":
+        import msvcrt  # type: ignore[import-not-found]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        handle = msvcrt.get_osfhandle(fd)
+        kernel32.FlushFileBuffers(ctypes.c_void_p(handle))
+        return
+    os.fsync(fd)
 
 
 def flash_image(
@@ -782,13 +924,7 @@ def flash_image(
         info = parse_and_validate_gpt_prefix(prefix)
         primary_gpt, backup_gpt = build_resized_gpt(info, disk_bytes, userdata_gib)
 
-        flags = os.O_RDWR
-        if is_regular_file:
-            flags |= os.O_CREAT | os.O_EXCL
-        if hasattr(os, "O_BINARY"):
-            flags |= os.O_BINARY  # type: ignore[attr-defined]
-
-        fd = os.open(str(target_path), flags, 0o600)
+        fd = _open_target_fd(target_path, is_regular_file=is_regular_file)
         try:
             if is_regular_file:
                 os.ftruncate(fd, disk_bytes)
@@ -852,7 +988,7 @@ def flash_image(
             if os.write(fd, backup_gpt) != len(backup_gpt):
                 raise IOError("Short write on Backup GPT")
 
-            os.fsync(fd)
+            _flush_target_fd(fd, is_regular_file=is_regular_file)
 
             # 4. Read back and verify both Primary and Backup GPT tables & CRCs.
             verify_written_gpt(fd, disk_bytes, userdata_gib)
@@ -968,8 +1104,15 @@ def interactive_select_userdata_gib(max_gib: int) -> int:
 
 
 def check_privileges_for_device() -> None:
-    if platform.system().lower() in ("linux", "darwin") and hasattr(os, "geteuid") and os.geteuid() != 0:
+    sys_name = platform.system().lower()
+    if sys_name in ("linux", "darwin") and hasattr(os, "geteuid") and os.geteuid() != 0:
         sys.exit("Root privileges are required to flash a physical SSD. Re-run with: sudo python3 " + " ".join(sys.argv))
+    if sys_name == "windows" and not _windows_is_admin():
+        sys.exit(
+            "Administrator privileges are required to flash a physical SSD on Windows.\n"
+            "Right-click PowerShell or Windows Terminal -> 'Run as administrator', then re-run:\n"
+            "  py -3 " + " ".join(sys.argv)
+        )
 
 
 def main() -> None:
@@ -999,6 +1142,11 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.list_drives:
+        if platform.system().lower() == "windows" and not _windows_is_admin():
+            sys.exit(
+                "Administrator privileges are required to list physical drives on Windows.\n"
+                "Right-click PowerShell or Windows Terminal -> 'Run as administrator'."
+            )
         drives = detect_drives()
         safe = [d for d in drives if not d.is_system]
         print("Detected drives:")

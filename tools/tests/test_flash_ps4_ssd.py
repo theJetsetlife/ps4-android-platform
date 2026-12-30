@@ -130,6 +130,53 @@ class FlashPs4SsdTest(unittest.TestCase):
         self.assertEqual(assembled.name, "ps4-android17-cp2a-eng.raw.zst")
         self.assertEqual(assembled.read_bytes(), b"first-second")
 
+    def test_windows_drive_detection_and_clean(self):
+        import json
+
+        fake_ps = [
+            {
+                "Number": 0,
+                "FriendlyName": "Samsung NVMe",
+                "BusType": "NVMe",
+                "Size": 512 * flasher.GIB,
+                "LogicalSectorSize": 512,
+                "IsBoot": True,
+                "IsSystem": True,
+                "IsReadOnly": False,
+                "DriveLetters": ["C:\\"],
+            },
+            {
+                "Number": 2,
+                "FriendlyName": "SanDisk Extreme USB",
+                "BusType": "USB",
+                "Size": 250 * flasher.GIB,
+                "LogicalSectorSize": 512,
+                "IsBoot": False,
+                "IsSystem": False,
+                "IsReadOnly": False,
+                "DriveLetters": ["E:\\"],
+            },
+        ]
+        fake_res = subprocess.CompletedProcess(args=["powershell"], returncode=0, stdout=json.dumps(fake_ps), stderr="")
+        with patch("subprocess.run", return_value=fake_res):
+            drives = flasher.detect_drives_windows()
+        self.assertEqual(len(drives), 2)
+        os_disk, usb_disk = drives
+        self.assertTrue(os_disk.is_system)
+        self.assertFalse(usb_disk.is_system)
+        self.assertEqual(usb_disk.mounted_points, ("E:\\",))
+        self.assertEqual(usb_disk.path, "\\\\.\\PhysicalDrive2")
+
+        # Prepare on system disk must refuse; prepare on USB disk runs Clear-Disk + falls back to diskpart cleanly.
+        with patch("platform.system", return_value="Windows"):
+            with self.assertRaises(PermissionError):
+                flasher.prepare_device_for_write(os_disk)
+            ok_res = subprocess.CompletedProcess(args=["powershell"], returncode=0, stdout="", stderr="")
+            with patch("subprocess.run", return_value=ok_res) as mock_run, patch("time.sleep"):
+                flasher.prepare_device_for_write(usb_disk)
+            cmd_str = " ".join(mock_run.call_args[0][0])
+            self.assertIn("Clear-Disk -Number 2", cmd_str)
+
 
 if __name__ == "__main__":
     unittest.main()
