@@ -5,10 +5,10 @@ TARGET_BOOTLOADER_BOARD_NAME := ps4
 # ISupplicant/default lazy service alongside wpa_supplicant.
 WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true
 
-# The upstream x86_64 variant is a compatible baseline. Modules in
-# hardware/ps4 use their own btver2 compiler flags.
+# Every PS4 has AMD Jaguar cores (btver2): AVX, but no AVX2, BMI2 or FMA.
+# soong-jaguar-arch-variant.patch adds this variant to the build system.
 TARGET_ARCH := x86_64
-TARGET_ARCH_VARIANT := x86_64
+TARGET_ARCH_VARIANT := jaguar
 TARGET_CPU_ABI := x86_64
 
 # ARM64 native bridge (Digitalis Apache-2.0 Berberis ARM64 guest): adds arm64-v8a

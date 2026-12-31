@@ -1,0 +1,32 @@
+--- a/system/bta/ag/bta_ag_sco.cc
++++ b/system/bta/ag/bta_ag_sco.cc
+@@ -1676,13 +1676,29 @@
+ 
+ bool bta_ag_get_sco_offload_enabled() { return hfp_hal_interface::get_offload_enabled(); }
+ 
++// Marvell controllers (88W8897) lose part of a transparent SCO stream between the air and HCI, so
++// mSBC and LC3 calls stay silent. They pass CVSD calls on whole.
++static bool controller_loses_wideband_sco() {
++  constexpr uint16_t kMarvell = 72;
++  auto controller = bluetooth::shim::GetController();
++  return controller != nullptr &&
++         controller->GetLocalVersionInformation().manufacturer_name_ == kMarvell &&
++         !osi_property_get_bool("bluetooth.hfp.marvell_wideband.enabled", false);
++}
++
+ bool bta_ag_get_wbs_supported() {
++  if (controller_loses_wideband_sco()) {
++    return false;
++  }
+   return bta_ag_is_sco_managed_by_audio()
+                  ? sco_config_map.contains(tBTA_AG_UUID_CODEC::UUID_CODEC_MSBC)
+                  : hfp_hal_interface::get_wbs_supported();
+ }
+ 
+ bool bta_ag_get_swb_supported() {
++  if (controller_loses_wideband_sco()) {
++    return false;
++  }
+   return bta_ag_is_sco_managed_by_audio()
+                  ? sco_config_map.contains(tBTA_AG_UUID_CODEC::UUID_CODEC_LC3)
+                  : hfp_hal_interface::get_swb_supported();
