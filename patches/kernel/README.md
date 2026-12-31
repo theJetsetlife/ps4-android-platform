@@ -176,6 +176,10 @@ Waiting for the next kernel, not in the series above yet:
 - [android-mainline-7.3.0-ps4-bt-bonds.patch](android-mainline-7.3.0-ps4-bt-bonds.patch)
   Offers the DualShock 4 pairings that the loader read from the PS4 system
   software once to `ps4-bt-bonds`. Compiled, not tested on a console.
+- [android-mainline-7.3.0-mwifiex-failed-init.patch](android-mainline-7.3.0-mwifiex-failed-init.patch)
+  Keeps the console running when the Wi-Fi chip does not answer its first
+  command. It changes `mwifiex_sdio.ko`, so it needs new modules as well.
+  Compiled, not tested on a console.
 
 ## Historical ACK 6.18.21 series (Products 35–37)
 

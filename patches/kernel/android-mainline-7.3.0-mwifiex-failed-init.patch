@@ -1,0 +1,62 @@
+Subject: wifi: mwifiex: do not crash when the first command times out
+
+On 2026-12-31 the PS4 Pro's 88W8897 did not answer the first command (0xa9)
+after its firmware was up. The timeout queued a firmware dump and a card reset,
+and the failed initialization removed the adapter while the dump was running.
+The reset then used the NULL adapter, and Android halts on a kernel oops.
+
+Do not reset a card whose initialization is not finished, skip queued work once
+the adapter is gone, and do not wait for the work from inside itself when a
+reset fails. Wi-Fi is still missing after such a start.
+---
+--- a/drivers/net/wireless/marvell/mwifiex/sdio.c
++++ b/drivers/net/wireless/marvell/mwifiex/sdio.c
+@@ -2643,7 +2643,9 @@
+ {
+ 	struct sdio_mmc_card *card = adapter->card;
+ 
+-	cancel_work_sync(&card->work);
++	/* A failed card reset ends up here from the work itself. */
++	if (current_work() != &card->work)
++		cancel_work_sync(&card->work);
+ 
+ 	kfree(card->mp_regs);
+ 	kfree(card->mpa_rx.len_arr);
+@@ -3019,13 +3021,20 @@
+ {
+ 	struct sdio_mmc_card *card =
+ 		container_of(work, struct sdio_mmc_card, work);
++	struct mwifiex_adapter *adapter;
+ 
++	/* The adapter is gone once mwifiex_unregister_dev() has run. That can
++	 * happen during the dump, which takes about 20 seconds.
++	 */
++	adapter = READ_ONCE(card->adapter);
+ 	if (test_and_clear_bit(MWIFIEX_IFACE_WORK_DEVICE_DUMP,
+-			       &card->work_flags))
+-		mwifiex_sdio_device_dump_work(card->adapter);
++			       &card->work_flags) && adapter)
++		mwifiex_sdio_device_dump_work(adapter);
++
++	adapter = READ_ONCE(card->adapter);
+ 	if (test_and_clear_bit(MWIFIEX_IFACE_WORK_CARD_RESET,
+-			       &card->work_flags))
+-		mwifiex_sdio_card_reset_work(card->adapter);
++			       &card->work_flags) && adapter)
++		mwifiex_sdio_card_reset_work(adapter);
+ }
+ 
+ /* This function resets the card */
+@@ -3033,6 +3042,12 @@
+ {
+ 	struct sdio_mmc_card *card = adapter->card;
+ 
++	/* A command that times out during the initialization makes it fail, and
++	 * that already removes the adapter. A reset would wait for it forever.
++	 */
++	if (!adapter->is_up)
++		return;
++
+ 	if (!test_and_set_bit(MWIFIEX_IFACE_WORK_CARD_RESET, &card->work_flags))
+ 		schedule_work(&card->work);
+ }
