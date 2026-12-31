@@ -1,0 +1,92 @@
+diff --git a/services/core/java/com/android/server/audio/AudioDeviceBroker.java b/services/core/java/com/android/server/audio/AudioDeviceBroker.java
+index 1d7ae8b..af66cda 100644
+--- a/services/core/java/com/android/server/audio/AudioDeviceBroker.java
++++ b/services/core/java/com/android/server/audio/AudioDeviceBroker.java
+@@ -622,6 +622,11 @@ public class AudioDeviceBroker {
+ 
+     @GuardedBy("mDeviceStateLock")
+     private AudioDeviceInfo  getCommunicationDeviceInt() {
++        if (isDeviceRequestedForCommunication(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
++                && usbMicReplacesSco()) {
++            // The app did get the headset it asked for.
++            return getCommunicationDeviceOfType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO);
++        }
+         updateActiveCommunicationDevice();
+         AudioDeviceInfo device = mActiveCommunicationDevice;
+         // make sure we return a valid communication device (i.e. a device that is allowed by
+@@ -739,7 +744,19 @@ public class AudioDeviceBroker {
+      * @return true if Bluetooth SCO ON is requested, false otherwise.
+      */
+     /*package*/ boolean isBluetoothScoRequested() {
+-        return isDeviceRequestedForCommunication(AudioDeviceInfo.TYPE_BLUETOOTH_SCO);
++        return isDeviceRequestedForCommunication(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
++                && !usbMicReplacesSco();
++    }
++
++    /**
++     * Indicates if a USB microphone replaces the one of the Bluetooth headset in a VoIP call.
++     * The SCO link then stays closed and the headset keeps playing over A2DP, which sounds better.
++     */
++    private boolean usbMicReplacesSco() {
++        synchronized (mDeviceStateLock) {
++            return mAudioModeOwner.mMode == AudioSystem.MODE_IN_COMMUNICATION
++                    && mDeviceInventory.isA2dpAndUsbMicConnected();
++        }
+     }
+ 
+     /**
+@@ -1925,6 +1942,11 @@ public class AudioDeviceBroker {
+                                         onUpdateCommunicationRouteClient(
+                                                 "setBluetoothActiveDevice");
+                                     }
++                                } else if (btInfo.mProfile == BluetoothProfile.A2DP
++                                        && isDeviceRequestedForCommunication(
++                                                AudioDeviceInfo.TYPE_BLUETOOTH_SCO)) {
++                                    // see usbMicReplacesSco()
++                                    onUpdateCommunicationRouteClient("A2DP active device");
+                                 }
+                             }
+                         }
+@@ -2442,6 +2464,10 @@ public class AudioDeviceBroker {
+                 mCommunicationStack.topClient().flatMap(x -> x.getDevice()).orElse(null);
+         if (isScoManagedByAudio()) {
+             if (topDevice != null && topDevice.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
++                if (usbMicReplacesSco()) {
++                    // let the audio policy routing rules select A2DP and the USB microphone
++                    return null;
++                }
+                 sendIMsg(MSG_I_MUTE_CALL, SENDMSG_REPLACE,
+                         0 /*unmute*/, 0);
+                 // workaround before we consistently update the route stack for active device
+diff --git a/services/core/java/com/android/server/audio/AudioDeviceInventory.java b/services/core/java/com/android/server/audio/AudioDeviceInventory.java
+index 1937a8a..d6fbb1d 100644
+--- a/services/core/java/com/android/server/audio/AudioDeviceInventory.java
++++ b/services/core/java/com/android/server/audio/AudioDeviceInventory.java
+@@ -1365,6 +1365,10 @@ public class AudioDeviceInventory {
+             sendDeviceConnectionIntent(type, wdcs.mState,
+                     wdcs.mAttributes.getAddress(), wdcs.mAttributes.getName());
+             updateAudioRoutes(type, wdcs.mState);
++            if (type == AudioSystem.DEVICE_IN_USB_DEVICE) {
++                // The microphone replaces or gives back the one of a Bluetooth headset.
++                mDeviceBroker.postUpdateCommunicationRouteClient("USB microphone");
++            }
+         }
+         mmi.record();
+     }
+@@ -2804,6 +2808,16 @@ public class AudioDeviceInventory {
+         return devices;
+     }
+ 
++    /**
++     * Indicates if a USB microphone and the A2DP link of a Bluetooth headset are both connected.
++     * A game controller does not count: its microphone is a headset jack that is often empty.
++     */
++    /*package*/ boolean isA2dpAndUsbMicConnected() {
++        return getFirstConnectedDeviceOfTypes(AudioSystem.DEVICE_OUT_ALL_A2DP_SET) != null
++                && getConnectedDevicesOfTypes(Sets.newHashSet(AudioSystem.DEVICE_IN_USB_DEVICE))
++                        .stream().anyMatch(di -> !di.mDeviceName.contains("Wireless Controller"));
++    }
++
+     /* package */ AudioDeviceAttributes getDeviceOfType(int type) {
+         DeviceInfo di = getFirstConnectedDeviceOfTypes(Sets.newHashSet(type));
+         return di == null ? null : new AudioDeviceAttributes(

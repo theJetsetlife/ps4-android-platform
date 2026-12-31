@@ -1,0 +1,31 @@
+diff --git a/services/audiopolicy/enginedefault/src/Engine.cpp b/services/audiopolicy/enginedefault/src/Engine.cpp
+index 5213ed9..fe7ef82 100644
+--- a/services/audiopolicy/enginedefault/src/Engine.cpp
++++ b/services/audiopolicy/enginedefault/src/Engine.cpp
+@@ -651,6 +651,26 @@ sp<DeviceDescriptor> Engine::getDeviceForInputSource(audio_source_t inputSource)
+             }
+         }
+ 
++        // A USB microphone replaces the one of a Bluetooth headset: it sounds better than SCO and
++        // loses no packets on the air. Headsets with a microphone of their own on the same cable or
++        // LE link keep it. A game controller does not count, because its microphone is a headset
++        // jack that is often empty.
++        if (commDeviceType != AUDIO_DEVICE_OUT_WIRED_HEADSET &&
++                commDeviceType != AUDIO_DEVICE_OUT_USB_HEADSET &&
++                commDeviceType != AUDIO_DEVICE_OUT_BLE_HEADSET &&
++                commDeviceType != AUDIO_DEVICE_OUT_BLE_HEARING_AID) {
++            for (const auto& usbMic :
++                    availableDevices.getDevicesFromType(AUDIO_DEVICE_IN_USB_DEVICE)) {
++                if (usbMic->getName().find("Wireless Controller") == std::string::npos) {
++                    device = usbMic;
++                    break;
++                }
++            }
++            if (device != nullptr) {
++                break;
++            }
++        }
++
+         if (audio_is_bluetooth_out_sco_device(commDeviceType)) {
+             // if SCO device is requested but no SCO device is available, fall back to default case
+             device = availableDevices.getDevice(
