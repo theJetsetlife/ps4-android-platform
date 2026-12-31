@@ -79,6 +79,7 @@
   - Sound server failures at 8:53 and 8:59 PM, after Bluetooth was switched off and on several times in a row:
     - `IAudioPolicyService::setDeviceConnectionState` hung, so TimeCheck aborted audioserver, twice. Open.
     - The effect service then died with SIGILL each time an app used Android's echo canceller or noise suppressor: `external/webrtc` was built with `-mavx2 -mfma` everywhere, and the PS4 has no AVX2. This affects every console. `webrtc-avx2-only-where-checked.patch` limits the flags to the three libraries that are only called after a processor check. Being built, not tried. On the Pro the effects are hidden until the next restart (`/data/local/tmp/audiofx/load.sh`).
+    - `TARGET_ARCH_VARIANT` was still the generic `x86_64`. It is now `jaguar`, with `soong-jaguar-arch-variant.patch` for the compiler flags and feature list (checked against `/proc/cpuinfo` on a Pro). Not built yet: it recompiles nearly all native code. WebRTC was the only project found that used AVX2 without a check. After the full build, scan all libraries for AVX2, BMI2 and FMA code again.
     - Afterwards the headset's SCO devices were missing from the audio policy until Bluetooth was switched off and on, and Discord did not open a microphone again until it was restarted. Open.
   - Messenger (`com.facebook.orca`) died with signal 11 at 8:26:58 PM, about 6 s after an incoming call ended; Discord kept running.
   - The mouse and keyboard (both on the hub at usb 1-1) reset without a disconnect at 7:44, 8:13, 8:28 (mouse only at 7:44 and 8:28) and 8:30 PM. Cause open.
