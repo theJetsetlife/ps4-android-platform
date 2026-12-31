@@ -1,0 +1,7 @@
+# The PS4 has two groups of four cores, each with its own L2 cache. Keep
+# background work in the first group so that the second stays free for the app
+# on the screen. This waits for the end of the start, which needs every core.
+on property:sys.boot_completed=1
+    write /dev/cpuset/background/cpus 0-1
+    write /dev/cpuset/system-background/cpus 0-3
+    write /dev/cpuset/restricted/cpus 0-3

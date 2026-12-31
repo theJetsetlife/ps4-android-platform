@@ -42,8 +42,11 @@
 
 #### Queued for `ps4.r5.5` (Major Gaming, Hardware & UX Release)
 
-- **Graphics & gaming performance:** Composer3 fullscreen direct scanout (`DEVICE` composition instead of forced `CLIENT` composition), `TARGET_ARCH_VARIANT := jaguar`, `berberis.pcache=on`, `cpuset` isolation, low-latency game audio, and fullscreen window-control button auto-hide across all apps (`DefaultWindowDecoration.shouldShowCaption`).
-- **Bluetooth per-hardware HFP & USB dongles:** Auto-enable HFP AG + `0xFC1D` on **PS4 Fat (Marvell `0x02df`)** while keeping HFP off on **Slim/Pro (MT7668 SDIO)**, plus `CONFIG_BT_HCIBTUSB=y` in Kernel `#45` for USB Bluetooth dongles.
+- **Graphics & gaming performance:** Composer3 fullscreen direct scanout (`DEVICE` composition instead of forced `CLIENT` composition), `TARGET_ARCH_VARIANT := jaguar`, `berberis.pcache=on`, and low-latency game audio. The DCE plane already takes Android's RGBA frames, so no colour copy remains.
+- **Fullscreen window controls (written, not tested on a console):** `ps4-desktop-fullscreen-hides-controls.patch` hides the status bar over an app made fullscreen on the desktop. The window controls follow it, and the pointer at the top edge brings both back.
+- **Headset calls on the Fat (written, not tested on a console):** `init.ps4-bluetooth.rc` turns HFP AG on when the bootloader reports Aeolia. `btmrvl` already sends `0xFC1D` during setup; whether that survives Android's HCI reset is open. The PS4 Pro has a Marvell 88W8897 (`02df:912e`), not the MT7668, so it can be tried there next.
+- **Background work on cores 0-3 (written, not measured):** `init.ps4-performance.rc`.
+- **USB Bluetooth dongles:** `CONFIG_BT_HCIBTUSB=y` needs the next kernel build.
 - **Kernel `#45` & system polish:** Baikal `mts` cable-in kexec hard NIC/DMA/PHY quiesce (using live netconsole trace), `mt7668: TC4` dmesg rate-limit, dual-interface ARP flap fix (`arp_ignore=1` / `arp_announce=2`), `GBLOG` boot-log rotation, `InputManagerService.closeLightSession` NPE guard, and **PS4 Pro (Belize/Gladius)** physical bring-up.
 
 ---

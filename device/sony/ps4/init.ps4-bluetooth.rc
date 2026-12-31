@@ -1,0 +1,6 @@
+# Headset calls need the Bluetooth chip to carry call audio (SCO) over SDIO.
+# The PS4 Fat's Marvell chip does, and btmrvl routes it to the host. The
+# MediaTek MT7668 sends it to pins that are not connected, so the profile
+# stays off in ps4_android.mk and is switched on here for the Fat only.
+on boot && property:ro.boot.ps4.southbridge=aeolia
+    setprop bluetooth.profile.hfp.ag.enabled true

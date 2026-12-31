@@ -1,0 +1,45 @@
+diff --git a/services/core/java/com/android/server/wm/DisplayPolicy.java b/services/core/java/com/android/server/wm/DisplayPolicy.java
+index c100210..e3721e6 100644
+--- a/services/core/java/com/android/server/wm/DisplayPolicy.java
++++ b/services/core/java/com/android/server/wm/DisplayPolicy.java
+@@ -17,6 +17,7 @@
+ package com.android.server.wm;
+ 
+ import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
++import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
+ import static android.internal.perfetto.protos.Windowmanagerservice.DecorInsetsInfoProto.OVERRIDE_CONFIG_FRAME;
+ import static android.internal.perfetto.protos.Windowmanagerservice.DecorInsetsInfoProto.OVERRIDE_CONFIG_INSETS;
+ import static android.internal.perfetto.protos.Windowmanagerservice.DecorInsetsInfoProto.OVERRIDE_NON_DECOR_FRAME;
+@@ -2844,6 +2845,15 @@ public class DisplayPolicy {
+         return appearance;
+     }
+ 
++    private static boolean isFullscreenAppOnDesktop(@Nullable WindowState win,
++            @NonNull TaskDisplayArea taskDisplayArea) {
++        final Task task = win != null ? win.getTask() : null;
++        return task != null
++                && task.isActivityTypeStandard()
++                && task.getWindowingMode() == WINDOWING_MODE_FULLSCREEN
++                && taskDisplayArea.getWindowingMode() == WINDOWING_MODE_FREEFORM;
++    }
++
+     private int updateSystemBarsLw(@Nullable WindowState win, int disableFlags) {
+         final TaskDisplayArea defaultTaskDisplayArea = mDisplayContent.getDefaultTaskDisplayArea();
+         // TODO(b/407898759): Migrate to have WM Shell to override the insets visibility based on
+@@ -2866,10 +2876,14 @@ public class DisplayPolicy {
+         final boolean showSystemBarsByLegacyPolicy = adjacentTasksVisible
+                 || inNonFullscreenFreeformMode;
+ 
++        // An app made fullscreen on the desktop gets the whole screen. The window controls follow
++        // the status bar, and the pointer at the top edge brings both back for a moment.
++        final @InsetsType int hiddenForFullscreenApp =
++                isFullscreenAppOnDesktop(win, defaultTaskDisplayArea) ? Type.statusBars() : 0;
+         getInsetsPolicy().updateSystemBars(
+                 win,
+-                mShowingPermanentInsetsTypes,
+-                mHidingPermanentInsetsTypes,
++                mShowingPermanentInsetsTypes & ~hiddenForFullscreenApp,
++                mHidingPermanentInsetsTypes | hiddenForFullscreenApp,
+                 showSystemBarsByLegacyPolicy);
+ 
+         final boolean topAppHidesStatusBar = topAppHidesSystemBar(Type.statusBars());

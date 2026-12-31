@@ -32,6 +32,7 @@ apply_patch frameworks/base                       "$android/ruby-desktop-clipdat
 apply_patch frameworks/base                       "$android/systemui-lockscreen-snap-to-gone.patch"
 apply_patch frameworks/base                       "$android/ruby-taskbar-recent-tasks.patch"
 apply_patch frameworks/base                       "$android/ps4-desktop-keyboard-shortcuts.patch"
+apply_patch frameworks/base                       "$android/ps4-desktop-fullscreen-hides-controls.patch"
 apply_patch packages/apps/Launcher3               "$android/launcher3-recent-tasks-listener-flags.patch"
 apply_patch frameworks/av                         "$android/audiopolicy-voip-a2dp-independent-mic.patch"
 apply_patch frameworks/libs/native_bridge_support "$android/native-bridge-libbinder-ndk-arm64.patch"
