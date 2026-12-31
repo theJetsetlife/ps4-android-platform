@@ -33,20 +33,20 @@ done
 
 # Build Mesa's Android platform dependencies with Soong. These are the same
 # vendor variants the product will use at runtime.
-elf_target=$out_arg/soong/.intermediates/external/elfutils/libelf/android_x86_64_static/libelf.a
-zstd_target=$out_arg/soong/.intermediates/external/zstd/libzstd/android_x86_64_static/libzstd.a
+elf_target=$out_arg/soong/.intermediates/external/elfutils/libelf/android_x86_64_jaguar_static/libelf.a
+zstd_target=$out_arg/soong/.intermediates/external/zstd/libzstd/android_x86_64_jaguar_static/libzstd.a
 native_targets=(
     "$elf_target"
     "$zstd_target"
-    "$out_arg/soong/.intermediates/system/core/libcutils/libcutils/android_vendor_x86_64_shared/libcutils.so"
-    "$out_arg/soong/.intermediates/system/logging/liblog/liblog/android_vendor_x86_64_shared/liblog.so"
-    "$out_arg/soong/.intermediates/hardware/libhardware/libhardware/android_x86_64_shared/libhardware.so"
-    "$out_arg/soong/.intermediates/system/core/libsync/libsync/android_x86_64_shared/libsync.so"
-    "$out_arg/soong/.intermediates/frameworks/native/libs/nativewindow/libnativewindow/android_vendor_x86_64_shared/libnativewindow.so"
-    "$out_arg/soong/.intermediates/frameworks/native/libs/ui/libui/android_vendor_x86_64_shared/libui.so"
-    "$out_arg/soong/.intermediates/external/libdrm/libdrm/android_vendor_x86_64_shared/libdrm.so"
-    "$out_arg/soong/.intermediates/external/libdrm/amdgpu/libdrm_amdgpu/android_vendor_x86_64_shared/libdrm_amdgpu.so"
-    "$out_arg/soong/.intermediates/prebuilts/clang/host/linux-x86/libc++/android_vendor_x86_64_shared/libc++.so"
+    "$out_arg/soong/.intermediates/system/core/libcutils/libcutils/android_vendor_x86_64_jaguar_shared/libcutils.so"
+    "$out_arg/soong/.intermediates/system/logging/liblog/liblog/android_vendor_x86_64_jaguar_shared/liblog.so"
+    "$out_arg/soong/.intermediates/hardware/libhardware/libhardware/android_x86_64_jaguar_shared/libhardware.so"
+    "$out_arg/soong/.intermediates/system/core/libsync/libsync/android_x86_64_jaguar_shared/libsync.so"
+    "$out_arg/soong/.intermediates/frameworks/native/libs/nativewindow/libnativewindow/android_vendor_x86_64_jaguar_shared/libnativewindow.so"
+    "$out_arg/soong/.intermediates/frameworks/native/libs/ui/libui/android_vendor_x86_64_jaguar_shared/libui.so"
+    "$out_arg/soong/.intermediates/external/libdrm/libdrm/android_vendor_x86_64_jaguar_shared/libdrm.so"
+    "$out_arg/soong/.intermediates/external/libdrm/amdgpu/libdrm_amdgpu/android_vendor_x86_64_jaguar_shared/libdrm_amdgpu.so"
+    "$out_arg/soong/.intermediates/prebuilts/clang/host/linux-x86/libc++/android_vendor_x86_64_jaguar_shared/libc++.so"
 )
 (cd "$top" && build/soong/soong_ui.bash --make-mode "${native_targets[@]}" "$@")
 
@@ -74,15 +74,15 @@ platform_ld=${PS4_MESA_PLATFORM_LD:-$clang_dir/bin/ld.lld}
 [[ -x $platform_ld ]] || { echo "Set PS4_MESA_PLATFORM_LD to the AOSP linker." >&2; exit 1; }
 libcxx_config_site=$libcxx_dir/android_libc++/platform/x86_64/include/c++/v1
 libcxx_headers=$libcxx_dir/include/c++/v1
-libcxx_runtime=$out/soong/.intermediates/prebuilts/clang/host/linux-x86/libc++/android_vendor_x86_64_shared/libc++.so
+libcxx_runtime=$out/soong/.intermediates/prebuilts/clang/host/linux-x86/libc++/android_vendor_x86_64_jaguar_shared/libc++.so
 [[ -f $libcxx_config_site/__config_site && -f $libcxx_headers/__config && -f $libcxx_runtime ]] || {
     echo "The Android 17 platform libc++ headers or runtime are missing." >&2
     exit 1
 }
 export PS4_MESA_PLATFORM_LD=$platform_ld
 export PS4_MESA_TOP=$top PS4_MESA_TOOLCHAIN=$toolchain PS4_MESA_WORK=$work
-export PS4_MESA_ELF=$out/soong/.intermediates/external/elfutils/libelf/android_x86_64_static/libelf.a
-export PS4_MESA_ZSTD=$out/soong/.intermediates/external/zstd/libzstd/android_x86_64_static/libzstd.a
+export PS4_MESA_ELF=$out/soong/.intermediates/external/elfutils/libelf/android_x86_64_jaguar_static/libelf.a
+export PS4_MESA_ZSTD=$out/soong/.intermediates/external/zstd/libzstd/android_x86_64_jaguar_static/libzstd.a
 export PS4_MESA_LIBCXX=$libcxx_runtime
 export PS4_MESA_LIBCXX_CONFIG_SITE=$libcxx_config_site
 export PS4_MESA_LIBCXX_HEADERS=$libcxx_headers
@@ -159,16 +159,16 @@ pkgconfig = work / "deps/lib/pkgconfig"
 
 soong = out / "soong/.intermediates"
 modules = {
-    "cutils": soong / "system/core/libcutils/libcutils/android_vendor_x86_64_shared/libcutils.so",
-    "log": soong / "system/logging/liblog/liblog/android_vendor_x86_64_shared/liblog.so",
-    "hardware": soong / "hardware/libhardware/libhardware/android_x86_64_shared/libhardware.so",
-    "sync": soong / "system/core/libsync/libsync/android_x86_64_shared/libsync.so",
+    "cutils": soong / "system/core/libcutils/libcutils/android_vendor_x86_64_jaguar_shared/libcutils.so",
+    "log": soong / "system/logging/liblog/liblog/android_vendor_x86_64_jaguar_shared/liblog.so",
+    "hardware": soong / "hardware/libhardware/libhardware/android_x86_64_jaguar_shared/libhardware.so",
+    "sync": soong / "system/core/libsync/libsync/android_x86_64_jaguar_shared/libsync.so",
     # Mesa is packaged as a vendor prebuilt; use the vendor ABI stub so its
     # Android native-window imports match the symbols declared to Soong.
-    "nativewindow": soong / "frameworks/native/libs/nativewindow/libnativewindow/android_vendor_x86_64_shared/libnativewindow.so",
-    "ui": soong / "frameworks/native/libs/ui/libui/android_vendor_x86_64_shared/libui.so",
-    "libdrm": soong / "external/libdrm/libdrm/android_vendor_x86_64_shared/libdrm.so",
-    "libdrm_amdgpu": soong / "external/libdrm/amdgpu/libdrm_amdgpu/android_vendor_x86_64_shared/libdrm_amdgpu.so",
+    "nativewindow": soong / "frameworks/native/libs/nativewindow/libnativewindow/android_vendor_x86_64_jaguar_shared/libnativewindow.so",
+    "ui": soong / "frameworks/native/libs/ui/libui/android_vendor_x86_64_jaguar_shared/libui.so",
+    "libdrm": soong / "external/libdrm/libdrm/android_vendor_x86_64_jaguar_shared/libdrm.so",
+    "libdrm_amdgpu": soong / "external/libdrm/amdgpu/libdrm_amdgpu/android_vendor_x86_64_jaguar_shared/libdrm_amdgpu.so",
 }
 headers = {
     "cutils": ["system/core/libcutils/include"],
