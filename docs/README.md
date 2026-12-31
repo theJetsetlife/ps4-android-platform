@@ -12,6 +12,7 @@
 | Collect boot & crash logs from a PS4 | [Boot Log Tester Guide](BOOT-LOG-TESTER-GUIDE.md) |
 | Stream live kernel logs & connect ADB | [Netconsole and ADB Guide](NETCONSOLE-ADB.md) |
 | Test `ps4.r5.5` on the Pro, Slim and Fat | [r5.5 Hardware Test](R5.5-HARDWARE-TEST.md) |
+| Read the draft notes for `ps4.r5.5` and what must exist before release | [r5.5 Release Notes](R5.5-RELEASE-NOTES.md) |
 | Test a signed OTA locally over `adb reverse` | [Loopback OTA Test Server](LOCAL-OTA-TESTING.md) |
 
 ---
