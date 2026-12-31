@@ -38,6 +38,7 @@ apply_patch frameworks/av                         "$android/audiopolicy-voip-a2d
 apply_patch frameworks/libs/native_bridge_support "$android/native-bridge-libbinder-ndk-arm64.patch"
 apply_patch frameworks/libs/native_bridge_support "$android/native-bridge-libbinder-ndk-arm32.patch"
 apply_patch frameworks/libs/native_bridge_support "$android/berberis-vulkan-nullable-holder.patch"
+apply_patch frameworks/libs/binary_translation    "$android/berberis-pcache-thread-exit.patch"
 apply_patch packages/modules/Virtualization       "$android/ps4-terminal-default-enabled.patch"
 apply_patch packages/modules/Virtualization       "$android/virtualization-vm-stop.patch"
 apply_patch hardware/interfaces                   "$android/audio-aidl-hdmi-external-port.patch"

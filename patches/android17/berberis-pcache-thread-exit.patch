@@ -1,0 +1,133 @@
+diff --git b/base/include/berberis/base/thread_scratch.h b/base/include/berberis/base/thread_scratch.h
+new file mode 100644
+index 0000000..2108028
+--- /dev/null
++++ b/base/include/berberis/base/thread_scratch.h
+@@ -0,0 +1,50 @@
++/*
++ * Copyright (C) 2026 The PS4 Android Platform project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#ifndef BERBERIS_BASE_THREAD_SCRATCH_H_
++#define BERBERIS_BASE_THREAD_SCRATCH_H_
++
++#include <pthread.h>
++
++#include "berberis/base/checks.h"
++
++namespace berberis {
++
++// The calling thread's T, made on first use and kept for the next one.
++//
++// Use this instead of a thread_local with a destructor in code that translates. pthread_exit runs
++// the thread_local destructors first and the pthread key destructors after them. A guest's key
++// destructors are guest code: they can be translated then, and would use a destroyed thread_local.
++// A value kept under a pthread key can be made again at that point, and the next round of key
++// destructors frees it.
++template <typename T>
++T& ThreadScratch() {
++  static const pthread_key_t key = [] {
++    pthread_key_t new_key;
++    CHECK_EQ(0, pthread_key_create(&new_key, [](void* value) { delete static_cast<T*>(value); }));
++    return new_key;
++  }();
++  T* value = static_cast<T*>(pthread_getspecific(key));
++  if (value == nullptr) {
++    value = new T();
++    CHECK_EQ(0, pthread_setspecific(key, value));
++  }
++  return *value;
++}
++
++}  // namespace berberis
++
++#endif  // BERBERIS_BASE_THREAD_SCRATCH_H_
+diff --git a/runtime/arm64/persistent_cache.cc b/runtime/arm64/persistent_cache.cc
+index 8f4682f..2a4a8ca 100644
+--- a/runtime/arm64/persistent_cache.cc
++++ b/runtime/arm64/persistent_cache.cc
+@@ -49,6 +49,7 @@
+ #include "berberis/base/fd.h"
+ #include "berberis/base/gettid.h"
+ #include "berberis/base/logging.h"
++#include "berberis/base/thread_scratch.h"
+ #include "berberis/base/tracing.h"
+ #include "berberis/guest_os_primitives/guest_map_shadow.h"
+ #include "berberis/kernel_api/guest_mapping_observer.h"
+@@ -1566,8 +1567,7 @@ struct CaptureBuffers {
+ };
+ 
+ CaptureBuffers& Buffers() {
+-  thread_local CaptureBuffers buffers;
+-  return buffers;
++  return ThreadScratch<CaptureBuffers>();
+ }
+ 
+ }  // namespace
+diff --git a/runtime/arm64/translator_x86_64.cc b/runtime/arm64/translator_x86_64.cc
+index 733cbf5..1cf2204 100644
+--- a/runtime/arm64/translator_x86_64.cc
++++ b/runtime/arm64/translator_x86_64.cc
+@@ -31,6 +31,7 @@
+ #include "berberis/base/config.h"
+ #include "berberis/base/config_globals.h"
+ #include "berberis/base/logging.h"
++#include "berberis/base/thread_scratch.h"
+ #include "berberis/base/tracing.h"
+ #include "berberis/guest_os_primitives/guest_map_shadow.h"
+ #include "berberis/guest_os_primitives/guest_signal.h"
+@@ -565,8 +566,7 @@ Verdict VerifyCandidate(const pcache::Candidate& c,
+ bool TryInstallFromPersistentCache(GuestAddr pc, GuestCodeEntry* entry) {
+   translator_stats::ScopedTimer timer(translator_stats::kPcacheLoadNs);
+   // Kept per thread, so a load doesn't allocate once it has grown.
+-  thread_local pcache::Candidate t_candidate;
+-  pcache::Candidate& c = t_candidate;
++  pcache::Candidate& c = ThreadScratch<pcache::Candidate>();
+   if (pcache::FindCandidate(pc, &c) != pcache::FindResult::kFound) {
+     return false;
+   }
+diff --git a/runtime_primitives/include/berberis/runtime_primitives/code_pool.h b/runtime_primitives/include/berberis/runtime_primitives/code_pool.h
+index 792f14b..b16af7d 100644
+--- a/runtime_primitives/include/berberis/runtime_primitives/code_pool.h
++++ b/runtime_primitives/include/berberis/runtime_primitives/code_pool.h
+@@ -32,6 +32,7 @@
+ #include "berberis/base/bit_util.h"
+ #include "berberis/base/config_globals.h"
+ #include "berberis/base/exec_region.h"
++#include "berberis/base/thread_scratch.h"
+ #include "berberis/base/tracing.h"
+ #include "berberis/runtime_primitives/exec_region_anonymous.h"
+ #include "berberis/runtime_primitives/host_code.h"
+@@ -146,7 +147,8 @@ class CodePool {
+     }
+     const uint8_t* result = current_address_;
+     current_address_ += size;
+-    thread_local std::vector<uint8_t> staging;  // Kept: an install doesn't allocate.
++    // Kept: an install doesn't allocate.
++    std::vector<uint8_t>& staging = ThreadScratch<StagingBuffer>().bytes;
+     staging.resize(size);
+     uint8_t* bytes = staging.data();
+     bool filled = fill(bytes, reinterpret_cast<uintptr_t>(result));
+@@ -210,6 +212,10 @@ class CodePool {
+   size_t GetTotalSize() const { return detached_size_ + (current_address_ - exec_.begin()); }
+ 
+  private:
++  struct StagingBuffer {
++    std::vector<uint8_t> bytes;
++  };
++
+   ExecRegion exec_;
+   const uint8_t* current_address_;
+   // TODO(b/232598137): have recovery map for each region instead!
