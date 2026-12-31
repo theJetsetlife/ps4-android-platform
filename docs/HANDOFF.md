@@ -1,5 +1,10 @@
 # Engineering handoff
 
+> **Hard rule for whoever continues:** every investigation starts with the AOSP
+> MCP server (`aosp-rag`) and the Android CLI (`android`), before any local
+> search, device shell or log. Record here what both answered.
+> [The steps are in AGENTS.md](../AGENTS.md#hard-rule-start-with-the-aosp-mcp-server-and-the-android-cli).
+
 ## Current checkpoint
 
 **December 30, 2026 · R5.4.3 (`ps4.r5.4.3.20261230`) · Product 38 · Android 17 · kernel #44**
