@@ -1,0 +1,74 @@
+diff --git a/bluetooth/aidl/default/net_bluetooth_mgmt.cpp b/bluetooth/aidl/default/net_bluetooth_mgmt.cpp
+index 2b847ed..5d272cf 100644
+--- a/bluetooth/aidl/default/net_bluetooth_mgmt.cpp
++++ b/bluetooth/aidl/default/net_bluetooth_mgmt.cpp
+@@ -21,6 +21,7 @@
+ #include <fcntl.h>
+ #include <log/log.h>
+ #include <poll.h>
++#include <sys/ioctl.h>
+ #include <sys/socket.h>
+ #include <unistd.h>
+ 
+@@ -45,6 +46,26 @@ struct sockaddr_hci {
+     unsigned short hci_channel;
+ };
+ 
++#define HCIGETDEVINFO _IOR('H', 211, int)
++#define HCI_USB 1
++
++struct hci_dev_info {
++    uint16_t dev_id;
++    char name[8];
++    uint8_t bdaddr[6];
++    uint32_t flags;
++    uint8_t type;  // The bus, in the low four bits.
++    uint8_t features[8];
++    uint32_t pkt_type;
++    uint32_t link_policy;
++    uint32_t link_mode;
++    uint16_t acl_mtu;
++    uint16_t acl_pkts;
++    uint16_t sco_mtu;
++    uint16_t sco_pkts;
++    uint32_t stat[10];
++};
++
+ // Definitions imported from <linux/net/bluetooth/mgmt.h>
+ #define MGMT_OP_READ_INDEX_LIST 0x0003
+ #define MGMT_EV_INDEX_ADDED 0x0004
+@@ -86,6 +107,19 @@ struct rfkill_event {
+ 
+ namespace aidl::android::hardware::bluetooth::impl {
+ 
++// Whether the interface is a USB adapter. A console's own controller is on SDIO, so a USB adapter
++// is one that the user plugged in to use instead.
++static bool isUsbInterface(uint16_t hci_interface) {
++    int fd = socket(PF_BLUETOOTH, SOCK_RAW, BTPROTO_HCI);
++    if (fd < 0) {
++        return false;
++    }
++    struct hci_dev_info info = {.dev_id = hci_interface};
++    const bool usb = ioctl(fd, HCIGETDEVINFO, &info) == 0 && (info.type & 0x0f) == HCI_USB;
++    ::close(fd);
++    return usb;
++}
++
+ // Wait indefinitely for the selected HCI interface to be enabled in the
+ // bluetooth driver.
+ int NetBluetoothMgmt::waitHciDev(int hci_interface) {
+@@ -157,6 +191,14 @@ int NetBluetoothMgmt::waitHciDev(int hci_interface) {
+             // Received [Read Index List] command response.
+             struct mgmt_ev_read_index_list* data = (struct mgmt_ev_read_index_list*)ev.data;
+ 
++            for (int i = 0; i < data->num_controllers; i++) {
++                if (isUsbInterface(data->index[i])) {
++                    ALOGI("USB hci interface %d found", data->index[i]);
++                    ret = data->index[i];
++                    goto end;
++                }
++            }
++
+             // Prefer the exact hci_interface
+             for (int i = 0; i < data->num_controllers; i++) {
+                 if (data->index[i] == hci_interface) {
