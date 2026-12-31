@@ -1,0 +1,36 @@
+diff --git a/system/device/src/esco_parameters.cc b/system/device/src/esco_parameters.cc
+index d2c83bf..01efd63 100644
+--- a/system/device/src/esco_parameters.cc
++++ b/system/device/src/esco_parameters.cc
+@@ -19,6 +19,8 @@
+ #include "device/include/esco_parameters.h"
+ 
+ #include <bluetooth/log.h>
++
++#include "osi/include/properties.h"
+ #include <com_android_bluetooth_flags.h>
+ 
+ #include "hci/controller.h"
+@@ -404,6 +406,22 @@ enh_esco_params_t esco_parameters_for_codec(esco_codec_t codec, bool offload) {
+     param.output_bandwidth = TXRX_64KBITS_RATE;
+   }
+ 
++  // Basic rate packets survive a weak signal that garbles the faster 2-EV3 ones. They carry
++  // half as much, so the link sends twice as many: use the parameter sets made for them.
++  if (osi_property_get_bool("bluetooth.hfp.basic_rate_packets.enabled", false) &&
++      (codec == ESCO_CODEC_CVSD_S3 || codec == ESCO_CODEC_CVSD_S4 ||
++       codec == ESCO_CODEC_MSBC_T2)) {
++    const enh_esco_params_t& robust = default_esco_parameters[
++            codec == ESCO_CODEC_MSBC_T2 ? ESCO_CODEC_MSBC_T1 : ESCO_CODEC_CVSD_S1];
++    param.max_latency_ms = robust.max_latency_ms;
++    param.retransmission_effort = robust.retransmission_effort;
++    param.packet_types = ESCO_PKT_TYPES_MASK_EV3 | ESCO_PKT_TYPES_MASK_NO_2_EV3 |
++                         ESCO_PKT_TYPES_MASK_NO_3_EV3 | ESCO_PKT_TYPES_MASK_NO_2_EV5 |
++                         ESCO_PKT_TYPES_MASK_NO_3_EV5;
++    log::info("Using basic rate packets for codec {}", (int)codec);
++    return param;
++  }
++
+   esco_packet_types_t new_packet_types = param.packet_types;
+   if (codec == ESCO_CODEC_CVSD_S3 || codec == ESCO_CODEC_CVSD_S4 || codec == ESCO_CODEC_MSBC_T2 ||
+       codec == ESCO_CODEC_LC3_T2) {
