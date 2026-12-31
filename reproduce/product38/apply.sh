@@ -38,6 +38,8 @@ apply_patch frameworks/base                       "$android/audio-usb-mic-keeps-
 apply_patch packages/apps/Launcher3               "$android/launcher3-recent-tasks-listener-flags.patch"
 apply_patch frameworks/av                         "$android/audiopolicy-voip-a2dp-independent-mic.patch"
 apply_patch frameworks/av                         "$android/audiopolicy-usb-mic-replaces-headset-mic.patch"
+apply_patch frameworks/av                         "$android/audio-record-silence-while-input-fails.patch"
+apply_patch frameworks/av                         "$android/aaudio-input-survives-microphone-change.patch"
 apply_patch frameworks/libs/native_bridge_support "$android/native-bridge-libbinder-ndk-arm64.patch"
 apply_patch frameworks/libs/native_bridge_support "$android/native-bridge-libbinder-ndk-arm32.patch"
 apply_patch frameworks/libs/native_bridge_support "$android/berberis-vulkan-nullable-holder.patch"
