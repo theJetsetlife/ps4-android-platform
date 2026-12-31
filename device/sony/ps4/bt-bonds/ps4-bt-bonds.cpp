@@ -60,19 +60,16 @@ struct Section {
     std::vector<std::string> lines;
 };
 
+// Only root may open /dev/kmsg, so main() opens it before it changes the user.
+int log_fd = -1;
+
 void Log(const char* format, ...) {
     char text[256];
     va_list args;
     va_start(args, format);
     vsnprintf(text, sizeof(text), format, args);
     va_end(args);
-    int fd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
-    if (fd >= 0) {
-        dprintf(fd, "ps4-bt-bonds: %s\n", text);
-        close(fd);
-    } else {
-        fprintf(stderr, "ps4-bt-bonds: %s\n", text);
-    }
+    dprintf(log_fd >= 0 ? log_fd : STDERR_FILENO, "ps4-bt-bonds: %s\n", text);
 }
 
 uint32_t Le32(const uint8_t* p) {
@@ -341,6 +338,7 @@ int Import(int source, const std::string& dir) {
 // Without arguments: the device. With SOURCE DIRECTORY: the host test.
 int main(int argc, char** argv) {
     if (argc != 1 && argc != 3) return 2;
+    if (argc == 1) log_fd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
     int source = open(argc == 3 ? argv[1] : kSource, O_RDONLY | O_CLOEXEC);
     if (source < 0) {
         if (errno == ENOENT) return 0;
@@ -348,7 +346,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (argc == 1) {
-        // Only opening the source needs root; the files belong to bluetooth.
+        // Only opening the source and the log needs root; the files belong to bluetooth.
         gid_t group = kBluetoothId;
         if (setgroups(1, &group) != 0 || setresgid(group, group, group) != 0 ||
             setresuid(kBluetoothId, kBluetoothId, kBluetoothId) != 0) {

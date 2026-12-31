@@ -61,7 +61,12 @@
   - Open: whether Android uses the same Bluetooth address as Orbis on each console (the controller only answers that one), and the HID attributes, which are written from the DualShock 4's known values.
   - AOSP MCP server: `btif_storage_load_bonded_hid_device` needs `HidAttrMask` and the report descriptor, and link keys are stored reversed. Android CLI: `docs search` has nothing on it.
 - **Play Store certification:** Google can lock Play on these builds, also after an update that keeps the data. The release notes need the registration steps from the `ps4.r5.4.3` notes.
-- **Next:** build Android, start `#58` on the Pro, then follow the [r5.5 hardware test](R5.5-HARDWARE-TEST.md).
+- **To fix before r5.5 (found in a code review, not started):**
+  - `camera-always-present.patch`: the stand-in camera takes the first capture device without checking its formats. A webcam with an infrared device in front leaves the picture "plug in a camera" up. Attach only a device for which `chooseFormat()` finds something.
+  - `audio-hdmi-paced-by-hardware.patch`: while ALSA refuses writes, sound can run at up to twice the speed. `outputIoThread()` must wait for the length of the buffer after a failed write.
+  - The loader with the controller pairings must not ship before a kernel with `android-mainline-7.3.0-ps4-bt-bonds.patch`. An older kernel leaves `/bt_bonds.bin`, with link keys, in recovery's root folder.
+- **Kernel tests on the Pro restart from `#50`:** the line `#58` to `#62` is withdrawn as a base because `#58` had already failed a restart. `#50` is `#44` plus the Pro's graphics changes and Reboot to Orbis. It must pass starts from Orbis and six restarts; then one change is added per kernel. The USB/SATA and timer changes came after `#50` and are the first suspects.
+- **Next:** build Android, find a kernel that restarts reliably on the Pro, then follow the [r5.5 hardware test](R5.5-HARDWARE-TEST.md).
 
 #### Queued for `ps4.r5.5` (Major Hardware & UX Release)
 
