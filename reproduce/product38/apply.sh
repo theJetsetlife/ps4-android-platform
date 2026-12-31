@@ -59,6 +59,7 @@ apply_patch packages/modules/Bluetooth            "$android/bluetooth-hfp-basic-
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-msbc-two-frames-per-packet.patch"
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-hfp-close-keeps-other-stream.patch"
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-msbc-widened-bytes.patch"
+apply_patch packages/modules/Bluetooth "$android/bluetooth-hfp-no-wideband-on-marvell.patch"
 apply_patch external/webrtc "$android/webrtc-avx2-only-where-checked.patch"
 apply_patch build/soong "$android/soong-jaguar-arch-variant.patch"
 apply_patch packages/modules/Wifi                 "$android/wifi-nl80211-feature-bits.patch"
