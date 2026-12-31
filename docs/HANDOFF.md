@@ -55,6 +55,7 @@
     - The loss comes in waves of 20 to 60 seconds, from 0 to 100 %. In the worst 208 seconds it averaged 58 %. In the best window it was 0 % for 35 seconds.
     - Most bad packets are damaged, not missing, and their order shows no fixed rhythm. That fits a link too weak for the 2-EV3 packets in use better than a second device with its own timing. It is not proven.
     - The console's Wi-Fi traffic, its scans, the USB disk and another computer's Wi-Fi retries do not follow the loss. Heavy 2.4 GHz traffic from another computer added about 7 %.
+    - The headset was not looking for another paired device either. A second Bluetooth radio with that device's address listened for 62 seconds, got no connection attempt, and the loss still reached 100 %.
     - `bluetooth-hfp-basic-rate-packets.patch` adds `bluetooth.hfp.basic_rate_packets.enabled` (off by default). It asks for basic rate EV3 packets, which carry half as much but survive a weaker signal. Compare the loss with it on and off before enabling it.
     - AOSP MCP server: Android starts CVSD calls with S4 and uses the S1 settings only when the link fails to open, never when it is noisy. Only Google's own Bluetooth HAL extension sends the controller a channel map. Android CLI: `docs search` has nothing on SCO packet types.
   - With mSBC the controller delivers 120-byte packets and Android accepts only 60, so the microphone is silent. Open; CVSD works.
