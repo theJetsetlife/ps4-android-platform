@@ -49,6 +49,7 @@ apply_patch hardware/interfaces                   "$android/bluetooth-prefer-usb
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-mt7668-sniff-subrating.patch"
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-mt7668-le-set-privacy-mode.patch"
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-sco-conceal-damaged-packets.patch"
+apply_patch packages/modules/Bluetooth            "$android/bluetooth-hfp-basic-rate-packets.patch"
 apply_patch packages/modules/Wifi                 "$android/wifi-nl80211-feature-bits.patch"
 apply_patch system/sepolicy                     "$android/sepolicy-kexec-loader.patch"
 apply_patch system/core                         "$android/init-reboot-rescue-target.patch"
