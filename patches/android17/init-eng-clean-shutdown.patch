@@ -1,0 +1,27 @@
+Subject: init: time for a clean shutdown in eng builds too
+
+AOSP sets the shutdown timeout of eng builds to 0. Every app is killed at
+once and /data gets a single attempt to unmount. On the PS4 it mostly fails,
+because system_server's last thread is still restoring the text console's
+display mode.
+
+The PS4 images are eng builds that people use every day. Use the same 6 s as
+other builds; ro.build.shutdown_timeout changes it.
+---
+diff --git a/init/Android.bp b/init/Android.bp
+index 2783c9b..e7c1879 100644
+--- a/init/Android.bp
++++ b/init/Android.bp
+@@ -154,12 +154,6 @@ libinit_cc_defaults {
+                 "-DALLOW_REMOUNT_OVERLAYS=1",
+             ],
+         },
+-        eng: {
+-            cppflags: [
+-                "-USHUTDOWN_ZERO_TIMEOUT",
+-                "-DSHUTDOWN_ZERO_TIMEOUT=1",
+-            ],
+-        },
+         uml: {
+             cppflags: ["-DUSER_MODE_LINUX"],
+         },
