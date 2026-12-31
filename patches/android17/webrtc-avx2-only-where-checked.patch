@@ -1,0 +1,57 @@
+diff --git a/Android.bp b/Android.bp
+index 3dd5608aae..fc2129c912 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -155,16 +155,12 @@ cc_defaults {
+         },
+         x86_64: {
+             cflags: [
+-                "-mavx2",
+-                "-mfma",
+                 "-msse2",
+                 "-msse3",
+             ],
+         },
+         x86: {
+             cflags: [
+-                "-mavx2",
+-                "-mfma",
+                 "-msse2",
+                 "-msse3",
+             ],
+@@ -338,6 +334,11 @@ cc_library_static {
+ cc_library_static {
+     name: "webrtc_aec3__aec3_avx2",
+     defaults: ["webrtc_defaults"],
++    // Only called when the processor has AVX2, see GetCPUInfo().
++    cflags: [
++        "-mavx2",
++        "-mfma",
++    ],
+     srcs: [
+         "modules/audio_processing/aec3/adaptive_fir_filter_avx2.cc",
+         "modules/audio_processing/aec3/adaptive_fir_filter_erl_avx2.cc",
+@@ -1634,6 +1635,11 @@ cc_library_static {
+ cc_library_static {
+     name: "webrtc_common_audio__common_audio_avx2",
+     defaults: ["webrtc_defaults"],
++    // Only called when the processor has AVX2, see GetCPUInfo().
++    cflags: [
++        "-mavx2",
++        "-mfma",
++    ],
+     srcs: [
+         "common_audio/fir_filter_avx2.cc",
+         "common_audio/resampler/sinc_resampler_avx2.cc",
+@@ -3893,6 +3899,11 @@ cc_library_static {
+ cc_library_static {
+     name: "webrtc_rnn_vad__vector_math_avx2",
+     defaults: ["webrtc_defaults"],
++    // Only called when the processor has AVX2, see GetCPUInfo().
++    cflags: [
++        "-mavx2",
++        "-mfma",
++    ],
+     srcs: ["modules/audio_processing/agc2/rnn_vad/vector_math_avx2.cc"],
+     host_supported: true,
+     arch: {
