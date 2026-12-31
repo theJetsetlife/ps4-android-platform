@@ -54,4 +54,6 @@ af3dc3674b1ddecff1b1ceeb2375108964ff9f06df770b0ffbb32f02ee6eac06  patches/kernel
 118766cf80eaaea47f39fbaeb66734e9bec1ff7d994d9d0fcd53ed1f196e4f3f  patches/kernel/android-mainline-7.3.0-ps4-gladius-dp-vid-n.patch
 c97ba4a615cb8900a3e65afadb8d8274c4fdd600bd996e377701843e936f45cf  patches/kernel/android-mainline-7.3.0-ps4-kexec-ahci-ports.patch
 088daaf852cc04ae41b6e636d726c29acaa39902ec750055da22970b95c9df2a  patches/kernel/android-mainline-7.3.0-ps4-kexec-display-idle.patch
+41d8cc74a0dc9a1d45b0d6e4c87daf685cdc07d33973bff857c7a2434ed01a1e  patches/kernel/android-mainline-7.3.0-ps4-high-res-timers.patch
+6a346f2985349e0cb7b0b8d3c92f02d5dfcb074b8333f701347ea6ec0a93784a  patches/kernel/android-mainline-7.3.0-ps4-ddr3-block-device.patch
 a44a2f61b9b933998d1f693afe3915769934359fa6103c4d1e5d00df7022b252  patches/android17/launcher3-recent-tasks-listener-flags.patch

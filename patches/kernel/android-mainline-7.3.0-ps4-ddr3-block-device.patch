@@ -1,0 +1,431 @@
+ps4-ddr3: make the PS4 Pro's southbridge DDR3 available as a block device.
+Only the upper 768 MiB: the southbridge uses the first 256 MiB. Off by default.
+
+diff --git a/arch/x86/Kconfig b/arch/x86/Kconfig
+index f7d77bee5..f37d4b91e 100644
+--- a/arch/x86/Kconfig
++++ b/arch/x86/Kconfig
+@@ -632,6 +632,15 @@ config PS4_TRNG
+ 	help
+ 	  Enable the PS4 SAMU true random number generator driver (ps4-trng).
+ 
++config PS4_DDR3
++	bool "PS4 Pro southbridge DDR3 block device"
++	depends on X86_PS4
++	depends on BLOCK
++	help
++	  Makes the free 768 MiB of the PS4 Pro's southbridge memory available
++	  as /dev/ps4ddr3, for example as swap. It does nothing until it is
++	  enabled with ps4_ddr3.enable=1 or through sysfs.
++
+ config X86_VSMP
+ 	bool "ScaleMP vSMP"
+ 	select HYPERVISOR_GUEST
+diff --git a/drivers/ps4/Makefile b/drivers/ps4/Makefile
+index a82143c4a..11872252a 100644
+--- a/drivers/ps4/Makefile
++++ b/drivers/ps4/Makefile
+@@ -16,4 +16,5 @@ obj-y += ps4-buzzer.o
+ # Android desktop AC-only power compatibility
+ obj-$(CONFIG_POWER_SUPPLY) += ps4-desktop-power.o
+ obj-$(CONFIG_PS4_TRNG) += ps4-trng.o
++obj-$(CONFIG_PS4_DDR3) += ps4-ddr3.o
+ obj-$(CONFIG_PS4_CCP) += samu_ccp.o samu_xts.o samu_dm.o samu_eap.o
+diff --git a/drivers/ps4/ps4-ddr3.c b/drivers/ps4/ps4-ddr3.c
+new file mode 100644
+index 000000000..8eae4f364
+--- /dev/null
++++ b/drivers/ps4/ps4-ddr3.c
+@@ -0,0 +1,392 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * PS4 Pro (CUH-7xxx) southbridge DDR3 as a block device, for use as swap.
++ *
++ * The Pro has 1 GiB of DDR3 behind the Belize southbridge. The CPU reaches it
++ * only over PCIe, so the data is moved by the southbridge's DMA controller 2
++ * (104d:90cd, BAR 2).
++ *
++ * Southbridge bus:	0x00000000 - 0x7fffffff	main memory
++ *			0xc0000000 - 0xcfffffff	DDR3, used by the southbridge
++ *			0xd0000000 - 0xffffffff	DDR3, free: this driver
++ *
++ * Sony's kernel also uses only the upper 768 MiB for its swap. The first
++ * 256 MiB belong to the southbridge's own processor. Never write there.
++ *
++ * The engine only ever reads and writes one bounce buffer in main memory, so
++ * no memory has to be mapped while the kernel is reclaiming pages, and a
++ * transfer that got stuck cannot damage other memory. After any error the
++ * device stays off.
++ *
++ * Off by default. Enable with ps4_ddr3.enable=1 on the command line or by
++ * writing 1 to /sys/module/ps4_ddr3/parameters/enable.
++ *
++ * The register protocol is based on ddr3_ps4.c by Debarshi (Deb) S.
++ */
++#define pr_fmt(fmt) "ps4-ddr3: " fmt
++
++#include <linux/blkdev.h>
++#include <linux/bvec.h>
++#include <linux/dma-mapping.h>
++#include <linux/iopoll.h>
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/pci.h>
++#include <linux/sizes.h>
++
++#define DDR3_BUS_START		0xd0000000u
++#define DDR3_SIZE		0x30000000u	/* 768 MiB */
++
++/* DMA channel 0 */
++#define DMAC_BAR		2
++#define DMAC_BYTE_COUNT		0x00
++#define DMAC_SRC		0x10
++#define DMAC_DST		0x20
++#define DMAC_NEXT_DESC		0x30
++#define DMAC_CTRL		0x40
++#define DMAC_CTRL_START		0x1d40
++#define DMAC_CTRL_ACTIVE	BIT(14)
++#define DMAC_INT_MASK		0x80
++#define DMAC_INT_MASK_CH0	0x11
++#define DMAC_INT_STATUS		0xa0
++#define DMAC_INT_DONE		BIT(0)
++#define DMAC_INT_ERROR		BIT(4)
++
++/* The engine takes less than 64 KiB per operation. */
++#define DDR3_CHUNK		SZ_32K
++#define DDR3_TIMEOUT_US		100000
++
++struct ps4_ddr3 {
++	struct pci_dev *pdev;
++	void __iomem *regs;
++	void *buf;
++	dma_addr_t buf_dma;
++	struct mutex lock;	/* the engine and the bounce buffer */
++	bool dead;
++	struct gendisk *disk;
++};
++
++static struct ps4_ddr3 *ps4_ddr3;
++
++/* Move @len bytes between the bounce buffer and @pos in the DDR3 window. */
++static int ps4_ddr3_move(struct ps4_ddr3 *d, bool write, u64 pos, u32 len)
++{
++	u32 ddr3, status;
++	int ret;
++
++	lockdep_assert_held(&d->lock);
++
++	if (d->dead)
++		return -EIO;
++	if (WARN_ON_ONCE(!len || len > DDR3_CHUNK || pos >= DDR3_SIZE ||
++			 len > DDR3_SIZE - pos ||
++			 !IS_ALIGNED(pos | len, PAGE_SIZE)))
++		return -EINVAL;
++
++	ddr3 = DDR3_BUS_START + (u32)pos;
++	if (write)
++		dma_wmb();
++
++	writel(readl(d->regs + DMAC_INT_STATUS), d->regs + DMAC_INT_STATUS);
++	writel(len, d->regs + DMAC_BYTE_COUNT);
++	writel(write ? (u32)d->buf_dma : ddr3, d->regs + DMAC_SRC);
++	writel(write ? ddr3 : (u32)d->buf_dma, d->regs + DMAC_DST);
++	writel(0, d->regs + DMAC_NEXT_DESC);
++	/* Without this mask the engine does not report the end in the status. */
++	writel(DMAC_INT_MASK_CH0, d->regs + DMAC_INT_MASK);
++	writel(DMAC_CTRL_START, d->regs + DMAC_CTRL);
++
++	/* About 40 us for a full chunk: too short to sleep. */
++	ret = readl_poll_timeout(d->regs + DMAC_INT_STATUS, status,
++				 status & (DMAC_INT_DONE | DMAC_INT_ERROR),
++				 0, DDR3_TIMEOUT_US);
++	if (!ret && (status & DMAC_INT_ERROR))
++		ret = -EIO;
++	if (ret) {
++		d->dead = true;
++		pci_err(d->pdev,
++			"%s of %#x bytes at %#x failed (%d): status %#x ctrl %#x left %#x; device stopped\n",
++			write ? "write" : "read", len, ddr3, ret, status,
++			readl(d->regs + DMAC_CTRL),
++			readl(d->regs + DMAC_BYTE_COUNT));
++		return ret;
++	}
++	writel(status, d->regs + DMAC_INT_STATUS);
++	dma_rmb();
++	return 0;
++}
++
++static void ps4_ddr3_submit_bio(struct bio *bio)
++{
++	struct ps4_ddr3 *d = bio->bi_bdev->bd_disk->private_data;
++	bool write = op_is_write(bio_op(bio));
++	u64 pos = (u64)bio->bi_iter.bi_sector << SECTOR_SHIFT;
++	u32 left = bio->bi_iter.bi_size;
++	struct bvec_iter iter = bio->bi_iter;
++	unsigned long start;
++	int ret = 0;
++
++	if (bio_op(bio) != REQ_OP_READ && bio_op(bio) != REQ_OP_WRITE) {
++		bio->bi_status = BLK_STS_NOTSUPP;
++		bio_endio(bio);
++		return;
++	}
++
++	start = bio_start_io_acct(bio);
++	while (left && !ret) {
++		u32 len = min_t(u32, left, DDR3_CHUNK), done;
++		struct bio_vec bv;
++
++		mutex_lock(&d->lock);
++		if (!write)
++			ret = ps4_ddr3_move(d, false, pos, len);
++		for (done = 0; !ret && done < len; done += bv.bv_len) {
++			bv = bio_iter_iovec(bio, iter);
++			bv.bv_len = min(bv.bv_len, len - done);
++			if (write)
++				memcpy_from_bvec(d->buf + done, &bv);
++			else
++				memcpy_to_bvec(&bv, d->buf + done);
++			bio_advance_iter_single(bio, &iter, bv.bv_len);
++		}
++		if (write && !ret)
++			ret = ps4_ddr3_move(d, true, pos, len);
++		mutex_unlock(&d->lock);
++
++		pos += len;
++		left -= len;
++	}
++	if (ret)
++		bio->bi_status = errno_to_blk_status(ret);
++	bio_end_io_acct(bio, start);
++	bio_endio(bio);
++}
++
++static const struct block_device_operations ps4_ddr3_fops = {
++	.owner		= THIS_MODULE,
++	.submit_bio	= ps4_ddr3_submit_bio,
++};
++
++static u64 ps4_ddr3_pattern(u32 block, u32 word)
++{
++	return (((u64)block << 32 | word) + 1) * 0x9e3779b97f4a7c15ULL;
++}
++
++/*
++ * Write different data to four places, then read all of them back. This finds
++ * an engine that moves nothing and an address range that repeats. The old
++ * content is lost.
++ */
++static int ps4_ddr3_selftest(struct ps4_ddr3 *d)
++{
++	static const u32 where[] = {
++		0, SZ_256M, SZ_512M, DDR3_SIZE - DDR3_CHUNK,
++	};
++	u64 *buf = d->buf;
++	u32 i, w;
++	int ret;
++
++	for (i = 0; i < ARRAY_SIZE(where); i++) {
++		for (w = 0; w < DDR3_CHUNK / sizeof(*buf); w++)
++			buf[w] = ps4_ddr3_pattern(i, w);
++		ret = ps4_ddr3_move(d, true, where[i], DDR3_CHUNK);
++		if (ret)
++			return ret;
++	}
++	for (i = 0; i < ARRAY_SIZE(where); i++) {
++		memset(buf, 0x5a, DDR3_CHUNK);
++		ret = ps4_ddr3_move(d, false, where[i], DDR3_CHUNK);
++		if (ret)
++			return ret;
++		for (w = 0; w < DDR3_CHUNK / sizeof(*buf); w++) {
++			if (buf[w] == ps4_ddr3_pattern(i, w))
++				continue;
++			pci_err(d->pdev,
++				"self-test failed at %#x: read %#llx, expected %#llx\n",
++				DDR3_BUS_START + where[i] +
++				w * (u32)sizeof(*buf), buf[w],
++				ps4_ddr3_pattern(i, w));
++			return -EIO;
++		}
++	}
++	return 0;
++}
++
++/* The Slim has the same southbridge IDs, but not this memory. */
++static const struct pci_device_id ps4_pro_gpu[] = {
++	{ PCI_DEVICE(PCI_VENDOR_ID_ATI, 0x9924) },
++	{ }
++};
++
++static int ps4_ddr3_probe(struct pci_dev *pdev, const struct pci_device_id *id)
++{
++	struct queue_limits lim = {
++		.logical_block_size	= PAGE_SIZE,
++		.physical_block_size	= PAGE_SIZE,
++		.features		= BLK_FEAT_SYNCHRONOUS,
++	};
++	struct device *dev = &pdev->dev;
++	struct ps4_ddr3 *d;
++	u32 ctrl;
++	int ret;
++
++	if (!pci_dev_present(ps4_pro_gpu))
++		return dev_err_probe(dev, -ENODEV, "not a PS4 Pro\n");
++
++	d = devm_kzalloc(dev, sizeof(*d), GFP_KERNEL);
++	if (!d)
++		return -ENOMEM;
++	d->pdev = pdev;
++	mutex_init(&d->lock);
++
++	ret = pcim_enable_device(pdev);
++	if (ret)
++		return dev_err_probe(dev, ret, "cannot enable the DMA controller\n");
++	d->regs = pcim_iomap_region(pdev, DMAC_BAR, "ps4-ddr3");
++	if (IS_ERR(d->regs))
++		return dev_err_probe(dev, PTR_ERR(d->regs), "cannot map BAR 2\n");
++
++	ctrl = readl(d->regs + DMAC_CTRL);
++	if (ctrl == ~0u || (ctrl & DMAC_CTRL_ACTIVE))
++		return dev_err_probe(dev, -EBUSY, "DMA channel not idle: ctrl %#x\n",
++				     ctrl);
++
++	/* Bus addresses from 0x80000000 on are the southbridge's own. */
++	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(31));
++	if (ret)
++		return dev_err_probe(dev, ret, "no 31-bit DMA\n");
++	d->buf = dmam_alloc_coherent(dev, DDR3_CHUNK, &d->buf_dma, GFP_KERNEL);
++	if (!d->buf)
++		return -ENOMEM;
++	if (upper_32_bits(d->buf_dma) ||
++	    d->buf_dma + DDR3_CHUNK > (dma_addr_t)SZ_2G)
++		return dev_err_probe(dev, -ERANGE, "bad buffer address %pad\n",
++				     &d->buf_dma);
++	pci_set_master(pdev);
++
++	mutex_lock(&d->lock);
++	ret = ps4_ddr3_selftest(d);
++	mutex_unlock(&d->lock);
++	if (ret)
++		goto err_master;
++
++	d->disk = blk_alloc_disk(&lim, NUMA_NO_NODE);
++	if (IS_ERR(d->disk)) {
++		ret = PTR_ERR(d->disk);
++		goto err_master;
++	}
++	d->disk->fops = &ps4_ddr3_fops;
++	d->disk->private_data = d;
++	d->disk->flags |= GENHD_FL_NO_PART;
++	strscpy(d->disk->disk_name, "ps4ddr3", DISK_NAME_LEN);
++	set_capacity(d->disk, DDR3_SIZE >> SECTOR_SHIFT);
++	ret = device_add_disk(dev, d->disk, NULL);
++	if (ret) {
++		put_disk(d->disk);
++		goto err_master;
++	}
++
++	pci_set_drvdata(pdev, d);
++	ps4_ddr3 = d;
++	pci_info(pdev, "/dev/%s: %u MiB, self-test passed\n",
++		 d->disk->disk_name, DDR3_SIZE / SZ_1M);
++	return 0;
++
++err_master:
++	pci_clear_master(pdev);
++	return dev_err_probe(dev, ret, "device not created\n");
++}
++
++static void ps4_ddr3_remove(struct pci_dev *pdev)
++{
++	struct ps4_ddr3 *d = pci_get_drvdata(pdev);
++
++	del_gendisk(d->disk);
++	put_disk(d->disk);
++	ps4_ddr3 = NULL;
++}
++
++/* No DMA may run when the next kernel starts. */
++static void ps4_ddr3_shutdown(struct pci_dev *pdev)
++{
++	struct ps4_ddr3 *d = pci_get_drvdata(pdev);
++
++	if (!d)
++		return;
++	mutex_lock(&d->lock);
++	d->dead = true;
++	writel(0, d->regs + DMAC_INT_MASK);
++	mutex_unlock(&d->lock);
++}
++
++static const struct pci_device_id ps4_ddr3_ids[] = {
++	{ PCI_DEVICE(PCI_VENDOR_ID_SONY, PCI_DEVICE_ID_SONY_BELIZE_DMAC) },
++	{ }
++};
++
++static struct pci_driver ps4_ddr3_driver = {
++	.name		= "ps4-ddr3",
++	.id_table	= ps4_ddr3_ids,
++	.probe		= ps4_ddr3_probe,
++	.remove		= ps4_ddr3_remove,
++	.shutdown	= ps4_ddr3_shutdown,
++	.driver		= {
++		.probe_type		= PROBE_FORCE_SYNCHRONOUS,
++		.suppress_bind_attrs	= true,
++	},
++};
++
++static bool ps4_ddr3_enable;
++static bool ps4_ddr3_booted;
++
++static int ps4_ddr3_start(void)
++{
++	int ret = pci_register_driver(&ps4_ddr3_driver);
++
++	if (ret)
++		return ret;
++	if (!ps4_ddr3) {
++		pci_unregister_driver(&ps4_ddr3_driver);
++		return -ENODEV;
++	}
++	return 0;
++}
++
++static int ps4_ddr3_enable_set(const char *val, const struct kernel_param *kp)
++{
++	bool enable;
++	int ret = kstrtobool(val, &enable);
++
++	if (ret)
++		return ret;
++	/* It may hold swapped pages, so it stays on until the restart. */
++	if (ps4_ddr3)
++		return enable ? 0 : -EBUSY;
++	if (enable && ps4_ddr3_booted) {
++		ret = ps4_ddr3_start();
++		if (ret)
++			return ret;
++	}
++	ps4_ddr3_enable = enable;
++	return 0;
++}
++
++static const struct kernel_param_ops ps4_ddr3_enable_ops = {
++	.set = ps4_ddr3_enable_set,
++	.get = param_get_bool,
++};
++module_param_cb(enable, &ps4_ddr3_enable_ops, &ps4_ddr3_enable, 0644);
++MODULE_PARM_DESC(enable, "Make the PS4 Pro's southbridge DDR3 available as /dev/ps4ddr3");
++
++static int __init ps4_ddr3_init(void)
++{
++	ps4_ddr3_booted = true;
++	if (ps4_ddr3_enable && ps4_ddr3_start())
++		ps4_ddr3_enable = false;
++	return 0;
++}
++late_initcall(ps4_ddr3_init);
++
++MODULE_DESCRIPTION("PS4 Pro southbridge DDR3 block device");
++MODULE_LICENSE("GPL");

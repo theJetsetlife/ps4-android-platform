@@ -1,13 +1,13 @@
 # PS4 Linux 7.3 kernel prebuilt
 
 `bzImage`, `mwifiex.ko` and `mwifiex_sdio.ko` are PS4 Linux
-`7.3.0-mainline-ps4-boot-test+`, build `#44`, all from one Kbuild run on
-December 29, 2026. `wifi-kernel.json` records the kernel's name and the three
+`7.3.0-mainline-ps4-boot-test+`, build `#56`. The kernel was built on December
+30, 2026; the two modules are unchanged since build `#45`. `wifi-kernel.json` records the kernel's name and the three
 hashes. Every product build checks them with
 [check_wifi_modules.py](../../../../../tools/kernel/check_wifi_modules.py).
 
-- **`bzImage` SHA-256**: `3e6ac32de24c546182c1fc35c0f272017a269723aed33bf1a5b6141d3ab9354d`
-- **Source**: base commit `d43da64c7ce678a14384409d1625556551df93d1` plus the 25
+- **`bzImage` SHA-256**: `0f206aaa5e1e7f9bb341f0aa74f31cd591bc048190d86a47c0b84bc9e9ba0776`
+- **Source**: base commit `d43da64c7ce678a14384409d1625556551df93d1` plus the 33
   patches in [patches/kernel](../../../../../patches/kernel/README.md), in order.
 - **Config**: `../ps4-mainline-7.3.config` plus `../ps4-r5-wifi.config`, which
   checks that the two Marvell drivers are modules. No embedded initramfs.
@@ -20,12 +20,12 @@ exactly the same name.
 
 ## Status
 
-Kernel `#44` builds on `#43` by adding patch 25 (`mts` Baikal GbE `.shutdown`
-hook, stale DMA/IRQ quiescing in `mts_probe()` / `mts_init_hw()` / `mts_stop()`,
-and `MTS_ISR_RX_EMPTY` stall rebuild + storm guard) so PS4 Slim Ethernet
-survives Linux-to-Linux kexec without desynchronizing `RX_RING_CUR` or storming
-CPU0 at ~145k IRQs/sec. See the [handoff](../../../../../docs/HANDOFF.md) for
-test coverage.
+Kernel `#56` adds patches 26–33 to `#44`: the restart to Orbis OS, the PS4 Pro
+shader, 4K and restart fixes, high-resolution timers on every PS4, and the PS4
+Pro's DDR3. On the PS4 Pro it cold-booted, the timers and the DDR3 passed their
+tests, and Android ran normally. An Android-to-Android restart is proven up to
+`#55`. Not tested on the PS4 Slim and Fat yet. See the
+[handoff](../../../../../docs/HANDOFF.md) for test coverage.
 
 Android's boot image supplies the ramdisk, and `BoardConfig.mk` the command line.
 When the patch series changes, rebuild all three files and update
@@ -35,6 +35,7 @@ When the patch series changes, rebuild all three files and update
 
 | Build | Patches | SHA-256 of `bzImage` | Recorded result |
 | --- | --- | --- | --- |
+| `#44` | 1-25 | `3e6ac32de24c546182c1fc35c0f272017a269723aed33bf1a5b6141d3ab9354d` | Shipped in `ps4.r5.4.3`; fixed the Slim's Ethernet interrupt storm after a restart |
 | `#43` | 1-24 | `b99b33edfad7eb71b309bb697bf2c859c933fc35b64239a6803a6c25b2e8f89a` | Shipped in `ps4.r5.3.1` on Fat & Slim; Fat cable-out Wi-Fi kexec passed; Slim Baikal `mts` RX_EMPTY IRQ storm observed after kexec |
 | `#42` | 1-23 | `ab05747b09d286d8ce4a2db7950ee4e36f74039d38e5013d19cdbe385e0d881e` | Fresh-flashed on original PS4: booted in 3m38s; Wi-Fi kexec passed 2/2 once `eth0` closed |
 | `#41` | 1-22 | `7727cf89b8f8f6d326a292a0aeab5790e27551e6ff3dad987391e4992e1b9a28` | Built (never booted; superseded by `#42`) |

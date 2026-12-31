@@ -163,7 +163,11 @@ open hardware checks.
 30. [android-mainline-7.3.0-ps4-kexec-ahci-ports.patch](android-mainline-7.3.0-ps4-kexec-ahci-ports.patch)
     Stop the AHCI ports that share the xHCI PCI function at shutdown. Present in one working restart on the PS4 Pro; no fault has been traced to its absence.
 31. [android-mainline-7.3.0-ps4-kexec-display-idle.patch](android-mainline-7.3.0-ps4-kexec-display-idle.patch)
-    Before a kexec, wait for a running mode set and block new ones. Tested in four normal restarts in a row on the PS4 Pro.
+    Before a kexec, wait for a running mode set and block new ones. Tested in five normal restarts in a row on the PS4 Pro.
+32. [android-mainline-7.3.0-ps4-high-res-timers.patch](android-mainline-7.3.0-ps4-high-res-timers.patch)
+    Trust the TSC on every PS4, not only on Baikal. Without a second clock source to compare with, Linux kept the TSC out of high-resolution mode and every sleep was rounded to 4 ms steps. On the PS4 Pro a 1 ms sleep went from 3.9 ms to 1.07 ms. Not tested on the PS4 Fat.
+33. [android-mainline-7.3.0-ps4-ddr3-block-device.patch](android-mainline-7.3.0-ps4-ddr3-block-device.patch)
+    PS4 Pro only: expose the free 768 MB of the southbridge's DDR3 memory as `/dev/block/ps4ddr3`. Off until it is enabled; a failed self-test or any transfer error stops it. Tested as raw storage and as swap without errors (880 MB/s write, 1000 MB/s read).
 
 ## Historical ACK 6.18.21 series (Products 35–37)
 

@@ -36,6 +36,7 @@
 /dev/block/by-name/(boot|init_boot|vendor_boot|vbmeta)_[ab] -b u:object_r:boot_block_device:s0
 /dev/block/by-name/recovery_[ab] -b u:object_r:recovery_block_device:s0
 /dev/block/zram0 u:object_r:swap_block_device:s0
+/dev/block/ps4ddr3 u:object_r:swap_block_device:s0
 /(vendor|system/vendor)/bin/hw/android\.hardware\.security\.keymint-service\.nonsecure u:object_r:hal_keymint_default_exec:s0
 /(vendor|system/vendor)/bin/hw/android\.hardware\.oemlock-service\.ps4 u:object_r:hal_oemlock_ps4_exec:s0
 /(vendor|system/vendor)/apex/com\.android\.hardware\.boot\.apex u:object_r:vendor_apex_file:s0

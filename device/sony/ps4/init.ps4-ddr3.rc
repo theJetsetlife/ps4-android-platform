@@ -1,0 +1,11 @@
+# The PS4 Pro has 1 GB of DDR3 on its southbridge, and 768 MB of it is free.
+# Turn it on before swapon_all runs in late-fs. fstab.android-desktop lists it
+# after zram, so it takes pages only once zram is full.
+#
+# The driver tests the memory first and creates no device if the test fails.
+# On the PS4 and PS4 Slim there is no such memory: the write fails and
+# swapon_all skips the entry.
+#
+# This must stay a vendor init file: vendor_init may write sysfs, init may not.
+on fs
+    write /sys/module/ps4_ddr3/parameters/enable 1
