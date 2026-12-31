@@ -11,6 +11,7 @@
 | Flash an external SSD & boot PS4 Android | [Flashing Guide](../FLASHING-README.md) · [Python SSD Flasher](../tools/flash_ps4_ssd.py) |
 | Collect boot & crash logs from a PS4 | [Boot Log Tester Guide](BOOT-LOG-TESTER-GUIDE.md) |
 | Stream live kernel logs & connect ADB | [Netconsole and ADB Guide](NETCONSOLE-ADB.md) |
+| Test `ps4.r5.5` on the Pro, Slim and Fat | [r5.5 Hardware Test](R5.5-HARDWARE-TEST.md) |
 | Test a signed OTA locally over `adb reverse` | [Loopback OTA Test Server](LOCAL-OTA-TESTING.md) |
 
 ---
