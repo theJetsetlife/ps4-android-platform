@@ -55,7 +55,7 @@ af3dc3674b1ddecff1b1ceeb2375108964ff9f06df770b0ffbb32f02ee6eac06  patches/kernel
 c97ba4a615cb8900a3e65afadb8d8274c4fdd600bd996e377701843e936f45cf  patches/kernel/android-mainline-7.3.0-ps4-kexec-ahci-ports.patch
 088daaf852cc04ae41b6e636d726c29acaa39902ec750055da22970b95c9df2a  patches/kernel/android-mainline-7.3.0-ps4-kexec-display-idle.patch
 41d8cc74a0dc9a1d45b0d6e4c87daf685cdc07d33973bff857c7a2434ed01a1e  patches/kernel/android-mainline-7.3.0-ps4-high-res-timers.patch
-6a346f2985349e0cb7b0b8d3c92f02d5dfcb074b8333f701347ea6ec0a93784a  patches/kernel/android-mainline-7.3.0-ps4-ddr3-block-device.patch
+987c88eee23cc45d0ca25ba189afc6f6b7d5b65ad02e4844f40cc788740e5622  patches/kernel/android-mainline-7.3.0-ps4-ddr3-block-device.patch
 a44a2f61b9b933998d1f693afe3915769934359fa6103c4d1e5d00df7022b252  patches/android17/launcher3-recent-tasks-listener-flags.patch
 2daa7dd4593aead90c0feb6ac0c7d602229273d44d4a1a1d0e4b1824d99176a4  patches/android17/ps4-desktop-fullscreen-hides-controls.patch
 7a1d36cf57bff35a4c9bc57d4b932c9ed876f6af42d523ee36385a7bc08a85d8  patches/android17/berberis-pcache-thread-exit.patch

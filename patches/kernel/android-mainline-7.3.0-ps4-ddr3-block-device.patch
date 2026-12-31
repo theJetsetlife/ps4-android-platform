@@ -1,8 +1,8 @@
 ps4-ddr3: make the PS4 Pro's southbridge DDR3 available as a block device.
-Only the upper 768 MiB: the southbridge uses the first 256 MiB. Off by default.
+All of its 1 GiB. Off by default.
 
 diff --git a/arch/x86/Kconfig b/arch/x86/Kconfig
-index f7d77bee5..f37d4b91e 100644
+index f7d77bee5..493b1fe6f 100644
 --- a/arch/x86/Kconfig
 +++ b/arch/x86/Kconfig
 @@ -632,6 +632,15 @@ config PS4_TRNG
@@ -14,7 +14,7 @@ index f7d77bee5..f37d4b91e 100644
 +	depends on X86_PS4
 +	depends on BLOCK
 +	help
-+	  Makes the free 768 MiB of the PS4 Pro's southbridge memory available
++	  Makes the 1 GiB of the PS4 Pro's southbridge memory available
 +	  as /dev/ps4ddr3, for example as swap. It does nothing until it is
 +	  enabled with ps4_ddr3.enable=1 or through sysfs.
 +
@@ -33,10 +33,10 @@ index a82143c4a..11872252a 100644
  obj-$(CONFIG_PS4_CCP) += samu_ccp.o samu_xts.o samu_dm.o samu_eap.o
 diff --git a/drivers/ps4/ps4-ddr3.c b/drivers/ps4/ps4-ddr3.c
 new file mode 100644
-index 000000000..8eae4f364
+index 000000000..9719e2909
 --- /dev/null
 +++ b/drivers/ps4/ps4-ddr3.c
-@@ -0,0 +1,392 @@
+@@ -0,0 +1,396 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * PS4 Pro (CUH-7xxx) southbridge DDR3 as a block device, for use as swap.
@@ -46,11 +46,14 @@ index 000000000..8eae4f364
 + * (104d:90cd, BAR 2).
 + *
 + * Southbridge bus:	0x00000000 - 0x7fffffff	main memory
-+ *			0xc0000000 - 0xcfffffff	DDR3, used by the southbridge
-+ *			0xd0000000 - 0xffffffff	DDR3, free: this driver
++ *			0xc0000000 - 0xffffffff	DDR3
 + *
-+ * Sony's kernel also uses only the upper 768 MiB for its swap. The first
-+ * 256 MiB belong to the southbridge's own processor. Never write there.
++ * Sony's kernel (14.05) uses it like this:
++ *	0xc0000000 - 0xcbbfffff	188 MiB, cache for the disc drive, cleared at boot
++ *	0xcbc00000 - 0xcfffffff	68 MiB, not cleared; still in the power-on state
++ *				when Android was running
++ *	0xd0000000 - 0xffffffff	768 MiB, swap
++ * Nothing else writes to it while Linux runs, so this driver takes all of it.
 + *
 + * The engine only ever reads and writes one bounce buffer in main memory, so
 + * no memory has to be mapped while the kernel is reclaiming pages, and a
@@ -74,8 +77,8 @@ index 000000000..8eae4f364
 +#include <linux/pci.h>
 +#include <linux/sizes.h>
 +
-+#define DDR3_BUS_START		0xd0000000u
-+#define DDR3_SIZE		0x30000000u	/* 768 MiB */
++#define DDR3_BUS_START		0xc0000000u
++#define DDR3_SIZE		0x40000000u	/* 1 GiB */
 +
 +/* DMA channel 0 */
 +#define DMAC_BAR		2
@@ -213,14 +216,15 @@ index 000000000..8eae4f364
 +}
 +
 +/*
-+ * Write different data to four places, then read all of them back. This finds
++ * Write different data to several places, then read all of them back. This finds
 + * an engine that moves nothing and an address range that repeats. The old
 + * content is lost.
 + */
 +static int ps4_ddr3_selftest(struct ps4_ddr3 *d)
 +{
 +	static const u32 where[] = {
-+		0, SZ_256M, SZ_512M, DDR3_SIZE - DDR3_CHUNK,
++		0, 188 * SZ_1M, SZ_256M, SZ_512M, SZ_512M + SZ_256M,
++		DDR3_SIZE - DDR3_CHUNK,
 +	};
 +	u64 *buf = d->buf;
 +	u32 i, w;
