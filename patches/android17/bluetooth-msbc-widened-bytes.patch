@@ -8,24 +8,26 @@
  #include "stack/btm/btm_sco_hfp_hal.h"
  #include "stack/btm/internal/btm_api.h"
  #include "stack/include/acl_api.h"
-@@ -200,6 +201,9 @@
+@@ -200,6 +201,11 @@
  /* Replaces the noise in damaged narrow band packets. */
  static bluetooth::audio::sco::CvsdPlc cvsd_plc;
  
 +/* Handles controllers that send every wide band byte as 16 bits. */
 +static bluetooth::audio::sco::WidenedBytes widened_bytes;
++/* An mSBC or LC3 frame with its H2 header. */
++static constexpr size_t kWideBandFrameSize = 60;
 +
  /* The read and write offset for btm_pcm_buf.
   * They are only used for WBS and the unit is byte. */
  static size_t btm_pcm_buf_read_offset = 0;
-@@ -403,7 +407,13 @@
+@@ -403,7 +409,13 @@
      auto enqueue_packet = codec_type == BTM_SCO_CODEC_LC3
                                    ? &bluetooth::audio::sco::swb::enqueue_packet
                                    : &bluetooth::audio::sco::wbs::enqueue_packet;
 -    rc = enqueue_packet(data, status != bluetooth::hci::PacketStatusFlag::CORRECTLY_RECEIVED);
 +    const bool was_widened = widened_bytes.IsWidened();
 +    const auto frame = widened_bytes.Narrow(std::vector<uint8_t>(data.begin(), data.end()),
-+                                            BTM_MSBC_PKT_LEN);
++                                            kWideBandFrameSize);
 +    if (widened_bytes.IsWidened() != was_widened) {
 +      log::info("{} bytes arrive as 16 bits: {}", codec, widened_bytes.IsWidened());
 +    }
@@ -33,7 +35,7 @@
      if (!rc) {
        log::debug("Failed to enqueue {} packet", codec);
      }
-@@ -500,7 +510,7 @@
+@@ -500,7 +512,7 @@
          }
  
          auto data = std::vector<uint8_t>(encoded, encoded + rc);
@@ -42,7 +44,7 @@
        }
      }
    } else {
-@@ -1053,6 +1063,7 @@
+@@ -1053,6 +1065,7 @@
  
          std::fill(std::begin(btm_pcm_buf), std::end(btm_pcm_buf), 0);
          cvsd_plc.Reset();
