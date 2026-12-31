@@ -78,7 +78,8 @@ for the development layout. Do not use this guide to flash a disk.
 
 - **Checked:** the kernel source (`#58`, tree `6396de83...`) and all 32 patched Android projects are recreated
   from public commits and this repository alone. Commands: `reproduce/check.py --mainline "$mainline"` and
-  [check_android.py](product38/README.md#clean-room-check). KERNEL_RESULT
+  [check_android.py](product38/README.md#clean-room-check). The real
+  `apply.sh` was also run on clean copies of the projects and gave the same trees.
 - **Not checked:** a complete `./reproduce/build.sh 38` on a clean host, from `repo sync` to the packed image,
   has not been run from start to finish.
 - **Not in the repository:** the Ruby 17068098 image and the 45 firmware files. Both are locked by hash.
