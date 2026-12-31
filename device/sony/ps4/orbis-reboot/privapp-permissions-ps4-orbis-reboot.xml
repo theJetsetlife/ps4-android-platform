@@ -2,5 +2,6 @@
 <permissions>
     <privapp-permissions package="com.ps4.android.orbisreboot">
         <permission name="android.permission.REBOOT" />
+        <permission name="android.permission.ACCESS_LAUNCHER_DATA" />
     </privapp-permissions>
 </permissions>

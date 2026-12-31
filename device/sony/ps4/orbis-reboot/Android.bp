@@ -16,8 +16,17 @@ android_app {
         enabled: false,
     },
     required: [
+        "initial-package-state-ps4-orbis-reboot.xml",
         "privapp-permissions-ps4-orbis-reboot.xml",
     ],
+}
+
+prebuilt_etc {
+    name: "initial-package-state-ps4-orbis-reboot.xml",
+    system_ext_specific: true,
+    sub_dir: "sysconfig",
+    src: "initial-package-state-ps4-orbis-reboot.xml",
+    filename_from_src: true,
 }
 
 prebuilt_etc {

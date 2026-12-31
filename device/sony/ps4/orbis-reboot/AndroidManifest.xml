@@ -3,6 +3,13 @@
     package="com.ps4.android.orbisreboot">
 
     <uses-permission android:name="android.permission.REBOOT" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Adds the desktop icon once per user, see DesktopIconJob. -->
+    <uses-permission android:name="android.permission.ACCESS_LAUNCHER_DATA" />
+
+    <queries>
+        <provider android:authorities="com.google.android.apps.nexuslauncher.settings" />
+    </queries>
 
     <application
         android:label="@string/app_name"
@@ -23,5 +30,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".DesktopIconJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

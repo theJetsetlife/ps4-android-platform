@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- System apps start "stopped" and get no BOOT_COMPLETED until they are opened.
+     This one adds its desktop icon at the first start of every user. -->
+<config>
+    <initial-package-state package="com.ps4.android.orbisreboot" stopped="false" />
+</config>
