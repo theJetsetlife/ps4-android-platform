@@ -1,0 +1,17 @@
+diff --git a/services/core/java/com/android/server/audio/AudioDeviceBroker.java b/services/core/java/com/android/server/audio/AudioDeviceBroker.java
+index 07c9ab8..1d7ae8b 100644
+--- a/services/core/java/com/android/server/audio/AudioDeviceBroker.java
++++ b/services/core/java/com/android/server/audio/AudioDeviceBroker.java
+@@ -1121,7 +1121,11 @@ public class AudioDeviceBroker {
+             mBluetoothA2dpSuspendedApplied = true;
+             mBluetoothLeSuspendedApplied = true;
+         } else {
+-            AudioSystem.setParameters("BT_SCO=off");
++            // When the audio framework manages SCO, the stream state alone starts and stops
++            // it and BT_SCO=on is never sent. BT_SCO=off would mute headset calls for good.
++            if (!mScoManagedByAudio) {
++                AudioSystem.setParameters("BT_SCO=off");
++            }
+             if (mBluetoothA2dpSuspendedApplied) {
+                 AudioSystem.setParameters("A2dpSuspended=true");
+             } else {
