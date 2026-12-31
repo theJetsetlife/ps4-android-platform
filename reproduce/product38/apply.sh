@@ -54,6 +54,7 @@ apply_patch packages/modules/Bluetooth            "$android/bluetooth-mt7668-le-
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-sco-conceal-damaged-packets.patch"
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-hfp-basic-rate-packets.patch"
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-sco-transparent-8bit-over-hci.patch"
+apply_patch packages/modules/Bluetooth            "$android/bluetooth-msbc-two-frames-per-packet.patch"
 apply_patch packages/modules/Wifi                 "$android/wifi-nl80211-feature-bits.patch"
 apply_patch system/sepolicy                     "$android/sepolicy-kexec-loader.patch"
 apply_patch system/core                         "$android/init-reboot-rescue-target.patch"
