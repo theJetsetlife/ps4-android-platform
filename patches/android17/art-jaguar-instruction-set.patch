@@ -1,0 +1,42 @@
+--- a/runtime/arch/x86/instruction_set_features_x86.cc
++++ b/runtime/arch/x86/instruction_set_features_x86.cc
+@@ -43,6 +43,7 @@
+ static constexpr const char* x86_known_variants[] = {
+     "atom",
+     "sandybridge",
++    "jaguar",
+     "silvermont",
+     "goldmont",
+     "goldmont-plus",
+@@ -57,6 +58,7 @@
+ static constexpr const char* x86_variants_with_ssse3[] = {
+     "atom",
+     "sandybridge",
++    "jaguar",
+     "silvermont",
+     "goldmont",
+     "goldmont-plus",
+@@ -69,6 +71,7 @@
+ 
+ static constexpr const char* x86_variants_with_sse4_1[] = {
+     "sandybridge",
++    "jaguar",
+     "silvermont",
+     "goldmont",
+     "goldmont-plus",
+@@ -81,6 +84,7 @@
+ 
+ static constexpr const char* x86_variants_with_sse4_2[] = {
+     "sandybridge",
++    "jaguar",
+     "silvermont",
+     "goldmont",
+     "goldmont-plus",
+@@ -93,6 +97,7 @@
+ 
+ static constexpr const char* x86_variants_with_popcnt[] = {
+     "sandybridge",
++    "jaguar",
+     "silvermont",
+     "goldmont",
+     "goldmont-plus",

@@ -62,6 +62,7 @@ apply_patch packages/modules/Bluetooth            "$android/bluetooth-msbc-widen
 apply_patch packages/modules/Bluetooth "$android/bluetooth-hfp-no-wideband-on-marvell.patch"
 apply_patch external/webrtc "$android/webrtc-avx2-only-where-checked.patch"
 apply_patch build/soong "$android/soong-jaguar-arch-variant.patch"
+apply_patch art "$android/art-jaguar-instruction-set.patch"
 apply_patch packages/modules/Wifi                 "$android/wifi-nl80211-feature-bits.patch"
 apply_patch system/sepolicy                     "$android/sepolicy-kexec-loader.patch"
 apply_patch system/core                         "$android/init-reboot-rescue-target.patch"
