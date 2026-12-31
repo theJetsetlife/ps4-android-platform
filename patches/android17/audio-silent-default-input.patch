@@ -1,0 +1,27 @@
+diff --git a/audio/aidl/default/primary/StreamPrimary.cpp b/audio/aidl/default/primary/StreamPrimary.cpp
+index a4cb38f..b7c1631 100644
+--- a/audio/aidl/default/primary/StreamPrimary.cpp
++++ b/audio/aidl/default/primary/StreamPrimary.cpp
+@@ -95,7 +95,11 @@ StreamPrimary::StreamPrimary(StreamContext* context, const Metadata& metadata)
+ ::android::status_t StreamPrimary::transfer(void* buffer, size_t frameCount,
+                                             size_t* actualFrameCount, int32_t* latencyMs) {
+     if (isStubStreamOnWorker()) {
+-        return mStubDriver.transfer(buffer, frameCount, actualFrameCount, latencyMs);
++        const auto status = mStubDriver.transfer(buffer, frameCount, actualFrameCount, latencyMs);
++        // The stub driver simulates a microphone with loud random noise. An app that records while
++        // no microphone is connected must get silence.
++        if (mIsInput) memset(buffer, 0, frameCount * mFrameSizeBytes);
++        return status;
+     }
+     if (!mIsInput) {
+         // The write into the pipe waits for the sound hardware. Pacing by the system clock as well
+@@ -225,7 +229,8 @@ bool StreamPrimary::useStubStream(
+     static const bool kSimulateOutput =
+             GetBoolProperty("ro.boot.audio.tinyalsa.ignore_output", false);
+     if (isInput) {
+-        return kSimulateInput || device.type.type == AudioDeviceType::IN_TELEPHONY_RX ||
++        return kSimulateInput || device.type.type == AudioDeviceType::IN_DEFAULT ||
++               device.type.type == AudioDeviceType::IN_TELEPHONY_RX ||
+                device.type.type == AudioDeviceType::IN_FM_TUNER ||
+                device.type.connection == AudioDeviceDescription::CONNECTION_BUS /*deprecated */;
+     }

@@ -32,7 +32,7 @@
 
 #### `ps4.r5.5` preparation (branch `ps4-r5.5`)
 
-- **Merged from the dev channel (`ps4.r5.4.4-dev.20261230`):** the Reboot to Orbis OS app, the `1orbis` request in `ps4-abl-kexec`, and the kernel's `orbis` restart. Physically validated on the Slim.
+- **Merged from the dev channel (`ps4.r5.4.4-dev.20261230`):** the Reboot to Orbis OS app, the `1orbis` request in `ps4-abl-kexec`, and the kernel's `orbis` restart. Physically validated on the Slim and the PS4 Pro.
 - **PS4 Pro (Belize, Gladius):** the shader power-up is boot-tested from kernel `#47` on. Without it, a cold boot from the Orbis home screen hangs every shader.
 - **PS4 Pro 4K picture (fixed in `#53`, 4K30):** the picture settled 384 px too far left, with a strip repeated at the right edge. The DP encoder measured the Mvid/Nvid ratio over `0x8000` link symbols, and the result varied by about 60 ppm. Over `0x80000` symbols it varies by 2 ppm. On one kernel, switching the setting back brought the fault back within 12 seconds, and restoring it cured it. `#53` held a correct picture for 13 minutes on a capture card, and a TV shows it correctly too. 4K60 is not tested.
 - **PS4 Pro restart (fixed in `#54`):** two of the first three recorded Android-to-Android restarts ended with the console powered off. Restoring the text console sets the display mode again, and that was still running when the devices were shut down. Kernel `#54` waits for it. Four normal restarts in a row brought Android back in about 40 seconds each; the kernel log shows it waited about 0.3 seconds. A restart from `#53` with the display already idle worked as well. Netconsole loses the last lines before the jump, so it cannot show exactly where the power-offs happened.
@@ -41,6 +41,7 @@
 - **Reboot to Orbis on the desktop:** the app adds its icon once for every user, new or updated, through the launcher's provider. An icon that the user removes stays removed. Placement is host-tested; the first start on a console is still open.
 - **Reproduction:** `apply.sh` and `kernel-series.txt` now include the r5.4 patches they missed.
 - **High-resolution timers (`#56`):** Linux trusted the TSC only on Baikal. On the PS4 Pro every sleep was rounded to 4 ms steps; now a 1 ms sleep takes 1.07 ms and a 16.67 ms sleep 16.78 ms. The same code applies to the Fat, where it is not tested. The effect on games is not measured.
+- **PS4 Pro Boost Mode:** the CPU runs at 2.09 GHz with it on or off, and the same hashing test takes the same time within 2 %. The graphics clock is not measured. Android starts normally with it on.
 - **PS4 Pro DDR3 (`#56`):** 768 MB of the southbridge's memory is a second swap device behind zram (`init.ps4-ddr3.rc`). The memory passed a full data check and three 500 MB swap rounds without errors. Android's own setup of it at boot is built, not tested.
 - **Play Store certification:** Google can lock Play on these builds, also after an update that keeps the data. The release notes need the registration steps from the `ps4.r5.4.3` notes.
 - **Next:** build Android with `#56`, then test on the Pro, the Slim and the Fat.

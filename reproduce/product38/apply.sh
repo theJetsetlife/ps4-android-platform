@@ -44,6 +44,7 @@ apply_patch packages/modules/Virtualization       "$android/ps4-terminal-default
 apply_patch packages/modules/Virtualization       "$android/virtualization-vm-stop.patch"
 apply_patch hardware/interfaces                   "$android/audio-aidl-hdmi-external-port.patch"
 apply_patch hardware/interfaces                   "$android/audio-hdmi-paced-by-hardware.patch"
+apply_patch hardware/interfaces                   "$android/audio-silent-default-input.patch"
 apply_patch hardware/interfaces                   "$android/audio-aidl-bt-amsco-hfp-fix.patch"
 apply_patch hardware/interfaces                   "$android/bluetooth-prefer-usb-adapter.patch"
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-mt7668-sniff-subrating.patch"
