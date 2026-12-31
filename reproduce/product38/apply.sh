@@ -52,6 +52,7 @@ apply_patch hardware/interfaces                   "$android/audio-silent-default
 apply_patch hardware/interfaces                   "$android/audio-usb-capture-survives-overrun.patch"
 apply_patch hardware/interfaces                   "$android/audio-aidl-bt-amsco-hfp-fix.patch"
 apply_patch hardware/interfaces                   "$android/bluetooth-prefer-usb-adapter.patch"
+apply_patch hardware/interfaces                   "$android/audio-bluetooth-no-lock-while-waiting.patch"
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-mt7668-sniff-subrating.patch"
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-mt7668-le-set-privacy-mode.patch"
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-sco-conceal-damaged-packets.patch"
