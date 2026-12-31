@@ -1,0 +1,18 @@
+// Carries the DualShock 4 pairings of the PS4 system software over to Android.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+cc_binary {
+    name: "ps4-bt-bonds",
+    srcs: ["ps4-bt-bonds.cpp"],
+    system_ext_specific: true,
+    init_rc: ["ps4-bt-bonds.rc"],
+    shared_libs: ["libcrypto"],
+    cflags: [
+        "-Wall",
+        "-Werror",
+        "-Wextra",
+    ],
+}

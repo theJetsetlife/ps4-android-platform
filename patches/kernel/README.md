@@ -171,6 +171,12 @@ open hardware checks.
 34. [android-mainline-7.3.0-ps4-kexec-gpu-interrupts.patch](android-mainline-7.3.0-ps4-kexec-gpu-interrupts.patch)
     Before a kexec, switch the GPU's interrupts off before its interrupt ring. A PS4 Pro hung between the two. Restarts of the Pro are still not reliable, see the [handoff](../../docs/HANDOFF.md).
 
+Waiting for the next kernel, not in the series above yet:
+
+- [android-mainline-7.3.0-ps4-bt-bonds.patch](android-mainline-7.3.0-ps4-bt-bonds.patch)
+  Offers the DualShock 4 pairings that the loader read from the PS4 system
+  software once to `ps4-bt-bonds`. Compiled, not tested on a console.
+
 ## Historical ACK 6.18.21 series (Products 35–37)
 
 Used by the historical [Product 35–37 replay](../../reproduce/product35/README.md)

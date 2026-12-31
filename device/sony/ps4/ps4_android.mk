@@ -46,6 +46,9 @@ PRODUCT_PACKAGES += \
     ps4-abl-kexec-recovery \
     ps4-abl-bootloader
 
+# DualShock 4 pairings carried over from the PS4 system software (bt-bonds/)
+PRODUCT_PACKAGES += ps4-bt-bonds
+
 # Native Android 17 A/B Boot Control HAL, OTA update_engine, post-boot
 # verifier, OEM Lock HAL, and Settings System Update integration.
 PRODUCT_PACKAGES += \

@@ -1,0 +1,122 @@
+Subject: ps4: offer the DualShock 4 pairings of the PS4 system software
+
+The loader puts the pairings from the Orbis registry in the initramfs as
+/bt_bonds.bin. Remove that file, because it contains link keys, and offer its
+contents to root exactly once in /sys/firmware/ps4-bluetooth/bonds, for at most
+five minutes. ps4-bt-bonds adds them to Android's pairing file.
+---
+diff --git a/drivers/ps4/Makefile b/drivers/ps4/Makefile
+--- a/drivers/ps4/Makefile
++++ b/drivers/ps4/Makefile
+@@ -12,6 +12,8 @@ obj-$(CONFIG_RTC_CLASS) += sb-rtc.o
+ obj-y += ps4-led.o
+ obj-y += ps4-fan.o
+ obj-y += ps4-buzzer.o
++# DualShock 4 pairings from the PS4 system software
++obj-y += ps4-bt-bonds.o
+ 
+ # Android desktop AC-only power compatibility
+ obj-$(CONFIG_POWER_SUPPLY) += ps4-desktop-power.o
+diff --git a/drivers/ps4/ps4-bt-bonds.c b/drivers/ps4/ps4-bt-bonds.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/ps4/ps4-bt-bonds.c
+@@ -0,0 +1,98 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * DualShock 4 pairings from the PS4 system software.
++ *
++ * The loader puts them in the initramfs as /bt_bonds.bin. They contain link
++ * keys, so the file is removed at once and the data is offered to root exactly
++ * once in /sys/firmware/ps4-bluetooth/bonds, for at most five minutes.
++ */
++#include <linux/cleanup.h>
++#include <linux/fs.h>
++#include <linux/init.h>
++#include <linux/init_syscalls.h>
++#include <linux/initrd.h>
++#include <linux/kernel_read_file.h>
++#include <linux/kobject.h>
++#include <linux/mutex.h>
++#include <linux/slab.h>
++#include <linux/string.h>
++#include <linux/sysfs.h>
++#include <linux/workqueue.h>
++
++#define BT_BONDS_PATH		"/bt_bonds.bin"
++#define BT_BONDS_SIZE		(32 + 32 * 1008)
++#define BT_BONDS_TIMEOUT	(300 * HZ)
++
++static DEFINE_MUTEX(bonds_lock);
++static struct kobject *bonds_kobj;
++static void *bonds;
++
++static ssize_t bonds_read(struct file *file, struct kobject *kobj,
++			  const struct bin_attribute *attr, char *buf,
++			  loff_t off, size_t count)
++{
++	guard(mutex)(&bonds_lock);
++	if (off < 0 || off >= BT_BONDS_SIZE)
++		return 0;
++	if (!bonds)
++		return -ENODATA;
++	count = min_t(size_t, count, BT_BONDS_SIZE - off);
++	memcpy(buf, bonds + off, count);
++	/* sysfs reads one page at a time: forget the data after the last one. */
++	if (off + count == BT_BONDS_SIZE) {
++		kfree_sensitive(bonds);
++		bonds = NULL;
++	}
++	return count;
++}
++
++static const BIN_ATTR_ADMIN_RO(bonds, BT_BONDS_SIZE);
++
++static void bonds_expire(struct work_struct *work)
++{
++	sysfs_remove_bin_file(bonds_kobj, &bin_attr_bonds);
++	kobject_put(bonds_kobj);
++	guard(mutex)(&bonds_lock);
++	kfree_sensitive(bonds);
++	bonds = NULL;
++}
++static DECLARE_DELAYED_WORK(bonds_expiry, bonds_expire);
++
++static int __init ps4_bt_bonds_init(void)
++{
++	ssize_t ret;
++
++	wait_for_initramfs();
++	bonds = kmalloc(BT_BONDS_SIZE, GFP_KERNEL);
++	if (!bonds)
++		return -ENOMEM;
++	ret = kernel_read_file_from_path(BT_BONDS_PATH, 0, &bonds, BT_BONDS_SIZE,
++					 NULL, READING_UNKNOWN);
++	if (ret == -ENOENT) {
++		ret = 0;
++		goto free_bonds;
++	}
++	init_unlink(BT_BONDS_PATH);
++	if (ret != BT_BONDS_SIZE || memcmp(bonds, "BONDREC1", 8)) {
++		ret = -EINVAL;
++		goto free_bonds;
++	}
++	bonds_kobj = kobject_create_and_add("ps4-bluetooth", firmware_kobj);
++	if (!bonds_kobj) {
++		ret = -ENOMEM;
++		goto free_bonds;
++	}
++	ret = sysfs_create_bin_file(bonds_kobj, &bin_attr_bonds);
++	if (ret) {
++		kobject_put(bonds_kobj);
++		goto free_bonds;
++	}
++	schedule_delayed_work(&bonds_expiry, BT_BONDS_TIMEOUT);
++	return 0;
++
++free_bonds:
++	kfree_sensitive(bonds);
++	bonds = NULL;
++	return ret;
++}
++late_initcall(ps4_bt_bonds_init);

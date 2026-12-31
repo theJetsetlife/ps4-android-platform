@@ -1,0 +1,13 @@
+# The loader reads the DualShock 4 pairings from the PS4 system software and the
+# kernel offers them once in /sys/firmware/ps4-bluetooth/bonds. Add them to
+# Android's pairing file before the Bluetooth stack reads it. After an
+# Android-to-Android restart there is nothing to read and this does nothing.
+service ps4-bt-bonds /system_ext/bin/ps4-bt-bonds
+    user root
+    group bluetooth
+    capabilities SETGID SETUID
+    disabled
+    oneshot
+
+on post-fs-data && property:ro.boot.bootloader=ps4-abl
+    exec_start ps4-bt-bonds

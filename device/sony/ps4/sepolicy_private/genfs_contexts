@@ -2,3 +2,5 @@
 genfscon proc /bus/pci/devices u:object_r:proc_ps4_pci_devices:s0
 # ps4-abl-kexec reads the console's read-once EAP HDD key from samu_eap.
 genfscon sysfs /firmware/ps4 u:object_r:sysfs_ps4_eap:s0
+# ps4-bt-bonds reads the read-once DualShock 4 pairings.
+genfscon sysfs /firmware/ps4-bluetooth u:object_r:sysfs_ps4_bt_bonds:s0

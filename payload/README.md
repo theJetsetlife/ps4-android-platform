@@ -22,6 +22,26 @@ and Orbis→Linux `kexec`).
   source. Firmware 6.00-6.51 comes from
   [ArabPixel/ps4-linux-loader](https://github.com/ArabPixel/ps4-linux-loader).
 
+## DualShock 4 pairings
+
+`ps4-kexec-common/bond_capture.c` (by Armandas Kvietkus, from
+[ArabPixel/ps4-linux-loader](https://github.com/ArabPixel/ps4-linux-loader))
+reads the controller pairings from the Orbis registry, so a controller that
+works in the PS4 system software also works in Android without pairing it again.
+
+1. The loader adds `/bt_bonds.bin` in front of Android's initramfs. Bootconfig
+   must stay at the very end of the initramfs, so it cannot go behind it.
+2. The kernel deletes the file and offers its contents to root once in
+   `/sys/firmware/ps4-bluetooth/bonds`.
+3. `device/sony/ps4/bt-bonds` adds new pairings to Android's pairing file
+   before Bluetooth starts. The record layout comes from `bond_sync.c` in
+   [loreps/initramfsps4-loreps-v.](https://github.com/loreps/initramfsps4-loreps-v.)
+
+A pairing is imported once. If the controller is paired again in Android, or
+removed there, Android keeps that until the controller is paired again in the
+PS4 system software. Firmware 6.00-6.51, 6.70, 6.71, 14.04 and 14.05 have no
+registry address yet and start without this. Not tested on a console yet.
+
 ## Rebuilding the `kexec.bin` blobs
 
 ```sh

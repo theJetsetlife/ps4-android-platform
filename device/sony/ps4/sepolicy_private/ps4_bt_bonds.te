@@ -1,0 +1,17 @@
+# ps4-bt-bonds: adds the DualShock 4 pairings of the PS4 system software to
+# Android's pairing file before Bluetooth starts (device/sony/ps4/bt-bonds).
+type ps4_bt_bonds, domain, coredomain;
+type ps4_bt_bonds_exec, system_file_type, exec_type, file_type;
+type sysfs_ps4_bt_bonds, fs_type, sysfs_type;
+init_daemon_domain(ps4_bt_bonds)
+
+# Opened as root, everything after that as the bluetooth user.
+allow ps4_bt_bonds sysfs_ps4_bt_bonds:dir r_dir_perms;
+allow ps4_bt_bonds sysfs_ps4_bt_bonds:file r_file_perms;
+allow ps4_bt_bonds self:global_capability_class_set { setgid setuid };
+
+allow ps4_bt_bonds bluetooth_data_file:dir rw_dir_perms;
+allow ps4_bt_bonds bluetooth_data_file:file create_file_perms;
+
+# Its log has counts only, never keys or addresses.
+allow ps4_bt_bonds kmsg_device:chr_file w_file_perms;
