@@ -1,0 +1,86 @@
+Subject: radv/android: fixes for gralloc and hardware buffer imports
+
+Three fixes from OpenBook's Mesa set (its patches 0001, 0002 and 0005):
+- fail image creation when the gralloc stride override fails (Ivaylo Spasov)
+- close the duplicated fd when the gralloc memory import fails (Ivaylo Spasov)
+- recognize YV12 hardware buffers. Android's software video decoders use
+  YV12; without this SurfaceFlinger aborts when it maps such a frame.
+
+Origin: https://github.com/Mhsbrian/OpenBook (Apache-2.0); the first two are Mesa merge request 44426
+---
+diff --git a/src/amd/vulkan/radv_android.c b/src/amd/vulkan/radv_android.c
+index 6f9acf0..bb16eaf 100644
+--- a/src/amd/vulkan/radv_android.c
++++ b/src/amd/vulkan/radv_android.c
+@@ -15,6 +15,9 @@
+ #if DETECT_OS_ANDROID
+ #include <libsync.h>
+ #include <vulkan/vk_android_native_buffer.h>
++
++#include <errno.h>
++#include <unistd.h>
+ #endif /* DETECT_OS_ANDROID */
+ 
+ #include "util/os_file.h"
+@@ -52,10 +55,14 @@ radv_image_from_gralloc(VkDevice device_h, const VkImageCreateInfo *base_info,
+ 
+    VkDeviceMemory memory_h;
+ 
++   int dup_fd = os_dupfd_cloexec(dma_buf);
++   if (dup_fd < 0)
++      return (errno == EMFILE) ? VK_ERROR_TOO_MANY_OBJECTS : VK_ERROR_OUT_OF_HOST_MEMORY;
++
+    const VkImportMemoryFdInfoKHR import_info = {
+       .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
+       .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT,
+-      .fd = os_dupfd_cloexec(dma_buf),
++      .fd = dup_fd,
+    };
+ 
+    /* Find the first VRAM memory type, or GART for PRIME images. */
+@@ -82,8 +89,10 @@ radv_image_from_gralloc(VkDevice device_h, const VkImageCreateInfo *base_info,
+                                    .memoryTypeIndex = memory_type_index,
+                                 },
+                                 alloc, &memory_h);
+-   if (result != VK_SUCCESS)
++   if (result != VK_SUCCESS) {
++      close(dup_fd);
+       return result;
++   }
+ 
+    struct radeon_bo_metadata md;
+    device->ws->buffer_get_metadata(device->ws, radv_device_memory_from_handle(memory_h)->bo, &md);
+@@ -111,7 +120,11 @@ radv_image_from_gralloc(VkDevice device_h, const VkImageCreateInfo *base_info,
+ 
+    image = radv_image_from_handle(image_h);
+ 
+-   radv_image_override_offset_stride(device, image, 0, gralloc_info->stride);
++   if (!ac_surface_override_offset_stride(&pdev->info, &image->planes[0].surface, image->vk.array_layers,
++                                          image->vk.mip_levels, 0, gralloc_info->stride)) {
++      result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
++      goto fail_override;
++   }
+ 
+    VkBindImageMemoryInfo bind_info = {.sType = VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_INFO,
+                                       .image = image_h,
+@@ -125,6 +138,8 @@ radv_image_from_gralloc(VkDevice device_h, const VkImageCreateInfo *base_info,
+ 
+    return VK_SUCCESS;
+ 
++fail_override:
++   radv_DestroyImage(device_h, image_h, alloc);
+ fail_create_image:
+    radv_FreeMemory(device_h, memory_h, alloc);
+    return result;
+@@ -138,6 +153,11 @@ static inline VkFormat
+ vk_format_from_android(unsigned android_format, unsigned android_usage)
+ {
+    switch (android_format) {
++   case AHARDWAREBUFFER_FORMAT_YV12:
++      /* vk_android_get_ahb_layout swaps the gralloc V/U plane layouts to
++       * Vulkan's U/V order, including the allocator's strides and offsets.
++       */
++      return VK_FORMAT_G8_B8_R8_3PLANE_420_UNORM;
+    case AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420:
+       return VK_FORMAT_G8_B8R8_2PLANE_420_UNORM;
+    case AHARDWAREBUFFER_FORMAT_IMPLEMENTATION_DEFINED:

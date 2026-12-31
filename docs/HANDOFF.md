@@ -46,9 +46,12 @@
 - **Play Store certification:** Google can lock Play on these builds, also after an update that keeps the data. The release notes need the registration steps from the `ps4.r5.4.3` notes.
 - **Next:** build Android with `#56`, then test on the Pro, the Slim and the Fat.
 
-#### Queued for `ps4.r5.5` (Major Gaming, Hardware & UX Release)
+#### Queued for `ps4.r5.5` (Major Hardware & UX Release)
 
-- **Graphics & gaming performance:** Composer3 fullscreen direct scanout (`DEVICE` composition instead of forced `CLIENT` composition), `TARGET_ARCH_VARIANT := jaguar`, `berberis.pcache=on`, and low-latency game audio. The DCE plane already takes Android's RGBA frames, so no colour copy remains.
+- **Native build:** `TARGET_ARCH_VARIANT := jaguar` and `berberis.pcache=on`. Smoother 4K at 60 Hz and faster games are not part of r5.5.
+- **OpenBook update (patches written, not built):** upstream `main` is at `57b9ef2` (2026-12-12). The desktop files we share are current, and all 17 of its Arm translator patches are in. Added from it: `openbook-themed-typedarray-assets.patch` (launcher and SystemUI crash during a theme change), `openbook-wallpaper-preview-fullscreen.patch` (wallpaper crash), `openbook-systemui-shake-needs-strokes.patch`, two touchpad fixes for `frameworks/native`, and `mesa3d-radv-android-imports.patch` (YV12 video frames aborted SurfaceFlinger with RADV). Left out: its NVIDIA, installer, microG, Quire and dumb-buffer work, and the icon branch, which upstream has not merged.
+  - `mesa3d-radv-android-imports.patch` refuses an image whose stride does not fit. Before, RADV ignored that. Check the desktop and a game on a console.
+- **Bluetooth fixes from `android_device_pc_x86_64` (patches written, not built):** clones sold as CSR8510 USB adapters, stray command responses that aborted the stack, devices with several HID services, and a quiet restart when the Bluetooth HAL goes away.
 - **Fullscreen window controls (written, not tested on a console):** `ps4-desktop-fullscreen-hides-controls.patch` hides the status bar over an app made fullscreen on the desktop. The window controls follow it, and the pointer at the top edge brings both back.
 - **Headset calls on the Fat and Pro:** `init.ps4-bluetooth.rc` turns HFP AG on for Aeolia and Belize (both Marvell). Tried in a real call on a PS4 Pro (88W8897, `02df:912e`): call audio passes in both directions over HCI, so the `0xFC1D` routing from `btmrvl` survives Android's HCI reset. Not tried on the Fat yet. Three faults were found:
   - Android sends `BT_SCO=off` at start and never `on` when audio manages SCO, which mutes the headset. `audio-managed-sco-keeps-output-on.patch` stops sending it.

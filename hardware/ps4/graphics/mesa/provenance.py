@@ -22,6 +22,7 @@ MESA_PRODUCT38_PATCHES = (
     REPO_ROOT / "patches/android17/mesa3d-ps4-radv-vram-heap.patch",
     REPO_ROOT / "patches/android17/mesa3d-radeonsi-utrace-fini-null.patch",
     REPO_ROOT / "patches/android17/mesa3d-radv-astc-bc3.patch",
+    REPO_ROOT / "patches/android17/mesa3d-radv-android-imports.patch",
 )
 MINIGBM = "ce79bbee67b3e2ea7abb110e1415e9ceceaa6471"
 MINIGBM_PS4_PATCH = MESA_PS4_PATCH.with_name("ps4-minigbm-android17-ce79bb.patch")
