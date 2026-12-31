@@ -8,7 +8,7 @@
  		"goldmont",
  		"goldmont-plus",
  		"goldmont-without-sha-xsaves",
-@@ -419,6 +420,17 @@
+@@ -419,6 +420,16 @@
  			"aes_ni",
  			"popcnt",
  		},
@@ -20,7 +20,6 @@
 +			"sse4_2",
 +			"aes_ni",
 +			"avx",
-+			"movbe",
 +			"popcnt",
 +		},
  		"goldmont": {
