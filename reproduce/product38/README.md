@@ -142,5 +142,6 @@ Kernels `#44` to `#56` (`ps4.r5.5`) add patches 25–33 (plus `CONFIG_PS4_DDR3=y
 31. `patches/kernel/android-mainline-7.3.0-ps4-kexec-display-idle.patch`
 32. `patches/kernel/android-mainline-7.3.0-ps4-high-res-timers.patch`
 33. `patches/kernel/android-mainline-7.3.0-ps4-ddr3-block-device.patch`
+34. `patches/kernel/android-mainline-7.3.0-ps4-kexec-gpu-interrupts.patch`
 
 See [the build and test procedure](../../docs/WIFI-BRINGUP.md).

@@ -1,0 +1,234 @@
+Subject: audio: bluetooth: do not hold the stream lock while waiting for the stack
+
+StreamBluetooth::transfer held mLock while it waited up to 1.5 seconds for
+the Bluetooth stack to start the stream, and up to a second for data. When
+the headset did not answer, the worker tried again at once and took the lock
+again. standby() and setConnectedDevices(), called on a Binder thread by
+resetAudioPatch, waited behind it. audioserver's audio policy lock was held
+meanwhile, and TimeCheck aborted audioserver after 5 seconds.
+
+- Take the lock only to get the proxy, as audio_bluetooth_hw's out_write does.
+- Wait 500 ms before the next start, at the pace of a working stream.
+- Give a recording app silence while the headset delivers nothing.
+- A suspend waits 300 ms, not 1.5 s, for a start that is still pending.
+---
+diff --git a/audio/aidl/default/bluetooth/DevicePortProxy.cpp b/audio/aidl/default/bluetooth/DevicePortProxy.cpp
+index 13dced8..071ef42 100644
+--- a/audio/aidl/default/bluetooth/DevicePortProxy.cpp
++++ b/audio/aidl/default/bluetooth/DevicePortProxy.cpp
+@@ -138,6 +138,9 @@ namespace {
+ // The maximum time to wait in std::condition_variable::wait_for().
+ // Kept well under audioserver's 5000 ms TimeCheck watchdog.
+ constexpr unsigned int kMaxWaitingTimeMs = 1500;
++
++// How long a suspend request waits for a start that is still pending.
++constexpr unsigned int kMaxStartingWaitOnSuspendMs = 300;
+ constexpr unsigned int kScoMixPortFixedSampleRate = 32000;
+ 
+ }  // namespace
+@@ -536,8 +539,9 @@ bool BluetoothAudioPortAidl::standby() {
+     return false;
+ }
+ 
+-bool BluetoothAudioPortAidl::condWaitState(std::unique_lock<std::mutex>* lock) {
+-    const auto waitTime = std::chrono::milliseconds(kMaxWaitingTimeMs);
++bool BluetoothAudioPortAidl::condWaitState(std::unique_lock<std::mutex>* lock,
++                                           unsigned int maxWaitMs) {
++    const auto waitTime = std::chrono::milliseconds(maxWaitMs != 0 ? maxWaitMs : kMaxWaitingTimeMs);
+     const auto state = mState;
+     if (state == BluetoothStreamState::STARTING || state == BluetoothStreamState::SUSPENDING) {
+         LOG(DEBUG) << __func__ << debugMessage() << " waiting to change from " << state;
+@@ -634,8 +638,10 @@ bool BluetoothAudioPortAidl::suspend() {
+             return true;  // nop, return
+         } else if (mState == BluetoothStreamState::SUSPENDING ||
+                    mState == BluetoothStreamState::STARTING) {
+-            /* If port is in transient state, give some time to respond */
+-            if (!condWaitState(&lock)) {
++            /* If port is in transient state, give some time to respond. The caller wants the
++             * stream to stop, so a start that is still pending does not get the full time. */
++            const bool isStarting = mState == BluetoothStreamState::STARTING;
++            if (!condWaitState(&lock, isStarting ? kMaxStartingWaitOnSuspendMs : 0)) {
+                 if (mState == BluetoothStreamState::STARTING) {
+                     LOG(WARNING) << __func__ << debugMessage()
+                                  << ", STARTING timed out; forcing suspend -> STANDBY";
+diff --git a/audio/aidl/default/bluetooth/StreamBluetooth.cpp b/audio/aidl/default/bluetooth/StreamBluetooth.cpp
+index ee9c6d6..2da9dfe 100644
+--- a/audio/aidl/default/bluetooth/StreamBluetooth.cpp
++++ b/audio/aidl/default/bluetooth/StreamBluetooth.cpp
+@@ -21,6 +21,7 @@
+ #include <Log.h>
+ #include <Utils.h>
+ #include <audio_utils/clock.h>
++#include <utils/SystemClock.h>
+ 
+ #include "core-impl/StreamBluetooth.h"
+ 
+@@ -50,6 +51,8 @@ constexpr int kBluetoothDefaultInputBufferMs = 20;
+ constexpr int kBluetoothDefaultOutputBufferMs = 10;
+ // constexpr int kBluetoothSpatializerOutputBufferMs = 10;
+ constexpr int kBluetoothDefaultRemoteDelayMs = 200;
++// Pause between two attempts to start a stream that the Bluetooth stack does not start.
++constexpr int64_t kStartRetryDelayNs = 500 * NANOS_PER_MILLISECOND;
+ 
+ namespace {
+ 
+@@ -154,29 +157,45 @@ StreamBluetooth::~StreamBluetooth() {
+ 
+ ::android::status_t StreamBluetooth::transfer(void* buffer, size_t frameCount,
+                                               size_t* actualFrameCount, int32_t* latencyMs) {
+-    std::lock_guard guard(mLock);
+-    if (!mEnabled) {
++    const size_t bytesToTransfer = frameCount * mFrameSizeBytes;
++    const useconds_t durationUs = frameCount * 1000000LL / getContext().getSampleRate();
++    bool isEnabled = false;
++    // Do not hold 'mLock' below, both 'start' and the data transfer can wait for a long time.
++    const std::shared_ptr<BluetoothAudioPort> proxy = getProxy(&isEnabled);
++    if (!isEnabled) {
++        if (mIsInput) memset(buffer, 0, bytesToTransfer);
+         *actualFrameCount = frameCount;
+         *latencyMs = kBluetoothDefaultRemoteDelayMs;
+-        usleep((float)(frameCount * 1000000) / (float)getContext().getSampleRate());
++        usleep(durationUs);
+         return ::android::OK;
+     }
+     *actualFrameCount = 0;
+     *latencyMs = StreamDescriptor::LATENCY_UNKNOWN;
+-    if (mBtDeviceProxy == nullptr || !mBtDeviceProxy->start()) {
+-        // The BT session is turned down.
++    if (proxy == nullptr || !startProxy(*proxy)) {
++        // The BT session is turned down, or the headset does not answer. Keep the pace of a
++        // working stream. A recording app gets silence until the microphone is back.
++        if (mIsInput) {
++            memset(buffer, 0, bytesToTransfer);
++            *actualFrameCount = frameCount;
++        }
++        usleep(durationUs);
+         return ::android::OK;
+     }
+     *latencyMs = 0;
+-    const size_t bytesToTransfer = frameCount * mFrameSizeBytes;
+-    const size_t bytesTransferred = mIsInput ? mBtDeviceProxy->readData(buffer, bytesToTransfer)
+-                                             : mBtDeviceProxy->writeData(buffer, bytesToTransfer);
++    const size_t bytesTransferred = mIsInput ? proxy->readData(buffer, bytesToTransfer)
++                                             : proxy->writeData(buffer, bytesToTransfer);
+     *actualFrameCount = bytesTransferred / mFrameSizeBytes;
++    if (mIsInput && *actualFrameCount == 0) {
++        // No packet from the headset within the timeout of 'readData', or the link closed.
++        memset(buffer, 0, bytesToTransfer);
++        *actualFrameCount = frameCount;
++        if (proxy->getState() != BluetoothStreamState::STARTED) usleep(durationUs);
++    }
+ 
+     const int64_t decimPresentationPosition =
+             getContext().getFrameCount() / getContext().getSampleRate();
+     if (decimPresentationPosition != mDecimPresentationPosition) {
+-        if (!mBtDeviceProxy->getPresentationPosition(mActualPresentationPosition)) {
++        if (!proxy->getPresentationPosition(mActualPresentationPosition)) {
+             mActualPresentationPosition.remoteDeviceAudioDelayNanos =
+                     kBluetoothDefaultRemoteDelayMs * NANOS_PER_MILLISECOND;
+             LOG(WARNING) << __func__
+@@ -247,15 +266,36 @@ ndk::ScopedAStatus StreamBluetooth::setConnectedDevices(const std::vector<AudioD
+ }
+ 
+ ::android::status_t StreamBluetooth::start() {
+-    std::lock_guard guard(mLock);
+-    if (!mEnabled) {
++    bool isEnabled = false;
++    const std::shared_ptr<BluetoothAudioPort> proxy = getProxy(&isEnabled);
++    if (!isEnabled) {
+         return ::android::OK;
+     }
+     mDecimPresentationPosition = -1;
+-    if (mBtDeviceProxy != nullptr) mBtDeviceProxy->start();
++    mNextStartNs = 0;
++    if (proxy != nullptr) startProxy(*proxy);
+     return ::android::OK;
+ }
+ 
++std::shared_ptr<BluetoothAudioPort> StreamBluetooth::getProxy(bool* isEnabled) {
++    std::lock_guard guard(mLock);
++    *isEnabled = mEnabled;
++    return mBtDeviceProxy;
++}
++
++bool StreamBluetooth::startProxy(BluetoothAudioPort& proxy) {
++    if (proxy.getState() != BluetoothStreamState::STARTED &&
++        ::android::uptimeNanos() < mNextStartNs) {
++        return false;
++    }
++    if (proxy.start()) {
++        mNextStartNs = 0;
++        return true;
++    }
++    mNextStartNs = ::android::uptimeNanos() + kStartRetryDelayNs;
++    return false;
++}
++
+ void StreamBluetooth::shutdown() {
+     std::lock_guard guard(mLock);
+     if (mBtDeviceProxy != nullptr) {
+@@ -313,6 +353,7 @@ ndk::ScopedAStatus StreamBluetooth::bluetoothParametersUpdated() {
+         mEnabled = (mBtDeviceProxy->isA2dp() && enableA2dp) ||
+                    (mBtDeviceProxy->isLeAudio() && enableLe) ||
+                    (mBtDeviceProxy->isHfp() && enableSco);
++        mNextStartNs = 0;
+         LOG(INFO) << __func__ << ": mEnabled: " << mEnabled;
+     }
+     return ndk::ScopedAStatus::ok();
+diff --git a/audio/aidl/default/include/core-impl/DevicePortProxy.h b/audio/aidl/default/include/core-impl/DevicePortProxy.h
+index b43e304..f4d1ddc 100644
+--- a/audio/aidl/default/include/core-impl/DevicePortProxy.h
++++ b/audio/aidl/default/include/core-impl/DevicePortProxy.h
+@@ -117,7 +117,10 @@ class BluetoothAudioPortAidl : public BluetoothAudioPort {
+     bool initSession(
+             const ::aidl::android::media::audio::common::AudioDeviceDescription& description);
+ 
+-    bool condWaitState(std::unique_lock<std::mutex>* lock) REQUIRES(mCvMutex);
++    // Waits until the state is no longer the transient one it is in now, 'maxWaitMs' at most.
++    // 0 means the default time.
++    bool condWaitState(std::unique_lock<std::mutex>* lock, unsigned int maxWaitMs = 0)
++            REQUIRES(mCvMutex);
+ 
+     void controlResultHandler(
+             uint16_t cookie,
+diff --git a/audio/aidl/default/include/core-impl/StreamBluetooth.h b/audio/aidl/default/include/core-impl/StreamBluetooth.h
+index 48f6f0a..6240a99 100644
+--- a/audio/aidl/default/include/core-impl/StreamBluetooth.h
++++ b/audio/aidl/default/include/core-impl/StreamBluetooth.h
+@@ -16,6 +16,7 @@
+ 
+ #pragma once
+ 
++#include <atomic>
+ #include <mutex>
+ #include <vector>
+ 
+@@ -83,6 +84,12 @@ class StreamBluetooth : public StreamCommonImpl {
+     void dump(int fd, const char** args, uint32_t numArgs);
+ 
+   private:
++    // Returns the proxy if the stream may use it now. Sets 'isEnabled' in any case.
++    std::shared_ptr<::android::bluetooth::audio::aidl::BluetoothAudioPort> getProxy(
++            bool* isEnabled);
++    // Starts the proxy without holding 'mLock'. Does not try again right after a failure.
++    bool startProxy(::android::bluetooth::audio::aidl::BluetoothAudioPort& proxy);
++
+     const size_t mFrameSizeBytes;
+     const bool mIsInput;
+     const std::weak_ptr<IBluetoothA2dp> mBluetoothA2dp;
+@@ -92,10 +99,14 @@ class StreamBluetooth : public StreamCommonImpl {
+     std::shared_ptr<PortCallbacksHandler> mCallbacksHandler;
+     std::string mSessionTypeName;
+     mutable std::mutex mLock;
+-    // The lock is also used to serialize calls to the proxy.
++    // The lock also serializes the calls to the proxy that change its state on Binder threads.
++    // The worker thread must not hold it while it waits for the Bluetooth stack: 'standby' and
++    // 'setConnectedDevices' would wait behind it until audioserver's watchdog fires.
+     std::shared_ptr<::android::bluetooth::audio::aidl::BluetoothAudioPort> mBtDeviceProxy
+             GUARDED_BY(mLock);  // proxy may be null if the stream is not connected to a device
+     bool mEnabled GUARDED_BY(mLock) = true;
++    // After a failed start, the next attempt is made at this time (CLOCK_MONOTONIC).
++    std::atomic<int64_t> mNextStartNs = 0;
+     int64_t mDecimPresentationPosition;
+     ::aidl::android::hardware::bluetooth::audio::PresentationPosition mActualPresentationPosition;
+ };

@@ -86,6 +86,9 @@ PRODUCT_PACKAGES += android.hardware.camera.provider-V1-external-service
 DEVICE_MANIFEST_FILE += device/sony/ps4/desktop/camera/manifest.xml
 PRODUCT_COPY_FILES += \
     device/sony/ps4/desktop/camera/external_camera_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/external_camera_config.xml \
+    device/sony/ps4/desktop/camera/standin/640x480.jpg:$(TARGET_COPY_OUT_VENDOR)/etc/camera_standin/640x480.jpg \
+    device/sony/ps4/desktop/camera/standin/1280x720.jpg:$(TARGET_COPY_OUT_VENDOR)/etc/camera_standin/1280x720.jpg \
+    device/sony/ps4/desktop/camera/standin/1920x1080.jpg:$(TARGET_COPY_OUT_VENDOR)/etc/camera_standin/1920x1080.jpg \
     frameworks/native/data/etc/android.hardware.camera.external.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.external.xml
 PRODUCT_COPY_FILES += \
     device/sony/ps4/display_settings.xml:$(TARGET_COPY_OUT_VENDOR)/etc/display_settings.xml \

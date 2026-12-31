@@ -31,3 +31,4 @@ android-mainline-7.3.0-ps4-kexec-ahci-ports.patch
 android-mainline-7.3.0-ps4-kexec-display-idle.patch
 android-mainline-7.3.0-ps4-high-res-timers.patch
 android-mainline-7.3.0-ps4-ddr3-block-device.patch
+android-mainline-7.3.0-ps4-kexec-gpu-interrupts.patch

@@ -227,6 +227,7 @@ ndk::ScopedAStatus ComposerClient::registerCallback(const std::shared_ptr<c::ICo
         callback_ = in_callback;
         connected = connected_;
         reportedSeq_ = hotplugSeq_;
+        rememberReportedMode();
     }
     if (connected) deliverHotplug(*in_callback, kDisplay, true);
     return ok();
@@ -400,6 +401,12 @@ void ComposerClient::ensureFallbackConfig() {
     display_.config.configGroup = 0;
 }
 
+void ComposerClient::rememberReportedMode() {
+    reportedWidth_ = display_.config.width;
+    reportedHeight_ = display_.config.height;
+    reportedPeriod_ = display_.config.vsyncPeriod;
+}
+
 int ComposerClient::initialize() {
     int status = mapper_.loadDeclaredAllocator();
     if (status) return status;
@@ -480,6 +487,8 @@ void ComposerClient::eventLoop() {
         }
         std::shared_ptr<c::IComposerCallback> callback;
         bool refreshNeeded = false;
+        bool modeChanged = false;
+        uint64_t sequence = 0;
         bool connected = false;
         int64_t timestamp = 0;
         int32_t period = 0;
@@ -509,7 +518,17 @@ void ComposerClient::eventLoop() {
                 probed = true;
             }
             if (result == 1) {
+                const auto &config = display_.config;
                 refreshNeeded = applyHotplug(connected);
+                // A different sink, or the same one on another cable or port,
+                // can offer another size or refresh rate.
+                modeChanged = refreshNeeded &&
+                        (config.width != reportedWidth_ || config.height != reportedHeight_ ||
+                         config.vsyncPeriod != reportedPeriod_);
+                if (modeChanged) {
+                    rememberReportedMode();
+                    sequence = ++hotplugSeq_;
+                }
             }
             if (!display_.reprobePending()) {
                 reprobeDelay = kReprobeFirst;
@@ -543,6 +562,17 @@ void ComposerClient::eventLoop() {
         // Restart the service: init then restarts SurfaceFlinger (onrestart),
         // which creates a client on a fresh DRM connection.
         LOG_ALWAYS_FATAL_IF(broken, "PS4 composer DRM connection failed (%d); restarting", broken);
+        if (modeChanged && callback) {
+            // SurfaceFlinger reloads the modes when a connected display is
+            // reported as connected again. The desktop session stays.
+            std::lock_guard delivery(hotplugMutex_);
+            if (sequence > reportedSeq_) {
+                reportedSeq_ = sequence;
+                ALOGI("PS4 HDMI mode changed; reporting it to SurfaceFlinger");
+                if (deliverHotplug(*callback, kDisplay, true))
+                    ALOGE("PS4 HDMI mode change could not be reported");
+            }
+        }
         if (refreshNeeded && callback) {
             callback->onRefresh(kDisplay);
         }

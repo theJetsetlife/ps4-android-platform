@@ -1,0 +1,922 @@
+Subject: camera: external: a camera that is always there
+
+A device without a built-in camera has none at all until a webcam is plugged
+in, and an app loses its session when the webcam is pulled out.
+
+StandInCamera is listed from the start. It takes its frames from the first
+webcam. Without one, or when the webcam stops (unplugged, an error, 1.5 s
+without a frame), it shows a picture that asks for a camera, and it tries the
+webcam again with growing pauses. The app's session goes on. It scales the
+picture if the webcam lacks a size, and also takes YUYV webcams. Further
+webcams keep their own IDs. "dumpsys media.camera" shows how often the webcam
+stopped.
+
+The camera exists only if the product installs /vendor/etc/camera_standin.
+---
+diff --git a/camera/device/default/Android.bp b/camera/device/default/Android.bp
+index 10cee12..fb394c6 100644
+--- a/camera/device/default/Android.bp
++++ b/camera/device/default/Android.bp
+@@ -36,6 +36,7 @@ cc_library_shared {
+         "ExternalCameraDeviceSession.cpp",
+         "ExternalCameraOfflineSession.cpp",
+         "ExternalCameraUtils.cpp",
++        "StandInCamera.cpp",
+         "convert.cpp",
+     ],
+     shared_libs: [
+@@ -47,6 +48,7 @@ cc_library_shared {
+         "android.hardware.graphics.mapper@4.0",
+         "android.hidl.allocator@1.0",
+         "android.hidl.memory@1.0",
++        "libbase",
+         "libbinder_ndk",
+         "libcamera_metadata",
+         "libcutils",
+diff --git a/camera/device/default/ExternalCameraDevice.cpp b/camera/device/default/ExternalCameraDevice.cpp
+index 8e84748..2ffd8f4 100644
+--- a/camera/device/default/ExternalCameraDevice.cpp
++++ b/camera/device/default/ExternalCameraDevice.cpp
+@@ -19,6 +19,7 @@
+ #include <log/log.h>
+ 
+ #include "ExternalCameraDevice.h"
++#include "StandInCamera.h"
+ 
+ #include <aidl/android/hardware/camera/common/Status.h>
+ #include <convert.h>
+@@ -130,9 +131,10 @@ ndk::ScopedAStatus ExternalCameraDevice::open(
+         return fromStatus(Status::CAMERA_IN_USE);
+     }
+ 
++    const bool isStandIn = mDevicePath == StandInCamera::devicePath();
+     int numAttempt = 0;
+-    unique_fd fd(::open(mDevicePath.c_str(), O_RDWR));
+-    while (fd.get() < 0 && numAttempt < MAX_RETRY) {
++    unique_fd fd(isStandIn ? -1 : ::open(mDevicePath.c_str(), O_RDWR));
++    while (!isStandIn && fd.get() < 0 && numAttempt < MAX_RETRY) {
+         // Previous retry attempts failed. Retry opening the device at most MAX_RETRY times
+         ALOGW("%s: v4l2 device %s open failed, wait 33ms and try again", __FUNCTION__,
+               mDevicePath.c_str());
+@@ -141,7 +143,7 @@ ndk::ScopedAStatus ExternalCameraDevice::open(
+         numAttempt++;
+     }
+ 
+-    if (fd.get() < 0) {
++    if (!isStandIn && fd.get() < 0) {
+         ALOGE("%s: v4l2 device open %s failed: %s", __FUNCTION__, mDevicePath.c_str(),
+               strerror(errno));
+         return fromStatus(Status::INTERNAL_ERROR);
+@@ -270,8 +272,9 @@ status_t ExternalCameraDevice::initCameraCharacteristics() {
+     }
+ 
+     // init camera characteristics
+-    unique_fd fd(::open(mDevicePath.c_str(), O_RDWR));
+-    if (fd.get() < 0) {
++    const bool isStandIn = mDevicePath == StandInCamera::devicePath();
++    unique_fd fd(isStandIn ? -1 : ::open(mDevicePath.c_str(), O_RDWR));
++    if (!isStandIn && fd.get() < 0) {
+         ALOGE("%s: v4l2 device open %s failed", __FUNCTION__, mDevicePath.c_str());
+         return DEAD_OBJECT;
+     }
+@@ -881,6 +884,12 @@ std::vector<SupportedV4L2Format> ExternalCameraDevice::getCandidateSupportedForm
+         const std::vector<ExternalCameraConfig::FpsLimitation>& depthFpsLimits,
+         const Size& minStreamSize, bool depthEnabled) {
+     std::vector<SupportedV4L2Format> outFmts;
++    if (fd < 0) {
++        // Only the stand-in camera has no device.
++        outFmts = StandInCamera::supportedFormats(fpsLimits);
++        trimSupportedFormats(cropType, &outFmts);
++        return outFmts;
++    }
+     struct v4l2_fmtdesc fmtdesc {
+         .index = 0, .type = V4L2_BUF_TYPE_VIDEO_CAPTURE
+     };
+diff --git a/camera/device/default/ExternalCameraDeviceSession.cpp b/camera/device/default/ExternalCameraDeviceSession.cpp
+index 4e90a67..fe2d5c9 100644
+--- a/camera/device/default/ExternalCameraDeviceSession.cpp
++++ b/camera/device/default/ExternalCameraDeviceSession.cpp
+@@ -19,6 +19,7 @@
+ #include <log/log.h>
+ 
+ #include "ExternalCameraDeviceSession.h"
++#include "StandInCamera.h"
+ 
+ #include <Exif.h>
+ #include <ExternalCameraOfflineSession.h>
+@@ -121,6 +122,8 @@ ExternalCameraDeviceSession::ExternalCameraDeviceSession(
+       mSupportedFormats(sortedFormats),
+       mCroppingType(croppingType),
+       mCameraId(cameraId),
++      mIsStandIn(v4l2Fd.get() < 0 &&
++                 cameraId == std::to_string(cfg.cameraIdOffset + StandInCamera::kVideoNumber)),
+       mV4l2Fd(std::move(v4l2Fd)),
+       mMaxThumbResolution(getMaxThumbResolution()),
+       mMaxJpegResolution(getMaxJpegResolution()) {}
+@@ -140,7 +143,7 @@ Size ExternalCameraDeviceSession::getMaxJpegResolution() const {
+ }
+ 
+ bool ExternalCameraDeviceSession::initialize() {
+-    if (mV4l2Fd.get() < 0) {
++    if (!mIsStandIn && mV4l2Fd.get() < 0) {
+         ALOGE("%s: invalid v4l2 device fd %d!", __FUNCTION__, mV4l2Fd.get());
+         return true;
+     }
+@@ -641,7 +644,12 @@ Status ExternalCameraDeviceSession::processOneCaptureRequest(const CaptureReques
+     }
+ 
+     nsecs_t shutterTs = 0;
+-    std::unique_ptr<V4L2Frame> frameIn = dequeueV4l2FrameLocked(&shutterTs);
++    std::shared_ptr<Frame> frameIn;
++    if (mIsStandIn) {
++        frameIn = StandInCamera::get().nextFrame(&shutterTs);
++    } else {
++        frameIn = dequeueV4l2FrameLocked(&shutterTs);
++    }
+     if (frameIn == nullptr) {
+         ALOGE("%s: V4L2 deque frame failed!", __FUNCTION__);
+         return Status::INTERNAL_ERROR;
+@@ -1053,6 +1061,15 @@ status_t ExternalCameraDeviceSession::fillCaptureResult(common::V1_0::helper::Ca
+ int ExternalCameraDeviceSession::configureV4l2StreamLocked(const SupportedV4L2Format& v4l2Fmt,
+                                                            double requestFps) {
+     ATRACE_CALL();
++    if (mIsStandIn) {
++        const double standInFps = requestFps != 0.0 ? requestFps : 30.0;
++        StandInCamera::get().start({v4l2Fmt.width, v4l2Fmt.height}, standInFps);
++        mV4l2StreamingFmt = v4l2Fmt;
++        mV4l2StreamingFps = standInFps;
++        mV4L2BufferCount = mCfg.numVideoBuffers;
++        mV4l2Streaming = true;
++        return OK;
++    }
+     int ret = v4l2StreamOffLocked();
+     if (ret != OK) {
+         ALOGE("%s: stop v4l2 streaming failed: ret %d", __FUNCTION__, ret);
+@@ -1448,6 +1465,12 @@ int ExternalCameraDeviceSession::v4l2StreamOffLocked() {
+     if (!mV4l2Streaming) {
+         return OK;
+     }
++    if (mIsStandIn) {
++        StandInCamera::get().stop();
++        mV4L2BufferCount = 0;
++        mV4l2Streaming = false;
++        return OK;
++    }
+ 
+     {
+         std::lock_guard<std::mutex> lk(mV4l2BufferLock);
+@@ -1604,6 +1627,9 @@ int ExternalCameraDeviceSession::waitForV4L2BufferReturnLocked(std::unique_lock<
+ }
+ 
+ bool ExternalCameraDeviceSession::supportOfflineLocked(int32_t streamId) {
++    if (mIsStandIn) {
++        return false;
++    }
+     const Stream& stream = mStreamMap[streamId];
+     if (stream.format == PixelFormat::BLOB &&
+         static_cast<int32_t>(stream.dataSpace) == static_cast<int32_t>(Dataspace::JFIF)) {
+@@ -1732,8 +1758,9 @@ Status ExternalCameraDeviceSession::processCaptureRequestError(
+         std::vector<CaptureResult>* outResults) {
+     ATRACE_CALL();
+     // Return V4L2 buffer to V4L2 buffer queue
+-    std::shared_ptr<V4L2Frame> v4l2Frame = std::static_pointer_cast<V4L2Frame>(req->frameIn);
+-    enqueueV4l2Frame(v4l2Frame);
++    if (!mIsStandIn) {
++        enqueueV4l2Frame(std::static_pointer_cast<V4L2Frame>(req->frameIn));
++    }
+ 
+     if (outMsgs == nullptr) {
+         notifyShutter(req->frameNumber, req->shutterTs);
+@@ -1790,8 +1817,9 @@ Status ExternalCameraDeviceSession::processCaptureRequestError(
+ Status ExternalCameraDeviceSession::processCaptureResult(std::shared_ptr<HalRequest>& req) {
+     ATRACE_CALL();
+     // Return V4L2 buffer to V4L2 buffer queue
+-    std::shared_ptr<V4L2Frame> v4l2Frame = std::static_pointer_cast<V4L2Frame>(req->frameIn);
+-    enqueueV4l2Frame(v4l2Frame);
++    if (!mIsStandIn) {
++        enqueueV4l2Frame(std::static_pointer_cast<V4L2Frame>(req->frameIn));
++    }
+ 
+     // NotifyShutter
+     notifyShutter(req->frameNumber, req->shutterTs);
+@@ -1942,6 +1970,8 @@ binder_status_t ExternalCameraDeviceSession::dump(int fd, const char** /*args*/,
+                 numDequeuedV4l2Buffers);
+     }
+ 
++    if (mIsStandIn) StandInCamera::get().dump(fd);
++
+     dprintf(fd, "In-flight frames (not sorted):");
+     for (const auto& frameNumber : inflightFrames) {
+         dprintf(fd, "%d, ", frameNumber);
+@@ -2778,7 +2808,8 @@ bool ExternalCameraDeviceSession::OutputThread::threadLoop() {
+         return false;
+     };
+ 
+-    if (req->frameIn->mFourcc != V4L2_PIX_FMT_MJPEG && req->frameIn->mFourcc != V4L2_PIX_FMT_Z16) {
++    if (req->frameIn->mFourcc != V4L2_PIX_FMT_MJPEG &&
++        req->frameIn->mFourcc != V4L2_PIX_FMT_YUV420 && req->frameIn->mFourcc != V4L2_PIX_FMT_Z16) {
+         return onDeviceError("%s: do not support V4L2 format %c%c%c%c", __FUNCTION__,
+                              req->frameIn->mFourcc & 0xFF, (req->frameIn->mFourcc >> 8) & 0xFF,
+                              (req->frameIn->mFourcc >> 16) & 0xFF,
+@@ -2826,7 +2857,8 @@ bool ExternalCameraDeviceSession::OutputThread::threadLoop() {
+     }
+ 
+     // TODO: in some special case maybe we can decode jpg directly to gralloc output?
+-    if (req->frameIn->mFourcc == V4L2_PIX_FMT_MJPEG) {
++    if (req->frameIn->mFourcc == V4L2_PIX_FMT_MJPEG ||
++        req->frameIn->mFourcc == V4L2_PIX_FMT_YUV420) {
+         ATRACE_BEGIN("MJPGtoI420");
+         res = 0;
+         if (mCameraMuted) {
+@@ -2837,6 +2869,25 @@ bool ExternalCameraDeviceSession::OutputThread::threadLoop() {
+                     static_cast<uint8_t*>(mYu12FrameLayout.cr), mYu12FrameLayout.cStride, 0, 0,
+                     mYu12Frame->mWidth, mYu12Frame->mHeight, mYu12Frame->mWidth,
+                     mYu12Frame->mHeight, libyuv::kRotate0, libyuv::FOURCC_RAW);
++        } else if (req->frameIn->mFourcc == V4L2_PIX_FMT_YUV420) {
++            // From the stand-in camera, without padding
++            const int width = mYu12Frame->mWidth;
++            const int height = mYu12Frame->mHeight;
++            const int chromaWidth = (width + 1) / 2;
++            const size_t ySize = static_cast<size_t>(width) * height;
++            const size_t chromaSize = static_cast<size_t>(chromaWidth) * ((height + 1) / 2);
++            if (inDataSize < ySize + 2 * chromaSize) {
++                res = -EINVAL;
++            } else {
++                res = libyuv::I420Copy(inData, width, inData + ySize, chromaWidth,
++                                       inData + ySize + chromaSize, chromaWidth,
++                                       static_cast<uint8_t*>(mYu12FrameLayout.y),
++                                       mYu12FrameLayout.yStride,
++                                       static_cast<uint8_t*>(mYu12FrameLayout.cb),
++                                       mYu12FrameLayout.cStride,
++                                       static_cast<uint8_t*>(mYu12FrameLayout.cr),
++                                       mYu12FrameLayout.cStride, width, height);
++            }
+         } else {
+             res = libyuv::MJPGToI420(
+                     inData, inDataSize, static_cast<uint8_t*>(mYu12FrameLayout.y),
+diff --git a/camera/device/default/ExternalCameraDeviceSession.h b/camera/device/default/ExternalCameraDeviceSession.h
+index 7fee1a4..4f9219b 100644
+--- a/camera/device/default/ExternalCameraDeviceSession.h
++++ b/camera/device/default/ExternalCameraDeviceSession.h
+@@ -314,6 +314,9 @@ class ExternalCameraDeviceSession : public BnCameraDeviceSession, public OutputT
+     const CroppingType mCroppingType;
+     const std::string mCameraId;
+ 
++    // Frames come from StandInCamera, and mV4l2Fd is not used.
++    const bool mIsStandIn;
++
+     // Not protected by mLock, this is almost a const.
+     // Setup in constructor, reset in close() after OutputThread is joined
+     unique_fd mV4l2Fd;
+diff --git b/camera/device/default/StandInCamera.cpp b/camera/device/default/StandInCamera.cpp
+new file mode 100644
+index 0000000..b0b68c3
+--- /dev/null
++++ b/camera/device/default/StandInCamera.cpp
+@@ -0,0 +1,484 @@
++/*
++ * Copyright (C) 2026 The PS4 Android Platform Authors
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#define LOG_TAG "StandInCamera"
++#include <log/log.h>
++
++#include "StandInCamera.h"
++
++#include <android-base/file.h>
++#include <android-base/unique_fd.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <libyuv.h>
++#include <linux/videodev2.h>
++#include <poll.h>
++#include <sys/ioctl.h>
++#include <sys/mman.h>
++#include <unistd.h>
++
++#include <algorithm>
++#include <array>
++#include <chrono>
++
++namespace android {
++namespace hardware {
++namespace camera {
++namespace device {
++namespace implementation {
++
++using ::android::base::unique_fd;
++using namespace std::chrono_literals;
++
++namespace {
++
++constexpr char kPictureDir[] = "/vendor/etc/camera_standin/";
++constexpr uint32_t kBufferCount = 4;
++constexpr int kBadFramesAfterStreamOn = 1;
++constexpr nsecs_t kNsPerSecond = 1000000000LL;
++// A webcam without a frame for this long is started again.
++constexpr nsecs_t kStallNs = 1500000000LL;
++// The first frame can take longer.
++constexpr nsecs_t kFirstFrameNs = 4000000000LL;
++constexpr std::array<std::chrono::milliseconds, 5> kRetryPauses = {250ms, 500ms, 1000ms, 2000ms,
++                                                                   5000ms};
++
++int xioctl(int fd, unsigned long request, void* arg) {
++    return TEMP_FAILURE_RETRY(ioctl(fd, request, arg));
++}
++
++class MemoryFrame : public Frame {
++  public:
++    MemoryFrame(const Size& size, uint32_t fourcc, std::vector<uint8_t>&& data)
++        : Frame(size.width, size.height, fourcc), mData(std::move(data)) {}
++    int getData(uint8_t** outData, size_t* dataSize) override {
++        if (outData == nullptr || dataSize == nullptr) return -EINVAL;
++        *outData = mData.data();
++        *dataSize = mData.size();
++        return 0;
++    }
++
++  private:
++    std::vector<uint8_t> mData;
++};
++
++size_t i420Size(int width, int height) {
++    return static_cast<size_t>(width) * height + 2 * (static_cast<size_t>((width + 1) / 2) *
++                                                      ((height + 1) / 2));
++}
++
++struct I420 {
++    I420(std::vector<uint8_t>& data, int width, int height)
++        : y(data.data()),
++          u(y + static_cast<size_t>(width) * height),
++          v(u + static_cast<size_t>((width + 1) / 2) * ((height + 1) / 2)),
++          yStride(width),
++          cStride((width + 1) / 2) {}
++    uint8_t* y;
++    uint8_t* u;
++    uint8_t* v;
++    int yStride;
++    int cStride;
++};
++
++std::shared_ptr<Frame> loadPicture(const Size& size) {
++    std::string jpeg;
++    const std::string path = kPictureDir + std::to_string(size.width) + "x" +
++                             std::to_string(size.height) + ".jpg";
++    if (::android::base::ReadFileToString(path, &jpeg) && !jpeg.empty()) {
++        return std::make_shared<MemoryFrame>(size, V4L2_PIX_FMT_MJPEG,
++                                             std::vector<uint8_t>(jpeg.begin(), jpeg.end()));
++    }
++    ALOGW("%s: no picture %s, using a grey one", __FUNCTION__, path.c_str());
++    return std::make_shared<MemoryFrame>(
++            size, V4L2_PIX_FMT_YUV420,
++            std::vector<uint8_t>(i420Size(size.width, size.height), 128));
++}
++
++struct WebcamFormat {
++    int width = 0;
++    int height = 0;
++    uint32_t fourcc = 0;
++};
++
++// Prefers the exact size, then the smallest larger one, then the largest. MJPEG comes before YUYV,
++// which needs too much USB bandwidth for large pictures.
++WebcamFormat chooseFormat(int fd, const Size& size) {
++    WebcamFormat best;
++    int bestRank = 0;
++    for (uint32_t fourcc : {V4L2_PIX_FMT_MJPEG, V4L2_PIX_FMT_YUYV}) {
++        v4l2_frmsizeenum frameSize{.index = 0, .pixel_format = fourcc};
++        for (; xioctl(fd, VIDIOC_ENUM_FRAMESIZES, &frameSize) == 0; ++frameSize.index) {
++            if (frameSize.type != V4L2_FRMSIZE_TYPE_DISCRETE) break;
++            const int w = frameSize.discrete.width;
++            const int h = frameSize.discrete.height;
++            const int64_t area = static_cast<int64_t>(w) * h;
++            const int64_t bestArea = static_cast<int64_t>(best.width) * best.height;
++            const int rank = (w == size.width && h == size.height)   ? 3
++                             : (w >= size.width && h >= size.height) ? 2
++                                                                     : 1;
++            if (rank > bestRank || (rank == bestRank && best.fourcc == fourcc &&
++                                    (rank == 2 ? area < bestArea : area > bestArea))) {
++                best = {w, h, fourcc};
++                bestRank = rank;
++            }
++        }
++        if (bestRank != 0) break;
++    }
++    return best;
++}
++
++// Turns a webcam frame into one of the size the session uses.
++std::shared_ptr<Frame> convert(const uint8_t* data, size_t bytes, const WebcamFormat& from,
++                               const Size& to, std::vector<uint8_t>& scratch) {
++    const bool sameSize = from.width == to.width && from.height == to.height;
++    if (from.fourcc == V4L2_PIX_FMT_MJPEG && sameSize) {
++        return std::make_shared<MemoryFrame>(to, V4L2_PIX_FMT_MJPEG,
++                                             std::vector<uint8_t>(data, data + bytes));
++    }
++    scratch.resize(i420Size(from.width, from.height));
++    const I420 src(scratch, from.width, from.height);
++    int result;
++    if (from.fourcc == V4L2_PIX_FMT_MJPEG) {
++        result = libyuv::MJPGToI420(data, bytes, src.y, src.yStride, src.u, src.cStride, src.v,
++                                    src.cStride, from.width, from.height, from.width, from.height);
++    } else {
++        if (bytes < static_cast<size_t>(from.width) * from.height * 2) return nullptr;
++        result = libyuv::YUY2ToI420(data, from.width * 2, src.y, src.yStride, src.u, src.cStride,
++                                    src.v, src.cStride, from.width, from.height);
++    }
++    if (result != 0) return nullptr;
++    if (sameSize) {
++        return std::make_shared<MemoryFrame>(to, V4L2_PIX_FMT_YUV420,
++                                             std::vector<uint8_t>(scratch));
++    }
++    // Cut the picture to the wanted shape, then scale it.
++    int cropWidth = from.width;
++    int cropHeight = from.height;
++    if (static_cast<int64_t>(from.width) * to.height > static_cast<int64_t>(to.width) * from.height) {
++        cropWidth = static_cast<int64_t>(from.height) * to.width / to.height;
++    } else {
++        cropHeight = static_cast<int64_t>(from.width) * to.height / to.width;
++    }
++    cropWidth &= ~1;
++    cropHeight &= ~1;
++    const int left = ((from.width - cropWidth) / 2) & ~1;
++    const int top = ((from.height - cropHeight) / 2) & ~1;
++    std::vector<uint8_t> out(i420Size(to.width, to.height));
++    const I420 dst(out, to.width, to.height);
++    const size_t chromaOffset = static_cast<size_t>(top / 2) * src.cStride + left / 2;
++    if (libyuv::I420Scale(src.y + static_cast<size_t>(top) * src.yStride + left, src.yStride,
++                          src.u + chromaOffset, src.cStride, src.v + chromaOffset, src.cStride,
++                          cropWidth, cropHeight, dst.y, dst.yStride, dst.u, dst.cStride, dst.v,
++                          dst.cStride, to.width, to.height, libyuv::kFilterBilinear) != 0) {
++        return nullptr;
++    }
++    return std::make_shared<MemoryFrame>(to, V4L2_PIX_FMT_YUV420, std::move(out));
++}
++
++// The memory of a V4L2 buffer queue. Stops the stream and unmaps it at the end.
++class BufferQueue {
++  public:
++    explicit BufferQueue(int fd) : mFd(fd) {}
++    ~BufferQueue() {
++        v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++        xioctl(mFd, VIDIOC_STREAMOFF, &type);
++        for (const auto& [address, length] : mMaps) munmap(address, length);
++    }
++    bool start() {
++        v4l2_requestbuffers request{};
++        request.count = kBufferCount;
++        request.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++        request.memory = V4L2_MEMORY_MMAP;
++        if (xioctl(mFd, VIDIOC_REQBUFS, &request) < 0 || request.count < 2) return false;
++        for (uint32_t i = 0; i < request.count; i++) {
++            v4l2_buffer buffer{};
++            buffer.index = i;
++            buffer.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++            buffer.memory = V4L2_MEMORY_MMAP;
++            if (xioctl(mFd, VIDIOC_QUERYBUF, &buffer) < 0) return false;
++            void* address =
++                    mmap(nullptr, buffer.length, PROT_READ, MAP_SHARED, mFd, buffer.m.offset);
++            if (address == MAP_FAILED) return false;
++            mMaps.emplace_back(address, buffer.length);
++            if (xioctl(mFd, VIDIOC_QBUF, &buffer) < 0) return false;
++        }
++        v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++        return xioctl(mFd, VIDIOC_STREAMON, &type) == 0;
++    }
++    const uint8_t* data(const v4l2_buffer& buffer) const {
++        if (buffer.index >= mMaps.size() || buffer.bytesused > mMaps[buffer.index].second) {
++            return nullptr;
++        }
++        return static_cast<const uint8_t*>(mMaps[buffer.index].first);
++    }
++
++  private:
++    const int mFd;
++    std::vector<std::pair<void*, size_t>> mMaps;
++};
++
++}  // namespace
++
++StandInCamera& StandInCamera::get() {
++    static StandInCamera* const sInstance = new StandInCamera();
++    return *sInstance;
++}
++
++bool StandInCamera::isEnabled() {
++    static const bool sEnabled = access(kPictureDir, R_OK) == 0;
++    return sEnabled;
++}
++
++const std::string& StandInCamera::devicePath() {
++    static const std::string sPath = "/dev/video" + std::to_string(kVideoNumber);
++    return sPath;
++}
++
++std::vector<SupportedV4L2Format> StandInCamera::supportedFormats(
++        const std::vector<external::common::ExternalCameraConfig::FpsLimitation>& limits) {
++    std::vector<SupportedV4L2Format> formats;
++    for (const auto& limit : limits) {
++        formats.push_back({.width = static_cast<int32_t>(limit.size.width),
++                           .height = static_cast<int32_t>(limit.size.height),
++                           .fourcc = V4L2_PIX_FMT_MJPEG,
++                           .frameRates = {{1, 30}, {1, 15}}});
++    }
++    return formats;
++}
++
++bool StandInCamera::attach(const std::string& devicePath) {
++    std::lock_guard lock(mLock);
++    if (!mWebcam.empty()) return mWebcam == devicePath;
++    ALOGI("%s is the webcam now", devicePath.c_str());
++    mWebcam = devicePath;
++    mCond.notify_all();
++    return true;
++}
++
++bool StandInCamera::detach(const std::string& devicePath) {
++    std::lock_guard lock(mLock);
++    if (mWebcam != devicePath) return false;
++    ALOGI("%s is gone", devicePath.c_str());
++    mWebcam.clear();
++    mLatest = nullptr;
++    mCond.notify_all();
++    return true;
++}
++
++void StandInCamera::start(const Size& size, double fps) {
++    std::lock_guard control(mControlLock);
++    {
++        std::lock_guard lock(mLock);
++        mFps = fps > 0 ? fps : 30.0;
++        if (mRunning && mSize.width == size.width && mSize.height == size.height) return;
++        mRunning = false;
++        mCond.notify_all();
++    }
++    if (mThread.joinable()) mThread.join();
++    auto picture = loadPicture(size);
++    std::lock_guard lock(mLock);
++    mSize = size;
++    mPicture = std::move(picture);
++    mLatest = nullptr;
++    mRunning = true;
++    mStarts++;
++    mThread = std::thread(&StandInCamera::threadLoop, this, size);
++}
++
++void StandInCamera::stop() {
++    std::lock_guard control(mControlLock);
++    {
++        std::lock_guard lock(mLock);
++        mRunning = false;
++        mCond.notify_all();
++    }
++    if (mThread.joinable()) mThread.join();
++    std::lock_guard lock(mLock);
++    mLatest = nullptr;
++}
++
++std::shared_ptr<Frame> StandInCamera::nextFrame(nsecs_t* timestamp) {
++    std::unique_lock lock(mLock);
++    const nsecs_t interval = static_cast<nsecs_t>(kNsPerSecond / mFps);
++    // Keep the frame rate that the app asked for. A webcam sets its own pace, so leave it room.
++    const nsecs_t earliest = mLastTimestamp + (mLatest != nullptr ? interval * 3 / 4 : interval);
++    nsecs_t now = systemTime(SYSTEM_TIME_MONOTONIC);
++    while (now < earliest && earliest - now <= interval) {
++        mCond.wait_for(lock, std::chrono::nanoseconds(earliest - now));
++        now = systemTime(SYSTEM_TIME_MONOTONIC);
++    }
++    if (mLatest != nullptr) {
++        // Repeat the last picture if the webcam pauses for a moment.
++        mCond.wait_for(lock, 200ms,
++                       [this] { return mSequence != mLastSequence || mLatest == nullptr; });
++    }
++    mLastSequence = mSequence;
++    mLastTimestamp = std::max(systemTime(SYSTEM_TIME_MONOTONIC), mLastTimestamp + 1);
++    *timestamp = mLastTimestamp;
++    return mLatest != nullptr ? mLatest : mPicture;
++}
++
++void StandInCamera::publish(std::shared_ptr<Frame> frame) {
++    std::lock_guard lock(mLock);
++    if (!mRunning || mWebcam.empty()) return;
++    mLatest = std::move(frame);
++    mSequence++;
++    mCond.notify_all();
++}
++
++bool StandInCamera::shouldStop(const std::string& path) {
++    std::lock_guard lock(mLock);
++    return !mRunning || mWebcam != path;
++}
++
++void StandInCamera::threadLoop(Size size) {
++    size_t failures = 0;
++    std::string lastPath;
++    while (true) {
++        std::string path;
++        {
++            std::unique_lock lock(mLock);
++            mCond.wait(lock, [this] { return !mRunning || !mWebcam.empty(); });
++            if (!mRunning) return;
++            path = mWebcam;
++        }
++        if (path != lastPath) failures = 0;
++        lastPath = path;
++
++        bool delivered = false;
++        const End end = stream(path, size, &delivered);
++        if (delivered) failures = 0;
++
++        std::unique_lock lock(mLock);
++        mLatest = nullptr;
++        mCond.notify_all();
++        if (!mRunning) return;
++        switch (end) {
++            case End::STOPPED:
++                continue;
++            case End::GONE:
++                mUnplugged++;
++                break;
++            case End::NO_PICTURE:
++                mStalls++;
++                break;
++            case End::FAILED:
++                mFailures++;
++                break;
++        }
++        const auto pause = kRetryPauses[std::min(failures++, kRetryPauses.size() - 1)];
++        ALOGW("%s stopped (%d), next try in %lld ms", path.c_str(), static_cast<int>(end),
++              static_cast<long long>(pause.count()));
++        mCond.wait_for(lock, pause, [&] { return !mRunning || mWebcam != path; });
++    }
++}
++
++StandInCamera::End StandInCamera::stream(const std::string& path, const Size& size,
++                                         bool* delivered) {
++    unique_fd fd(TEMP_FAILURE_RETRY(::open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC)));
++    if (fd.get() < 0) {
++        ALOGE("%s: open failed: %s", path.c_str(), strerror(errno));
++        return End::FAILED;
++    }
++    const WebcamFormat wanted = chooseFormat(fd.get(), size);
++    if (wanted.fourcc == 0) {
++        ALOGE("%s: no usable format", path.c_str());
++        return End::FAILED;
++    }
++    v4l2_format format{};
++    format.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++    format.fmt.pix.width = wanted.width;
++    format.fmt.pix.height = wanted.height;
++    format.fmt.pix.pixelformat = wanted.fourcc;
++    if (xioctl(fd.get(), VIDIOC_S_FMT, &format) < 0 ||
++        format.fmt.pix.pixelformat != wanted.fourcc ||
++        static_cast<int>(format.fmt.pix.width) != wanted.width ||
++        static_cast<int>(format.fmt.pix.height) != wanted.height) {
++        ALOGE("%s: cannot set %dx%d: %s", path.c_str(), wanted.width, wanted.height,
++              strerror(errno));
++        return End::FAILED;
++    }
++    // Not every webcam lets the host choose the frame rate.
++    v4l2_streamparm parm{};
++    parm.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++    parm.parm.capture.timeperframe = {.numerator = 1, .denominator = 30};
++    xioctl(fd.get(), VIDIOC_S_PARM, &parm);
++
++    BufferQueue queue(fd.get());
++    if (!queue.start()) {
++        ALOGE("%s: cannot start: %s", path.c_str(), strerror(errno));
++        return errno == ENODEV ? End::GONE : End::FAILED;
++    }
++    ALOGI("%s: %dx%d %s for %dx%d", path.c_str(), wanted.width, wanted.height,
++          wanted.fourcc == V4L2_PIX_FMT_MJPEG ? "MJPEG" : "YUYV", static_cast<int>(size.width),
++          static_cast<int>(size.height));
++
++    std::vector<uint8_t> scratch;
++    int skip = kBadFramesAfterStreamOn;
++    nsecs_t lastFrame = systemTime(SYSTEM_TIME_MONOTONIC);
++    while (!shouldStop(path)) {
++        pollfd pfd = {.fd = fd.get(), .events = POLLIN};
++        const int ready = TEMP_FAILURE_RETRY(poll(&pfd, 1, 100));
++        const nsecs_t now = systemTime(SYSTEM_TIME_MONOTONIC);
++        if (now - lastFrame > (*delivered ? kStallNs : kFirstFrameNs)) {
++            ALOGE("%s: no picture any more", path.c_str());
++            return End::NO_PICTURE;
++        }
++        if (ready == 0) continue;
++        if (ready < 0) return End::FAILED;
++
++        v4l2_buffer buffer{};
++        buffer.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++        buffer.memory = V4L2_MEMORY_MMAP;
++        if (xioctl(fd.get(), VIDIOC_DQBUF, &buffer) < 0) {
++            if (errno == EAGAIN && !(pfd.revents & (POLLERR | POLLHUP))) continue;
++            ALOGE("%s: DQBUF failed: %s", path.c_str(), strerror(errno));
++            return errno == ENODEV || (pfd.revents & POLLHUP) ? End::GONE : End::FAILED;
++        }
++        const uint8_t* data = queue.data(buffer);
++        if (data != nullptr && buffer.bytesused != 0 && !(buffer.flags & V4L2_BUF_FLAG_ERROR)) {
++            if (skip > 0) {
++                skip--;
++            } else if (auto frame = convert(data, buffer.bytesused, wanted, size, scratch)) {
++                lastFrame = now;
++                *delivered = true;
++                publish(std::move(frame));
++            }
++        }
++        if (xioctl(fd.get(), VIDIOC_QBUF, &buffer) < 0) {
++            ALOGE("%s: QBUF failed: %s", path.c_str(), strerror(errno));
++            return errno == ENODEV ? End::GONE : End::FAILED;
++        }
++    }
++    return End::STOPPED;
++}
++
++void StandInCamera::dump(int fd) {
++    std::lock_guard lock(mLock);
++    dprintf(fd, "Stand-in camera: webcam %s, %s\n", mWebcam.empty() ? "none" : mWebcam.c_str(),
++            !mRunning            ? "not running"
++            : mLatest != nullptr ? "showing the webcam"
++                                 : "showing the picture");
++    dprintf(fd, "  starts %u, unplugged %u, stalls %u, failures %u\n", mStarts, mUnplugged, mStalls,
++            mFailures);
++}
++
++}  // namespace implementation
++}  // namespace device
++}  // namespace camera
++}  // namespace hardware
++}  // namespace android
+diff --git b/camera/device/default/StandInCamera.h b/camera/device/default/StandInCamera.h
+new file mode 100644
+index 0000000..f713960
+--- /dev/null
++++ b/camera/device/default/StandInCamera.h
+@@ -0,0 +1,103 @@
++/*
++ * Copyright (C) 2026 The PS4 Android Platform Authors
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <ExternalCameraUtils.h>
++#include <utils/Timers.h>
++
++#include <condition_variable>
++#include <memory>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <vector>
++
++namespace android {
++namespace hardware {
++namespace camera {
++namespace device {
++namespace implementation {
++
++using ::android::hardware::camera::external::common::Size;
++
++// A camera that is always there, for a device without a built-in one.
++//
++// Its frames come from the first webcam that is plugged in. Without a webcam, or when the webcam
++// stops working, they come from a picture that asks the user to plug one in. The app's session
++// goes on in both cases, so an app never loses its camera.
++//
++// It exists only if the product installs the pictures (kPictureDir).
++class StandInCamera {
++  public:
++    // The stand-in uses the name of a video node that the kernel does not create.
++    static constexpr int kVideoNumber = 99;
++
++    static StandInCamera& get();
++    static bool isEnabled();
++    static const std::string& devicePath();
++    static std::vector<SupportedV4L2Format> supportedFormats(
++            const std::vector<external::common::ExternalCameraConfig::FpsLimitation>& limits);
++
++    // Called by the provider. True if this webcam now belongs, or belonged, to the stand-in;
++    // the provider then does not list it as a camera of its own.
++    bool attach(const std::string& devicePath);
++    bool detach(const std::string& devicePath);
++
++    // Called by the session.
++    void start(const Size& size, double fps);
++    void stop();
++    // Waits for the next frame. Never returns null after 'start'.
++    std::shared_ptr<Frame> nextFrame(nsecs_t* timestamp);
++    void dump(int fd);
++
++  private:
++    enum class End { STOPPED, GONE, NO_PICTURE, FAILED };
++
++    StandInCamera() = default;
++    void threadLoop(Size size);
++    // Streams from the webcam until something ends it.
++    End stream(const std::string& path, const Size& size, bool* delivered);
++    bool shouldStop(const std::string& path);
++    void publish(std::shared_ptr<Frame> frame);
++
++    std::mutex mControlLock;  // serializes start and stop
++    std::thread mThread;
++
++    std::mutex mLock;
++    std::condition_variable mCond;
++    std::string mWebcam;  // empty without a webcam
++    bool mRunning = false;
++    Size mSize{0, 0};
++    double mFps = 30.0;
++    std::shared_ptr<Frame> mPicture;
++    std::shared_ptr<Frame> mLatest;  // null while no webcam delivers frames
++    uint64_t mSequence = 0;
++    uint64_t mLastSequence = 0;
++    nsecs_t mLastTimestamp = 0;
++
++    // Shown by 'dumpsys', so that hidden faults can still be found.
++    uint32_t mStarts = 0;
++    uint32_t mUnplugged = 0;
++    uint32_t mStalls = 0;
++    uint32_t mFailures = 0;
++};
++
++}  // namespace implementation
++}  // namespace device
++}  // namespace camera
++}  // namespace hardware
++}  // namespace android
+diff --git a/camera/provider/default/ExternalCameraProvider.cpp b/camera/provider/default/ExternalCameraProvider.cpp
+index 54875ab..b6f3ee7 100644
+--- a/camera/provider/default/ExternalCameraProvider.cpp
++++ b/camera/provider/default/ExternalCameraProvider.cpp
+@@ -20,6 +20,7 @@
+ #include "ExternalCameraProvider.h"
+ 
+ #include <ExternalCameraDevice.h>
++#include <StandInCamera.h>
+ #include <aidl/android/hardware/camera/common/Status.h>
+ #include <convert.h>
+ #include <cutils/properties.h>
+@@ -37,6 +38,7 @@ namespace implementation {
+ using ::aidl::android::hardware::camera::common::Status;
+ using ::android::hardware::camera::device::implementation::ExternalCameraDevice;
+ using ::android::hardware::camera::device::implementation::fromStatus;
++using ::android::hardware::camera::device::implementation::StandInCamera;
+ using ::android::hardware::camera::external::common::ExternalCameraConfig;
+ 
+ namespace {
+@@ -207,6 +209,11 @@ void ExternalCameraProvider::deviceAdded(const char* devName) {
+         }
+     }
+ 
++    if (StandInCamera::isEnabled() && StandInCamera::get().attach(devName)) {
++        // Apps see this webcam through the stand-in camera, which is always listed.
++        return;
++    }
++
+     // See if we can initialize ExternalCameraDevice correctly
+     std::shared_ptr<ExternalCameraDevice> deviceImpl =
+             ndk::SharedRefBase::make<ExternalCameraDevice>(devName, mCfg);
+@@ -219,6 +226,9 @@ void ExternalCameraProvider::deviceAdded(const char* devName) {
+ }
+ 
+ void ExternalCameraProvider::deviceRemoved(const char* devName) {
++    if (StandInCamera::isEnabled() && StandInCamera::get().detach(devName)) {
++        return;
++    }
+     Mutex::Autolock _l(mLock);
+     std::string deviceName;
+     std::string cameraId =
+@@ -277,6 +287,10 @@ ExternalCameraProvider::HotplugThread::~HotplugThread() {
+ }
+ 
+ bool ExternalCameraProvider::HotplugThread::initialize() {
++    if (StandInCamera::isEnabled()) {
++        mParent->addExternalCamera(StandInCamera::devicePath().c_str());
++    }
++
+     // Update existing cameras
+     mParent->updateAttachedCameras();
+ 
