@@ -70,3 +70,4 @@ dbb4b5243ea5a510111fecaa7bf310dee9f344d3314de6aaa928d0cd566c557d  patches/androi
 add8aef8b107d2a0e04021f753116567d78195497cfb005b67328179e5027753  patches/android17/audio-usb-mic-keeps-headset-on-a2dp.patch
 0e95fd2093c55f783512fcdcdbb8c5fabe52ba482acde636ee4988be80df9adc  patches/android17/bluetooth-msbc-two-frames-per-packet.patch
 bc19acd6b5042b6a9224b35ff8219d1a2e9af6e3b88ac533b6c426d955676d75  patches/android17/bluetooth-hfp-close-keeps-other-stream.patch
+b4cf70996365101da538798ef6aa6133f85c95e454688af8252c4bd8eaf705d3  patches/android17/audio-usb-capture-survives-overrun.patch

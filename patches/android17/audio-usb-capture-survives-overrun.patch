@@ -1,0 +1,47 @@
+diff --git a/audio/aidl/default/alsa/UtilsAlsa.cpp b/audio/aidl/default/alsa/UtilsAlsa.cpp
+index 6332fbf..df2dd04 100644
+--- a/audio/aidl/default/alsa/UtilsAlsa.cpp
++++ b/audio/aidl/default/alsa/UtilsAlsa.cpp
+@@ -425,6 +425,8 @@ DeviceProxy openProxyForAttachedDevice(const DeviceProfile& deviceProfile,
+     return proxy;
+ }
+ 
++static constexpr unsigned int kMinCapturePeriods = 8;
++
+ DeviceProxy openProxyForExternalDevice(const DeviceProfile& deviceProfile,
+                                        struct pcm_config* pcmConfig, bool requireExactMatch) {
+     if (!deviceProfile.isExternal) {
+@@ -440,6 +442,18 @@ DeviceProxy openProxyForExternalDevice(const DeviceProfile& deviceProfile,
+                    << " error=" << err;
+         return DeviceProxy();
+     }
++    if (deviceProfile.direction == PCM_IN) {
++        // Two periods of 5 ms overrun easily. A longer capture buffer adds no delay, because a
++        // read returns as soon as its frames are there.
++        const auto periodCount = proxy.get()->alsa_config.period_count;
++        if (periodCount < kMinCapturePeriods) {
++            proxy.get()->alsa_config.period_count = kMinCapturePeriods;
++            if (proxy_open(proxy.get()) == 0) {
++                return proxy;
++            }
++            proxy.get()->alsa_config.period_count = periodCount;
++        }
++    }
+     if (int err = proxy_open(proxy.get()); err != 0) {
+         LOG(ERROR) << __func__ << ": failed to open device, address=" << deviceProfile
+                    << " error=" << err;
+diff --git a/audio/aidl/default/usb/StreamUsb.cpp b/audio/aidl/default/usb/StreamUsb.cpp
+index abfe011..8f58a44 100644
+--- a/audio/aidl/default/usb/StreamUsb.cpp
++++ b/audio/aidl/default/usb/StreamUsb.cpp
+@@ -33,7 +33,9 @@ using aidl::android::media::audio::common::MicrophoneInfo;
+ namespace aidl::android::hardware::audio::core {
+ 
+ StreamUsb::StreamUsb(StreamContext* context, const Metadata& metadata)
+-    : StreamAlsa(context, metadata, 1 /*readWriteRetries*/) {}
++    // An overrun ends a read early, which counts as an I/O error. Without another try the stream
++    // would stay in the error state, and the microphone silent, until the app opens it again.
++    : StreamAlsa(context, metadata, isInput(metadata) ? 5 : 1 /*readWriteRetries*/) {}
+ 
+ ndk::ScopedAStatus StreamUsb::setConnectedDevices(
+         const std::vector<AudioDevice>& connectedDevices) {
