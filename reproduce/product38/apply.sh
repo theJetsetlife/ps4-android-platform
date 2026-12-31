@@ -17,10 +17,17 @@ apply_patch() {
         echo "Missing AOSP project: $dir" >&2
         exit 1
     fi
-    git -C "$dir" apply --index --check "$patch"
-    git -C "$dir" apply --index "$patch"
+    git -C "$dir" apply --index --whitespace=nowarn --check "$patch"
+    git -C "$dir" apply --index --whitespace=nowarn "$patch"
     echo "Applied $(basename "$patch") -> $rel"
 }
+
+# The ARM64 translator: Digitalis (github.com/DigitalisX64, Apache-2.0) with OpenBook's
+# Android 17 port and our changes for processors without FMA3 and AVX2.
+translator=$(mktemp)
+trap 'rm -f "$translator"' EXIT
+xz -dc "$repo/reproduce/product38/arm64-translator.patch.xz" > "$translator"
+apply_patch frameworks/libs/binary_translation    "$translator"
 
 # hardware/ps4/graphics/mesa/provenance.py applies the external/mesa3d patches during the
 # graphics build. It needs an untouched Mesa checkout, so do not apply them here.
@@ -44,6 +51,7 @@ apply_patch frameworks/libs/native_bridge_support "$android/native-bridge-libbin
 apply_patch frameworks/libs/native_bridge_support "$android/native-bridge-libbinder-ndk-arm32.patch"
 apply_patch frameworks/libs/native_bridge_support "$android/berberis-vulkan-nullable-holder.patch"
 apply_patch frameworks/libs/binary_translation    "$android/berberis-pcache-thread-exit.patch"
+apply_patch packages/apps/Camera2                 "$android/camera2-unavailable-camera-id.patch"
 apply_patch packages/modules/Virtualization       "$android/ps4-terminal-default-enabled.patch"
 apply_patch packages/modules/Virtualization       "$android/virtualization-vm-stop.patch"
 apply_patch hardware/interfaces                   "$android/audio-aidl-hdmi-external-port.patch"
@@ -63,7 +71,7 @@ apply_patch packages/modules/Bluetooth            "$android/bluetooth-hfp-close-
 apply_patch packages/modules/Bluetooth            "$android/bluetooth-msbc-widened-bytes.patch"
 apply_patch packages/modules/Bluetooth "$android/bluetooth-hfp-no-wideband-on-marvell.patch"
 apply_patch external/webrtc "$android/webrtc-avx2-only-where-checked.patch"
-apply_patch build/soong "$android/soong-jaguar-arch-variant.patch"
+apply_patch build/soong                           "$android/soong-jaguar-feature-list.patch"
 apply_patch art "$android/art-jaguar-instruction-set.patch"
 apply_patch packages/modules/Wifi                 "$android/wifi-nl80211-feature-bits.patch"
 apply_patch system/sepolicy                     "$android/sepolicy-kexec-loader.patch"

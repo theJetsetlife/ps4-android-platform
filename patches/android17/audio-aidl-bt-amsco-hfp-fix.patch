@@ -15,19 +15,6 @@ index 681683dcc4..445928963b 100644
      mScoConfig.isNrecEnabled = Boolean{false};
      mScoConfig.mode = ScoConfig::Mode::SCO;
      mHfpConfig.isEnabled = Boolean{false};
-@@ -66,8 +70,10 @@ ndk::ScopedAStatus Bluetooth::setHfpConfig(const HfpConfig& in_config, HfpConfig
-         LOG(ERROR) << __func__ << ": invalid sample rate: " << in_config.sampleRate.value().value;
-         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
-     }
--    if (in_config.volume.has_value() && (in_config.volume.value().value < HfpConfig::VOLUME_MIN ||
--                                         in_config.volume.value().value > HfpConfig::VOLUME_MAX)) {
-+    constexpr float minVolume = static_cast<float>(HfpConfig::VOLUME_MIN);
-+    constexpr float maxVolume = static_cast<float>(HfpConfig::VOLUME_MAX);
-+    if (in_config.volume.has_value() &&
-+        (in_config.volume.value().value < minVolume || in_config.volume.value().value > maxVolume)) {
-         LOG(ERROR) << __func__ << ": invalid volume: " << in_config.volume.value().value;
-         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
-     }
 diff --git a/audio/aidl/default/bluetooth/DevicePortProxy.cpp b/audio/aidl/default/bluetooth/DevicePortProxy.cpp
 index 88e94ec8b6..13dced8439 100644
 --- a/audio/aidl/default/bluetooth/DevicePortProxy.cpp

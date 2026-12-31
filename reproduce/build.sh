@@ -48,6 +48,17 @@ elif [[ "$version" == 38 ]]; then
 fi
 python3 -B "$kit/stage.py" "$top" "$ruby" "${key[@]}"
 if [[ "$version" == 38 ]]; then
+    # Recreate the translator and every patched project from the pins and compare the trees.
+    python3 -B "$PS4_PLATFORM/reproduce/product38/check_android.py" "$top"
+    # The product leaves the preinstalled Ruby apps out without an error if they are not staged.
+    mkdir "$work/ruby-view"
+    for part in product system_ext vendor; do
+        ln -s "$ruby/${part}_a" "$work/ruby-view/$part"
+    done
+    python3 -B "$PS4_PLATFORM/tools/stage_ruby_apps.py" "$work/ruby-view" \
+        "$top/prebuilts/sdk/tools/linux/bin/aapt2" "$top/vendor/sony/ps4/ruby-apps"
+fi
+if [[ "$version" == 38 ]]; then
     git init "$work/mainline"
     git -C "$work/mainline" fetch --depth=1 https://android.googlesource.com/kernel/common f560422e05b78b2bd66b55ff70e3a4de104e0c65
     "$PS4_PLATFORM/reproduce/product38/kernel.sh" "$work/mainline" "$fw" "$top" "$work/kernel"
@@ -55,6 +66,7 @@ if [[ "$version" == 38 ]]; then
        "$work/kernel/staged/mwifiex_sdio.ko" "$work/kernel/staged/wifi-kernel.json" \
        "$top/device/sony/ps4/kernel/prebuilt-7.3/"
     kernel="$top/device/sony/ps4/kernel/prebuilt-7.3/bzImage"
+    export PS4_KERNEL_DIR="$top/device/sony/ps4/kernel/prebuilt-7.3"
 else
     git init "$work/ack"
     git -C "$work/ack" fetch --depth=1 https://android.googlesource.com/kernel/common 3938c8d97142d5cf31543aa96f864a2cf832dda0
@@ -74,7 +86,7 @@ python3 -m pip install meson==1.12.1 Mako==1.4.3 MarkupSafe==3.0.4 packaging==26
 export MESON="$work/venv/bin/meson"
 "$kit/build.sh" "$top" "$kernel" "$work/package"
 if [[ "$version" == 38 ]]; then
-    python3 -B "$PS4_PLATFORM/tools/verify_product.py" "$top/out-ps4"
+    python3 -B "$PS4_PLATFORM/tools/verify_product.py" "$top" "$top/out-ps4" "$PS4_KERNEL_SHA256"
 else
     python3 -B "$PS4_PLATFORM/reproduce/product36/verify.py" "$top/out-ps4"
 fi

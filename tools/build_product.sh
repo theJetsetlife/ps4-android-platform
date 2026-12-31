@@ -41,8 +41,9 @@ actual_kernel_sha256=$(sha256sum "$PS4_KERNEL_IMAGE" | cut -d ' ' -f 1)
     echo "PS4_KERNEL_IMAGE hash mismatch" >&2
     exit 1
 }
+# PS4_KERNEL_DIR: folder with the modules and wifi-kernel.json of a kernel built from source.
 python3 -B "$tools_dir/kernel/check_wifi_modules.py" "$PS4_KERNEL_IMAGE" \
-    "$tools_dir/../device/sony/ps4/kernel/prebuilt-7.3"
+    "${PS4_KERNEL_DIR:-$tools_dir/../device/sony/ps4/kernel/prebuilt-7.3}"
 # Android 17's extractor does not handle this zstd-compressed x86 bzImage.
 # Read the release from the hashed bzImage itself: the x86 boot protocol's
 # setup header stores an uncompressed kernel_version string, pointed to by the

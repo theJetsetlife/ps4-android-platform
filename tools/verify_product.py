@@ -20,6 +20,8 @@ from zipfile import BadZipFile, ZIP_STORED, ZipFile
 
 
 RUBY = Path(__file__).resolve().parents[1] / "device/sony/ps4/ruby"
+# The modules and wifi-kernel.json that belong to the kernel in the product.
+KERNEL_DIR = Path(os.environ.get("PS4_KERNEL_DIR") or RUBY.parent / "kernel/prebuilt-7.3")
 MESA = (
     "hw/vulkan.radeon.so", "libgallium_dri.so", "egl/libEGL_mesa.so",
     "egl/libGLESv1_CM_mesa.so", "egl/libGLESv2_mesa.so",
@@ -161,7 +163,7 @@ def verify_boot(top, out, product, kernel_sha256, security_patch):
 
     check_digest(product / "kernel", kernel_sha256)
     subprocess.run([sys.executable, "-B", Path(__file__).parent / "kernel/check_wifi_modules.py",
-                    product / "kernel", RUBY.parent / "kernel/prebuilt-7.3"], check=True)
+                    product / "kernel", KERNEL_DIR], check=True)
     with tempfile.TemporaryDirectory() as tmp:
         for name, payload, source in (
             ("boot", "kernel", "kernel"), ("init_boot", "ramdisk", "ramdisk.img")
@@ -738,7 +740,7 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
     compare("vendor/etc/init/init.ps4-bluetooth.rc", RUBY.parent / "init.ps4-bluetooth.rc")
     compare("vendor/etc/init/init.ps4-performance.rc", RUBY.parent / "init.ps4-performance.rc")
     for name in ("mwifiex.ko", "mwifiex_sdio.ko"):
-        compare("vendor/lib/modules/" + name, RUBY.parent / "kernel/prebuilt-7.3" / name)
+        compare("vendor/lib/modules/" + name, KERNEL_DIR / name)
     compare("vendor/lib/modules/modules.dep")
     compare("vendor/lib/modules/modules.load", allow_empty=True)
     if (product / "system/vendor/lib/modules/modules.load").read_text().strip():

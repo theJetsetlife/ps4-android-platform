@@ -88,6 +88,85 @@ Product 36 (superseding `ruby-37-launch.patch`) via `./reproduce/product38/apply
   the PS4 `kexec` shutdown hook (`ps4-abl-kexec`), instead of passing an unhandled
   reboot reason to the kernel.
 
+## `ps4.r5.5` patches
+
+[apply.sh](../../reproduce/product38/apply.sh) applies them in the right order. Unless the
+[handoff](../../docs/HANDOFF.md) says otherwise, they are written but not yet tested in a full build on a console.
+
+### Desktop and framework
+
+| Patch | Project | What it does |
+| --- | --- | --- |
+| [ps4-desktop-fullscreen-hides-controls](ps4-desktop-fullscreen-hides-controls.patch) | `frameworks/base` | Hide the window controls of a fullscreen app with the status bar; the pointer at the top edge brings both back. |
+| [init-eng-clean-shutdown](init-eng-clean-shutdown.patch) | `system/core` | Give `eng` builds the normal 6 s to shut down instead of 0, so `/data` can be unmounted. |
+| [sepolicy-kexec-loader](sepolicy-kexec-loader.patch) | `system/sepolicy` | Allow one domain, `ps4_abl`, to load a kernel for kexec. |
+| [camera2-unavailable-camera-id](camera2-unavailable-camera-id.patch) | `packages/apps/Camera2` | Do not crash the Camera app when the camera it asks for is gone. |
+| [openbook-themed-typedarray-assets](openbook-themed-typedarray-assets.patch) | `frameworks/base` | Read a themed string from the theme's own assets. Fixes launcher and SystemUI crashes during a theme change. |
+| [openbook-systemui-shake-needs-strokes](openbook-systemui-shake-needs-strokes.patch) | `frameworks/base` | Count a pointer shake only for real strokes, not for touchpad jitter. |
+| [openbook-wallpaper-preview-fullscreen](openbook-wallpaper-preview-fullscreen.patch) | `packages/apps/WallpaperPicker2` | Do not crash the wallpaper preview when it is granted fullscreen. |
+| [openbook-eventhub-touchpad-key-repeat](openbook-eventhub-touchpad-key-repeat.patch) | `frameworks/native` | Turn the kernel's key repeat off for touchpads too. |
+| [openbook-gestures-keep-msc-timestamp](openbook-gestures-keep-msc-timestamp.patch) | `frameworks/native` | Keep the last hardware timestamp for touch frames without one. |
+
+### Sound
+
+| Patch | Project | What it does |
+| --- | --- | --- |
+| [audio-hdmi-paced-by-hardware](audio-hdmi-paced-by-hardware.patch) | `hardware/interfaces` | Let the sound hardware set the pace of HDMI audio, with a shorter buffer. |
+| [audio-silent-default-input](audio-silent-default-input.patch) | `hardware/interfaces` | Give apps silence instead of loud noise while no microphone is connected. |
+| [audio-usb-capture-survives-overrun](audio-usb-capture-survives-overrun.patch) | `hardware/interfaces` | Use a longer USB capture buffer and try again after an overrun. |
+| [audio-bluetooth-no-lock-while-waiting](audio-bluetooth-no-lock-while-waiting.patch) | `hardware/interfaces` | Do not hold the stream's lock while waiting for the headset, which made `audioserver` abort. |
+| [audio-record-silence-while-input-fails](audio-record-silence-while-input-fails.patch) | `frameworks/av` | Send a recording app silence at the normal rate while its microphone fails, and restart the input. |
+| [aaudio-input-survives-microphone-change](aaudio-input-survives-microphone-change.patch) | `frameworks/av` | Let AAudio recordings go on when the microphone changes. Stock Android ends them. |
+| [audiopolicy-usb-mic-replaces-headset-mic](audiopolicy-usb-mic-replaces-headset-mic.patch) | `frameworks/av` | Prefer a USB microphone to the one of a Bluetooth headset in calls. |
+| [audio-usb-mic-keeps-headset-on-a2dp](audio-usb-mic-keeps-headset-on-a2dp.patch) | `frameworks/base` | Keep the headset in stereo while a USB microphone is used in a call. |
+| [audio-managed-sco-keeps-output-on](audio-managed-sco-keeps-output-on.patch) | `frameworks/base` | Do not send `BT_SCO=off` when the audio framework manages SCO. It muted headset calls. |
+| [audio-retry-bluetooth-after-restart](audio-retry-bluetooth-after-restart.patch) | `frameworks/base` | Try a Bluetooth headset again for 10 s after a sound server restart. |
+| [webrtc-avx2-only-where-checked](webrtc-avx2-only-where-checked.patch) | `external/webrtc` | Use AVX2 and FMA only in code that is called after a processor check. The PS4 has neither. |
+
+### Bluetooth
+
+| Patch | Project | What it does |
+| --- | --- | --- |
+| [bluetooth-prefer-usb-adapter](bluetooth-prefer-usb-adapter.patch) | `hardware/interfaces` | Use a USB Bluetooth adapter when one is plugged in. |
+| [bluetooth-sco-conceal-damaged-packets](bluetooth-sco-conceal-damaged-packets.patch) | `packages/modules/Bluetooth` | Repair damaged call packets, and turn long losses into silence instead of static. |
+| [bluetooth-hfp-basic-rate-packets](bluetooth-hfp-basic-rate-packets.patch) | `packages/modules/Bluetooth` | Option for sturdier call packets (`bluetooth.hfp.basic_rate_packets.enabled`, off). |
+| [bluetooth-msbc-two-frames-per-packet](bluetooth-msbc-two-frames-per-packet.patch) | `packages/modules/Bluetooth` | Accept mSBC packets with two frames, as the 88W8897 sends them. |
+| [bluetooth-msbc-widened-bytes](bluetooth-msbc-widened-bytes.patch) | `packages/modules/Bluetooth` | Remove and add the zero bytes with which the 88W8897 widens transparent call data. |
+| [bluetooth-hfp-no-wideband-on-marvell](bluetooth-hfp-no-wideband-on-marvell.patch) | `packages/modules/Bluetooth` | Keep Marvell chips on CVSD, because they lose a quarter of the mSBC data. |
+| [bluetooth-hfp-close-keeps-other-stream](bluetooth-hfp-close-keeps-other-stream.patch) | `packages/modules/Bluetooth` | Keep the call link open while the other direction still uses it. |
+| [bluetooth-hogp-every-hid-service](bluetooth-hogp-every-hid-service.patch) | `packages/modules/Bluetooth` | Serve every HID service of a device, for example keyboard and touchpad in one. |
+| [bluetooth-csr8510-clones](bluetooth-csr8510-clones.patch) | `packages/modules/Bluetooth` | Skip commands that CSR8510 clones never answer. |
+| [bluetooth-ignore-unsolicited-response](bluetooth-ignore-unsolicited-response.patch) | `packages/modules/Bluetooth` | Log and drop a command response when no command is waiting. |
+| [bluetooth-ignore-mismatched-response](bluetooth-ignore-mismatched-response.patch) | `packages/modules/Bluetooth` | Log and drop a response to another command than the one in flight. |
+| [bluetooth-restart-quietly-when-hal-goes](bluetooth-restart-quietly-when-hal-goes.patch) | `packages/modules/Bluetooth` | Restart Bluetooth without a crash report when its HAL goes away. |
+
+### Camera
+
+| Patch | Project | What it does |
+| --- | --- | --- |
+| [camera-always-present](camera-always-present.patch) | `hardware/interfaces` | Always list one camera. It shows the first webcam, or a picture that asks for one. |
+
+### Processor, translator and graphics
+
+| Patch | Project | What it does |
+| --- | --- | --- |
+| [soong-jaguar-feature-list](soong-jaguar-feature-list.patch) | `build/soong` | List the instruction sets of the `jaguar` variant. The Product 35 kit already holds its compiler flags. |
+| [art-jaguar-instruction-set](art-jaguar-instruction-set.patch) | `art` | Teach ART the `jaguar` variant: SSSE3, SSE4.1, SSE4.2 and POPCNT. |
+| [berberis-pcache-thread-exit](berberis-pcache-thread-exit.patch) | `frameworks/libs/binary_translation` | Keep the translator's buffers until a thread's last key destructor has run. |
+| [mesa3d-radv-android-imports](mesa3d-radv-android-imports.patch) | `external/mesa3d` | Recognize YV12 buffers and handle failed gralloc imports in RADV. Applied by the graphics build. |
+
+The ARM64 translator itself is
+[arm64-translator.patch.xz](../../reproduce/product38/arm64-translator.patch.xz):
+[Digitalis](https://github.com/DigitalisX64) with OpenBook's Android 17 port and our changes for a processor
+without FMA3 and AVX2. It changes about 940 files of `frameworks/libs/binary_translation`.
+
+The `openbook-` patches and `mesa3d-radv-android-imports` come from
+[OpenBook](https://github.com/Mhsbrian/OpenBook). These five come from
+[android_device_pc_x86_64](https://github.com/mateusseiboth/android_device_pc_x86_64) by Mateus Seiboth: `bluetooth-hogp-every-hid-service`, `bluetooth-csr8510-clones`, `bluetooth-ignore-unsolicited-response`, `bluetooth-ignore-mismatched-response`, `bluetooth-restart-quietly-when-hal-goes`. All are Apache-2.0.
+
+[hwui-frameinfo-animation-counter.patch](hwui-frameinfo-animation-counter.patch) belongs to an older build that used
+Ruby's own framework classes. The current product does not apply it.
+
 ## Product 37 launcher candidate
 
 Apply [the desktop launch change](ruby-37-launch.patch) once after Product 36

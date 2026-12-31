@@ -648,7 +648,7 @@ run this read-only capture from the CachyOS laptop after the authenticated ADB
 transport is online:
 
 ```sh
-/home/majorxghost/ps4-android-platform/tools/capture_network_diagnostics.sh 10.0.0.21:5555
+tools/capture_network_diagnostics.sh 10.0.0.21:5555
 ```
 
 It records `eth0` link/address state, DHCP properties, routes, DNS-related

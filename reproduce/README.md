@@ -12,7 +12,7 @@ additional free space before packaging.
 | --- | --- | --- |
 | `36` | [Desktop baseline](product36/README.md) | [Private image hashes](product36/reference-images.json) and a Slim boot |
 | `37` | [Desktop launch candidate](product37/README.md) | Source replay and incremental SystemUI compilation only |
-| `38` | [OpenBook + Linux 7.3 + ARM64](product38/README.md) | Slim boot-validated Linux 7.3.0, Digitalis ARM64, audio MLS, Mesa GCN2, plus built Setup/Desktop/HDMI fixes |
+| `38` | [OpenBook + Linux 7.3 + ARM64](product38/README.md) | Current. Boots on the Fat, Slim and Pro; the r5.5 patches are not yet tested in a full build |
 
 The [Product 35 kit](product35/README.md) supplies the common manifest,
 kernel and Android patch series. For historical Product 35 checkout
@@ -26,9 +26,10 @@ and its manual instructions. The wrapper below lives on the newer branch.
    Configure Git identity for repo, Python 3.11+ with venv and pip, and
    NDK `30.0.16248370`. Network access to Android sources and PyPI is required.
 2. Supply the extracted [Ruby 17068098](../BUILDING.md#googlebook-ruby-source-verification)
-   directory containing `system_a/system`, `product_a` and `system_ext_a`.
+   directory containing `system_a/system`, `product_a`, `system_ext_a` and, for `38`, `vendor_a`.
    Keep signed apps and the service APEX outside this repository.
-3. Supply the firmware root matching all [39 hashes](product35/firmware.sha256).
+3. Supply the firmware root matching all [45 hashes](product38/firmware.sha256) for `38`, or the
+   [39 older ones](product35/firmware.sha256) for `36` and `37`.
    A list of hashes cannot recreate missing firmware.
 4. For authorized development ADB, optionally export `PS4_REPLAY_ADB_PUBLIC_KEY`
    with the absolute path to your own `adbkey.pub`. This changes the image.
@@ -75,16 +76,16 @@ for the development layout. Do not use this guide to flash a disk.
 
 ## Reproducibility limits
 
-- `reproduce/build.sh 38` now wires the full Linux 7.3.0 (`#43`) kernel
-  reconstruction and build step (`reproduce/product38/kernel.sh` from public
-  `android-mainline` commit `f560422e05b78b2bd66b55ff70e3a4de104e0c65` +
-  `reproduce/product38/mainline-7.3-ps4-base.patch.xz` + all 24 ordered kernel
-  patches + `reproduce/product38/firmware.sha256`).
-- `python3 -B reproduce/check.py --mainline "$mainline"` verifies exact
-  git-tree reconstruction of both the PS4 7.3 base (`cbd219d1...`) and the
-  final Kernel `#43` source tree (`05e6dcac...`).
-- However, a full clean-host `./reproduce/build.sh 38` (`repo sync` + fresh
-  from-scratch Android 17 compile) has not yet been run start-to-finish.
+- **Checked:** the kernel source (`#58`, tree `6396de83...`) and all 32 patched Android projects are recreated
+  from public commits and this repository alone. Commands: `reproduce/check.py --mainline "$mainline"` and
+  [check_android.py](product38/README.md#clean-room-check). KERNEL_RESULT
+- **Not checked:** a complete `./reproduce/build.sh 38` on a clean host, from `repo sync` to the packed image,
+  has not been run from start to finish.
+- **Not in the repository:** the Ruby 17068098 image and the 45 firmware files. Both are locked by hash.
+- **The prebuilt kernel** in `device/sony/ps4/kernel/prebuilt-7.3` is still `#56`. `build.sh 38` builds and uses `#58`.
+- **Releases** are built with [build_release.sh](../tools/release/build_release.sh) in a tree that is already
+  patched and staged. It runs the clean-room check first. Release and OTA signing keys stay private, so your
+  images carry your own signatures.
 - [Product 35 packaging](product35/README.md#product-35-verification-record)
   matched byte for byte using the same compiled outputs. An independent
   kernel replay differed in three build IDs. Host tools, timestamps,

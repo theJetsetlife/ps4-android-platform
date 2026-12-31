@@ -6,7 +6,7 @@ TARGET_BOOTLOADER_BOARD_NAME := ps4
 WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true
 
 # Every PS4 has AMD Jaguar cores (btver2): AVX, but no AVX2, BMI2 or FMA.
-# soong-jaguar-arch-variant.patch adds this variant to the build system.
+# The Product 35 kit and soong-jaguar-feature-list.patch add this variant to the build system.
 TARGET_ARCH := x86_64
 TARGET_ARCH_VARIANT := jaguar
 TARGET_CPU_ABI := x86_64

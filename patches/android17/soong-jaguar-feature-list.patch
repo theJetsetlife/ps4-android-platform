@@ -1,0 +1,21 @@
+diff --git a/android/arch_list.go b/android/arch_list.go
+index 95a03f5a1b..dd33b18031 100644
+--- a/android/arch_list.go
++++ b/android/arch_list.go
+@@ -420,6 +420,16 @@ var androidArchFeatureMap = map[ArchType]map[string][]string{
+ 			"aes_ni",
+ 			"popcnt",
+ 		},
++		// AMD Jaguar (PS4): no AVX2, BMI2 or FMA.
++		"jaguar": {
++			"ssse3",
++			"sse4",
++			"sse4_1",
++			"sse4_2",
++			"aes_ni",
++			"avx",
++			"popcnt",
++		},
+ 		"goldmont": {
+ 			"ssse3",
+ 			"sse4",

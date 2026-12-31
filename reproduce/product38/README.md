@@ -9,7 +9,7 @@ SELinux MLS policies, and default-enabled AVF Linux Terminal.
 ## Applying Product 38 patches
 
 Use the [replay wrapper](../README.md) with argument `38` (which now invokes
-[kernel.sh](kernel.sh) to reconstruct and compile Linux `7.3.0` `#56` directly
+[kernel.sh](kernel.sh) to reconstruct and compile Linux `7.3.0` `#58` directly
 from public `android-mainline` commit `f560422e05b78b2bd66b55ff70e3a4de104e0c65`
 plus [mainline-7.3-ps4-base.patch.xz](mainline-7.3-ps4-base.patch.xz),
 [kernel-series.txt](kernel-series.txt), and [firmware.sha256](firmware.sha256)),
@@ -23,9 +23,26 @@ or apply [apply.sh](apply.sh) to a Product 36 staged AOSP checkout (superseding
 
 All patch checksums are locked in [patches.sha256](patches.sha256) and checked
 by `python3 -B reproduce/check.py` (pass `--mainline "$MAINLINE_REPO"` to
-verify exact Kernel `#56` source tree hash `80615b49146ac2e6172d78f60aa48526725f6b90`).
+verify exact Kernel `#58` source tree hash `6396de837674a87a787752dff29ed3d23823a4d0`).
+
+## Clean-room check
+
+[check_android.py](check_android.py) recreates all 32 patched Android projects on temporary Git indexes,
+from the pinned public commits and the files in this repository. It compares them with
+[projects.lock](projects.lock) and does not touch the checkout:
+
+```bash
+python3 -B reproduce/product38/check_android.py "$ANDROID_BUILD_TOP"
+```
+
+`--compare` also lists every file in the checkout that differs, so a change that exists only on one PC
+is found. Run it before every push. `--write-lock` records new trees after a patch was added.
+`external/mesa3d` and `external/minigbm` are checked by `hardware/ps4/graphics/mesa/provenance.py`.
 
 ## Android 17 patch stack
+
+This table covers the releases up to `ps4.r5.4`. The newer ones are in the
+[patch guide](../../patches/android17/README.md#ps4r55-patches).
 
 | Project | Patch | Purpose |
 | --- | --- | --- |
@@ -131,7 +148,8 @@ Kernel `#42` and `#43` (`ps4.r5.3.1`) add patches 23–24 (plus read-only
 23. `patches/kernel/android-mainline-7.3.0-ps4-kexec-sdio-wlan.patch`
 24. `patches/kernel/android-mainline-7.3.0-ps4-kexec-sky2-no-carrier.patch`
 
-Kernels `#44` to `#56` (`ps4.r5.5`) add patches 25–33 (plus `CONFIG_PS4_DDR3=y`):
+Kernels `#44` to `#58` (`ps4.r5.5`) add patches 25–34 (plus `CONFIG_PS4_DDR3=y`, `CONFIG_BT_HCIBTUSB=y`
+and six RTL8761 firmware files):
 
 25. `patches/kernel/android-mainline-7.3.0-ps4-mts-baikal-kexec-rx-storm.patch`
 26. `patches/kernel/android-mainline-7.3.0-ps4-restart-to-orbis.patch`

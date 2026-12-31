@@ -104,6 +104,9 @@ These checks require no console or private assets — they validate the build ma
 
 - **Windows installer (`flash_ps4_ssd.exe`):** Amara Fazackerley
 - **PS4 Pro DDR3 register protocol:** Debarshi (Deb) S.
+- **ARM64 translator:** [Digitalis](https://github.com/DigitalisX64) by utzcoz and contributors
+- **Desktop, translator port and several fixes:** [OpenBook](https://github.com/Mhsbrian/OpenBook)
+- **Bluetooth fixes:** [android_device_pc_x86_64](https://github.com/mateusseiboth/android_device_pc_x86_64) by Mateus Seiboth
 
 ## Public Repository Policy
 

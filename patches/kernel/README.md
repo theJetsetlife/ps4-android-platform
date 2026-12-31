@@ -167,7 +167,9 @@ open hardware checks.
 32. [android-mainline-7.3.0-ps4-high-res-timers.patch](android-mainline-7.3.0-ps4-high-res-timers.patch)
     Trust the TSC on every PS4, not only on Baikal. Without a second clock source to compare with, Linux kept the TSC out of high-resolution mode and every sleep was rounded to 4 ms steps. On the PS4 Pro a 1 ms sleep went from 3.9 ms to 1.07 ms. Not tested on the PS4 Fat.
 33. [android-mainline-7.3.0-ps4-ddr3-block-device.patch](android-mainline-7.3.0-ps4-ddr3-block-device.patch)
-    PS4 Pro only: expose the free 768 MB of the southbridge's DDR3 memory as `/dev/block/ps4ddr3`. Off until it is enabled; a failed self-test or any transfer error stops it. Tested as raw storage and as swap without errors (880 MB/s write, 1000 MB/s read).
+    PS4 Pro only: expose the 1 GB of DDR3 on the southbridge as `/dev/block/ps4ddr3`. Off until it is enabled; a failed self-test or any transfer error stops it. All 1024 MiB passed a full data check and three 500 MB swap rounds (863 MB/s write, 968 MB/s read).
+34. [android-mainline-7.3.0-ps4-kexec-gpu-interrupts.patch](android-mainline-7.3.0-ps4-kexec-gpu-interrupts.patch)
+    Before a kexec, switch the GPU's interrupts off before its interrupt ring. A PS4 Pro hung between the two. Restarts of the Pro are still not reliable, see the [handoff](../../docs/HANDOFF.md).
 
 ## Historical ACK 6.18.21 series (Products 35–37)
 

@@ -1,0 +1,41 @@
+diff --git a/src/com/android/camera/CaptureModule.java b/src/com/android/camera/CaptureModule.java
+index 32417f60e..a20f6a8bd 100644
+--- a/src/com/android/camera/CaptureModule.java
++++ b/src/com/android/camera/CaptureModule.java
+@@ -37,6 +37,7 @@ import android.view.View;
+ import com.android.camera.app.AppController;
+ import com.android.camera.app.CameraAppUI;
+ import com.android.camera.app.CameraAppUI.BottomBarUISpec;
++import com.android.camera.app.CameraProvider;
+ import com.android.camera.app.LocationManager;
+ import com.android.camera.app.OrientationManager.DeviceOrientation;
+ import com.android.camera.async.MainThread;
+@@ -87,6 +88,7 @@ import com.android.camera.util.ApiHelper;
+ import com.android.camera.util.CameraUtil;
+ import com.android.camera.util.GcamHelper;
+ import com.android.camera.util.Size;
++import com.android.ex.camera2.portability.CameraDeviceInfo;
+ import com.android.camera2.R;
+ import com.android.ex.camera2.portability.CameraAgent.CameraProxy;
+ import com.google.common.logging.eventprotos;
+@@ -1590,8 +1592,18 @@ public class CaptureModule extends CameraModule implements
+      * Returns which way around the camera is facing, based on it's ID.
+      */
+     private Facing getFacingFromCameraId(int cameraId) {
+-        return mAppController.getCameraProvider().getCharacteristics(cameraId)
+-                .isFacingFront() ? Facing.FRONT : Facing.BACK;
++        CameraProvider cameraProvider = mAppController.getCameraProvider();
++        if (cameraId < 0 || cameraId >= cameraProvider.getNumberOfCameras()) {
++            Log.w(TAG, "Camera ID is unavailable: " + cameraId);
++            return Facing.BACK;
++        }
++        CameraDeviceInfo.Characteristics characteristics =
++                cameraProvider.getCharacteristics(cameraId);
++        if (characteristics == null) {
++            Log.w(TAG, "Camera characteristics are unavailable: " + cameraId);
++            return Facing.BACK;
++        }
++        return characteristics.isFacingFront() ? Facing.FRONT : Facing.BACK;
+     }
+ 
+     private void resetTextureBufferSize() {
