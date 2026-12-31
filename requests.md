@@ -59,8 +59,8 @@ Understand the end-to-end interfaces before changing a layer:
 
 ## 5. Research and upstream integration
 
-- Use the configured AOSP RAG MCP when available for Android 17 source discovery and interface research. Retrieve the relevant upstream implementation, identify its exact revision, and compare it with the checked-out AOSP source and this project's implementation.
-- Never claim an MCP lookup, source inspection, build or test that did not happen. If a research service is unavailable, state that and use verifiable local/upstream sources.
+- Start every investigation with the AOSP MCP server and the Android CLI, as the [hard rule](AGENTS.md#hard-rule-start-with-the-aosp-mcp-server-and-the-android-cli) requires. Retrieve the relevant upstream implementation, identify its exact revision, and compare it with the checked-out AOSP source and this project's implementation.
+- Never claim an MCP lookup, source inspection, build or test that did not happen. If a research service fails twice, state that and use verifiable local/upstream sources.
 - Use Android 17 `device/google/cuttlefish`, `hardware/interfaces`, `system/sepolicy` and `build/soong` as references where relevant. Adapt contracts to PS4; do not copy code blindly.
 - Keep source searches scoped to relevant subtrees. Do not run broad `grep`, `rg` or `find` searches from the full AOSP root. For Mesa/libdrm, search only the relevant source subtree and target symbols.
 - Verify API levels, AIDL versions, VINTF declarations, init behavior, Soong properties and ABI assumptions against the exact Android 17 revision in use. Do not infer compatibility from a similarly named module or a successful compile alone.
@@ -68,9 +68,11 @@ Understand the end-to-end interfaces before changing a layer:
 
 ## 6. Engineering workflow
 
+**Hard rule: every investigation starts with the AOSP MCP server (`aosp-rag`) and the Android CLI (`android`).** Use both before any local search, device shell, log or theory. This is not optional, and it also applies to kernel, firmware and hardware questions. Name what both tools answered in the report. [AGENTS.md](AGENTS.md#hard-rule-start-with-the-aosp-mcp-server-and-the-android-cli) has the steps and what to do when a tool fails.
+
 For each meaningful change:
 
-1. **Establish context:** verify repository and branch; read this baseline and applicable instructions; inspect source, history, tests, build files and prior evidence.
+1. **Establish context:** follow the hard rule above; verify repository and branch; read this baseline and applicable instructions; inspect source, history, tests, build files and prior evidence.
 2. **Define the problem:** identify the failing behavior, owning layer, upstream contract, dependencies and affected cross-layer interfaces.
 3. **Set acceptance criteria:** state the exact observable behavior or test that will demonstrate the change. Separate source-level checks from runtime/hardware proof.
 4. **Choose the smallest safe change:** preserve working behavior, avoid speculative rewrites and avoid unnecessary emulation where native execution or an existing translation layer is appropriate.
@@ -81,7 +83,7 @@ For each meaningful change:
 Additional rules:
 
 - Prefer Soong `Android.bp` for Android modules; retain `Android.mk` only when required by an existing integration. Verify unfamiliar properties in the matching `build/soong` source.
-- Use the installed Android CLI for environment, SDK, dependency, build and diagnostic tasks where it genuinely supports them. Inspect its available commands first; complement it with native Soong/`m`, Kbuild, Meson and other owning tools rather than recreating their functions.
+- Beyond the first step above, use the installed Android CLI for environment, SDK, dependency, build and diagnostic tasks where it genuinely supports them. Inspect its available commands first; complement it with native Soong/`m`, Kbuild, Meson and other owning tools rather than recreating their functions.
 - Prefer targeted builds such as `m <module>` over full-tree builds. Never edit generated `out/` files to force a result.
 - Preserve user changes and uncommitted work. Do not reset, clean, overwrite, rebase destructively or force-push without explicit authorization.
 - Check free space on source, output and temporary filesystems before and after each build, without periodic polling. Compare available capacity with expected build growth and leave headroom for the host. If space is low, remove only verified disposable files created by the current task, avoid duplicate artifacts, and use a suitable roomier output location or focused targets where feasible. Recheck after corrective action. If capacity remains insufficient, stop before the next build and report the shortfall and options. Protect source code, user files, unrelated builds and verification records.
@@ -187,6 +189,7 @@ For substantial work, report:
 
 - **Repository:** canonical repo, branch and starting/ending commit.
 - **Objective:** the specific requirement or blocker addressed.
+- **MCP server and Android CLI:** what each was asked and what it answered. Required.
 - **Evidence inspected:** relevant source paths, upstream revisions, history and prior test evidence.
 - **Changes:** files and behavior changed, including cross-layer effects.
 - **Validation:** exact commands, target revision, test type and results.

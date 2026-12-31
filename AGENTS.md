@@ -4,6 +4,40 @@ For an existing build, check the [current checkpoint](docs/HANDOFF.md#current-ch
 
 This repository is the PS4-specific layer for an Android 17 (API 37) x86-64 desktop product. Treat the full AOSP tree as a separate checkout. Use `ANDROID_BUILD_TOP` and named source/output variables instead of assuming the current directory is AOSP.
 
+## Hard rule: start with the AOSP MCP server and the Android CLI
+
+Every investigation starts with these two tools: every bug, measurement,
+design question, audit and review. This is a requirement, not a preference.
+Use both **before** the first `grep`, `adb shell`, `logcat`, source file or
+theory.
+
+1. **AOSP MCP server (`aosp-rag`).** Ask it how Android 17 does the thing in
+   question.
+   - `binder_edges` answers who implements an interface, HAL or service.
+   - `search_code` answers everything else. Read the hits in full with
+     `get_chunk` or `get_file`; a preview is not evidence.
+   - `diff_versions` shows what changed between releases, and `security_*`
+     covers security bulletins.
+2. **Android CLI (`android`).**
+   - `android docs search "<topic>"`, then `android docs fetch <kb-url>`, for
+     documented behavior.
+   - `android layout --device=<serial> --flat --no-idle` and
+     `android screen capture --device=<serial> -o <file>` for what the console
+     shows. Without `--no-idle`, `layout` fails on a screen that keeps moving,
+     such as a call or a game.
+   - `android profiler systemtrace` for performance, and `android analyze` for
+     an APK.
+
+Then continue with local source, logs and measurements. Confirm each MCP
+finding in the checked-out tree, because this project patches it.
+
+- **Kernel, firmware and hardware questions start here too.** Ask how Android
+  uses the part first. If neither tool covers it, write that down and go on.
+- **If a tool fails,** retry once, say so in the report, and only then continue
+  without it. Never skip it silently.
+- **Report it.** The handoff or the final report names what both tools
+  answered. An investigation without that is incomplete.
+
 ## Mandatory project baseline
 
 Before planning, researching, modifying, building, testing or committing, read `requests.md` in full. It is the authoritative user-maintained statement of product direction, standing requirements, repository rules and validation policy. Also read the relevant specialist skill, current architecture/build documentation, and [`docs/HANDOFF.md`](docs/HANDOFF.md) for the latest verified state and next concrete action. Do not rely on memory from another chat or agent.
@@ -13,7 +47,7 @@ If a new explicit user instruction changes the baseline, follow the latest instr
 ## Source discovery
 
 - Never run `grep`, `rg` or `find` from the AOSP root. Scope AOSP searches to the relevant `device/<vendor>/<board>`, `hardware/interfaces`, `system/sepolicy`, `build/soong` or `device/google/cuttlefish` subtree. For GPU work, limit Mesa and libdrm searches to the exact `external/mesa3d` or `external/libdrm` subtree and target symbols.
-- Use the configured AOSP MCP service for upstream discovery when its tools are available. It uses `https://aosp-rag.lightrion.com/mcp/` and the `AOSP_RAG_TOKEN` environment variable. Never store its credential in this repository. Verify every finding against the checked-out Android 17 source and this repository. If MCP is unavailable, say so and continue from local evidence.
+- Start with the AOSP MCP server and the Android CLI, as the [hard rule](#hard-rule-start-with-the-aosp-mcp-server-and-the-android-cli) requires. The server is `https://aosp-rag.lightrion.com/mcp/` and reads its token from the `AOSP_RAG_TOKEN` environment variable. Never store the credential in this repository. Verify every finding against the checked-out Android 17 source and this repository.
 - Inspect existing code, build definitions, tests and history before proposing a change. Keep upstream Android, PS4-specific logic, kernel behavior and shared interfaces distinct.
 
 ## Android integration

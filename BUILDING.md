@@ -876,6 +876,9 @@ out/present_fence_test
 
 ## Android CLI
 
+Every investigation starts with this tool and the AOSP MCP server. See the
+[hard rule](AGENTS.md#hard-rule-start-with-the-aosp-mcp-server-and-the-android-cli).
+
 `android info` and `android sdk list` inspect the CLI and SDK environment.
 The platform checkout uses Soong for native module builds. The installed
 CLI's project description command expects a Gradle wrapper, which this

@@ -9,15 +9,19 @@ Use this workflow for Android framework, HAL, graphics, kernel, security and dev
 
 ## 1. Orient to the project
 
+**Hard rule:** start every investigation with the AOSP MCP server (`aosp-rag`) and the Android CLI (`android`), before any local search, device shell or log. Follow [the steps in AGENTS.md](../../../AGENTS.md#hard-rule-start-with-the-aosp-mcp-server-and-the-android-cli).
+
 Check [the existing build job](../../../BUILDING.md#nvme-resume) before starting a module target. Confirm which filesystem backs the build process’s output directory. Run every `lunch` and `m` command with `OUT_DIR` set as in [the output mapping](../../../BUILDING.md#output-directory-for-every-build), and only after the NVMe job has ended and no build process runs. The checkout's default `out` links to legacy BOOT28 output. Never build there.
 
 - Confirm the device tree, product and Android version from `device/sony/ps4/AndroidProducts.mk`, `BoardConfig.mk` and `ps4_android.mk`.
 - Confirm the Soong module and its dependencies from the local `Android.bp` files. Inspect unfamiliar properties in the relevant `build/soong` source.
-- Use AOSP MCP for upstream Android 17 source discovery when available. The configured endpoint is `https://aosp-rag.lightrion.com/mcp/` and its bearer token is read from `AOSP_RAG_TOKEN`. Never put the token in the repository. Check the returned source revision and compare it to the local AOSP checkout. If the MCP tool is unavailable, state that and continue locally.
+- The AOSP MCP endpoint is `https://aosp-rag.lightrion.com/mcp/` and its bearer token is read from `AOSP_RAG_TOKEN`. Never put the token in the repository. Check the returned source revision and compare it to the local AOSP checkout. If the server fails twice, state that and continue locally.
 - Limit AOSP source searches to the exact target subtree. Never search from the AOSP root. Use `device/google/cuttlefish` as a reference, then adapt it to PS4 requirements.
 - Check current implementation, tests and history before editing. Record the expected behavior and a focused acceptance test.
 
 ## 2. Debug a boot loop
+
+Ask the MCP server how Android 17 starts the failing service before reading the logs line by line.
 
 Run only after the specific runtime test is authorized. Physical deployment/testing requires separate explicit authorization; this standing workflow does not authorize flashing, repartitioning, erasing storage or running a PS4 test. After authorization, initial bring-up should stop at the startup menu unless broader desktop testing is separately authorized. Analyze already-collected logs without starting a new hardware run.
 
