@@ -9,6 +9,18 @@ release may store that raw image as numbered
 flasher joins and decompresses them while writing the raw image to the SSD.
 Download every numbered part and the matching `.raw.zst.sha256` file.
 
+## Flash with the Windows installer
+
+Windows installer by Amara Fazackerley. It needs no Python and no arguments.
+
+1. Connect the target SSD to the PC.
+2. Download `flash_ps4_ssd.exe` from the release.
+3. Right-click it and choose **Run as administrator**.
+4. It downloads the latest release and asks for the target SSD and the size of
+   the Android user data. Everything on the chosen SSD is erased.
+
+To flash an image you already have, give its path as an argument.
+
 ## Flash with the Python utility
 
 Use Python 3.11 or newer and the matching
@@ -21,8 +33,9 @@ python3 flash_ps4_ssd.py ps4-android17-cp2a-eng.raw.zst.part00
 
 The utility joins the numbered parts, verifies the compressed image against
 the adjacent checksum when present, checks the source GPT, then prompts for a
-target drive and `userdata` size. It can also download the release asset and
-its split parts with `--download --release-tag TAG`.
+target drive and `userdata` size. Without an
+image argument it downloads the latest release; `--release-tag TAG` chooses
+another one.
 
 Do not pass an individual part other than `.part00`. Keep all parts together
 until reassembly completes. The original parts are preserved by the explicit

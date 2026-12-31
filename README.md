@@ -10,7 +10,7 @@ PS4 Android Platform turns a PlayStation 4 into a full hardware-accelerated Andr
 
 ## Quick Start (Users)
 
-1. **Flash an external USB SSD** using the step-by-step [Flashing Guide](FLASHING-README.md) and the cross-platform [Python SSD Flasher](tools/flash_ps4_ssd.py).
+1. **Flash an external USB SSD** using the step-by-step [Flashing Guide](FLASHING-README.md) and the cross-platform [Python SSD Flasher](tools/flash_ps4_ssd.py). On Windows, use the installer `flash_ps4_ssd.exe` from the [latest release](https://github.com/theJetsetlife/ps4-android-platform/releases/latest); it needs no Python.
 2. **Send the matching bootloader payload (`googlebook-loader.elf`)** from Orbis OS (via nexHEN / `elfldr` on port `9021`).
 3. **Stay updated over-the-air:** Once booted, install future updates right from **Settings → System → System update** — A/B slots and `update_verifier` keep your previous working slot safe automatically.
 4. **If using a capture card be sure to disable HDCP & Device Link as Video Output will possible be broken or buggy for now.
@@ -99,6 +99,11 @@ python3 -B -m unittest discover -s tools/tests
 ```
 
 These checks require no console or private assets — they validate the build manifest, all patch SHA-256 locks, documentation links, and host unit tests.
+
+## Credits
+
+- **Windows installer (`flash_ps4_ssd.exe`):** Amara Fazackerley
+- **PS4 Pro DDR3 register protocol:** Debarshi (Deb) S.
 
 ## Public Repository Policy
 
