@@ -53,6 +53,8 @@ sed "s|^CONFIG_EXTRA_FIRMWARE_DIR=.*|CONFIG_EXTRA_FIRMWARE_DIR=\"$work/source/fi
     "$repo/device/sony/ps4/kernel/ps4-mainline-7.3.config" > "$work/out/.config"
 
 export ARCH=x86_64 LLVM=1 LLVM_IAS=1
+# Our kernels are built in a Git tree, where Kbuild adds this "+" to the name.
+export LOCALVERSION=+
 export KBUILD_BUILD_VERSION=58
 export KBUILD_BUILD_USER=ps4-builder
 export KBUILD_BUILD_HOST=ps4-build
@@ -76,7 +78,7 @@ cp "$work/out/drivers/net/wireless/marvell/mwifiex/mwifiex_sdio.ko" "$work/stage
 llvm-strip --strip-debug "$work/staged/mwifiex.ko" "$work/staged/mwifiex_sdio.ko"
 
 python3 -B - "$work/staged" "$release" <<'PY'
-import hashlib, json, sys
+import hashlib, json, subprocess, sys
 from pathlib import Path
 
 staged = Path(sys.argv[1])
@@ -85,12 +87,17 @@ release = sys.argv[2]
 def sha256(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
+def module(name: str) -> dict:
+    path = staged / name
+    vermagic = subprocess.check_output(["modinfo", "-F", "vermagic", path], text=True).strip()
+    return {"sha256": sha256(path), "vermagic": vermagic}
+
 meta = {
     "kernel_release": release,
     "kernel_sha256": sha256(staged / "bzImage"),
     "modules": {
-        "mwifiex.ko": {"sha256": sha256(staged / "mwifiex.ko")},
-        "mwifiex_sdio.ko": {"sha256": sha256(staged / "mwifiex_sdio.ko")},
+        "mwifiex.ko": module("mwifiex.ko"),
+        "mwifiex_sdio.ko": module("mwifiex_sdio.ko"),
     },
 }
 (staged / "wifi-kernel.json").write_text(json.dumps(meta, indent=2) + "\n")
