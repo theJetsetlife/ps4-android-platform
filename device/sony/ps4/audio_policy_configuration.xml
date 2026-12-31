@@ -5,6 +5,7 @@
         <module name="primary" halVersion="3.0">
             <attachedDevices>
                 <item>Fallback</item>
+                <item>No Microphone</item>
             </attachedDevices>
             <defaultOutputDevice>Fallback</defaultOutputDevice>
             <mixPorts>
@@ -13,6 +14,10 @@
                 <mixPort name="primary output" role="source" flags="AUDIO_OUTPUT_FLAG_PRIMARY">
                     <profile format="AUDIO_FORMAT_PCM_16_BIT"
                              samplingRates="44100" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                </mixPort>
+                <mixPort name="silent input" role="sink">
+                    <profile format="AUDIO_FORMAT_PCM_16_BIT" samplingRates="48000"
+                             channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO"/>
                 </mixPort>
             </mixPorts>
             <devicePorts>
@@ -25,10 +30,16 @@
                     <profile format="AUDIO_FORMAT_PCM_16_BIT"
                              samplingRates="44100" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
                 </devicePort>
+                <!-- The console has no microphone. Without any input, a call app that starts
+                     before a headset connects cannot record, and stays muted when the headset
+                     arrives. This input is silent; Android moves the recording to a real
+                     microphone when one connects. -->
+                <devicePort tagName="No Microphone" type="AUDIO_DEVICE_IN_STUB" role="source"/>
             </devicePorts>
             <routes>
                 <route type="mix" sink="Fallback" sources="primary output"/>
                 <route type="mix" sink="HDMI Out" sources="primary output"/>
+                <route type="mix" sink="silent input" sources="No Microphone"/>
             </routes>
         </module>
         <xi:include href="r_submix_audio_policy_configuration.xml"/>
