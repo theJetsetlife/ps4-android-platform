@@ -427,21 +427,46 @@ static void fb_draw_text(uint32_t x, uint32_t y, const char *s, uint32_t fg,
 
 #define MAX_EVDEV 16
 static int ev_fds[MAX_EVDEV];
+static char ev_names[MAX_EVDEV][32];
 static int n_ev_fds;
+static int input_on; /* set by the first scan; headless runs never scan */
+static time_t input_scanned;
 
-static void input_open(void) {
+/* Follow /dev/input: a controller or keyboard may be connected at any time.
+ * Unplugged devices are dropped, new ones are opened. */
+static void input_scan(void) {
+  input_on = 1;
+  input_scanned = time(NULL);
+  for (int i = 0; i < n_ev_fds;) {
+    int version;
+    if (ioctl(ev_fds[i], EVIOCGVERSION, &version) == 0) {
+      i++;
+      continue;
+    }
+    close(ev_fds[i]);
+    n_ev_fds--;
+    ev_fds[i] = ev_fds[n_ev_fds];
+    memcpy(ev_names[i], ev_names[n_ev_fds], sizeof ev_names[i]);
+  }
   DIR *d = opendir("/dev/input");
   if (!d)
     return;
   struct dirent *de;
   while ((de = readdir(d)) && n_ev_fds < MAX_EVDEV) {
-    if (strncmp(de->d_name, "event", 5))
+    if (strncmp(de->d_name, "event", 5) || strlen(de->d_name) >= sizeof ev_names[0])
+      continue;
+    int known = 0;
+    for (int i = 0; i < n_ev_fds; i++)
+      known |= !strcmp(ev_names[i], de->d_name);
+    if (known)
       continue;
     char path[300];
     snprintf(path, sizeof path, "/dev/input/%s", de->d_name);
     int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-    if (fd >= 0)
+    if (fd >= 0) {
+      snprintf(ev_names[n_ev_fds], sizeof ev_names[0], "%s", de->d_name);
       ev_fds[n_ev_fds++] = fd;
+    }
   }
   closedir(d);
 }
@@ -450,6 +475,8 @@ enum bl_key { BL_KEY_NONE, BL_KEY_UP, BL_KEY_DOWN, BL_KEY_SELECT, BL_KEY_BACK };
 
 static enum bl_key input_poll(void) {
   struct input_event ev;
+  if (input_on && time(NULL) != input_scanned)
+    input_scan();
   for (int i = 0; i < n_ev_fds; i++) {
     while (read(ev_fds[i], &ev, sizeof ev) == (ssize_t)sizeof ev) {
       if (ev.type == EV_KEY && ev.value == 1) {
@@ -770,6 +797,9 @@ static int bl_ui_confirm(void *vctx, const char *question) {
     return u->auto_confirm > 0 ? 1 : 0;
   if (!n_ev_fds)
     return 0;
+  /* Keys pressed before the question was visible must not answer it. */
+  while (input_poll() != BL_KEY_NONE)
+    ;
   int yes = 0; /* default to NO for safety */
   render_ui(u->c, u->m, UI_MAIN, u->ip_str, 1, question, yes);
   for (int ticks = 0; ticks < 600; ticks++) { /* 60s timeout */
@@ -886,7 +916,7 @@ int main(int argc, char **argv) {
 
   if (!headless) {
     fb_open_screen();
-    input_open();
+    input_scan();
   }
 
   char ip_str[48], addr[64];
@@ -915,8 +945,7 @@ int main(int argc, char **argv) {
   struct menu m;
   menu_init(&m, &ctx, addr);
   struct ui_cb_ctx uctx = {&ctx, &m, ip_str, auto_confirm};
-  const struct fb_ui ui_active = {&uctx, (n_ev_fds || auto_confirm) ? bl_ui_confirm : NULL,
-                                  bl_ui_status};
+  struct fb_ui ui_active = {&uctx, NULL, bl_ui_status};
   enum ui_screen scr = UI_MAIN;
   render_ui(&ctx, &m, scr, ip_str, 0, NULL, 0);
 
@@ -951,6 +980,9 @@ int main(int argc, char **argv) {
           struct fb_io io = {&s, sock_read, sock_write};
           snprintf(last_status, sizeof last_status, "Fastboot client connected");
           render_ui(&ctx, &m, UI_MAIN, ip_str, 1, NULL, 0);
+          if (input_on)
+            input_scan();
+          ui_active.confirm = (n_ev_fds || auto_confirm) ? bl_ui_confirm : NULL;
           fex = fb_serve_ex(&ctx, &io, &ui_active, &fbres);
           close(s);
           snprintf(last_status, sizeof last_status, "Fastboot client disconnected");
@@ -1048,10 +1080,8 @@ int main(int argc, char **argv) {
        * through Android init's shutdown trigger, preserving SELinux neverallow. */
       const char *pctl = "reboot";
       if (choice == MENU_START) {
-        if (ctx.state.flags & ABL_FLAG_WIPE_PENDING) {
-          abl_request_recovery(&ctx, "recovery\n--wipe_data\n--reason=lock_state_change\n");
-          ctx.state.flags &= ~ABL_FLAG_WIPE_PENDING;
-          abl_commit_misc(&ctx, 0, 0, 1);
+        if (abl_wipe_owed(&ctx)) {
+          /* ps4-abl-kexec turns the owed wipe into recovery --wipe_data. */
           pctl = "reboot,recovery";
         } else {
           abl_set_bcb_command(&ctx, "", NULL);
@@ -1082,11 +1112,17 @@ int main(int argc, char **argv) {
 
     if (choice == MENU_START) {
       /* Honour pending wipe if lock state just changed! */
-      if (ctx.state.flags & ABL_FLAG_WIPE_PENDING) {
-        abl_request_recovery(&ctx, "recovery\n--wipe_data\n--reason=lock_state_change\n");
-        ctx.state.flags &= ~ABL_FLAG_WIPE_PENDING;
-        abl_commit_misc(&ctx, 0, 0, 1);
-        target = TARGET_RECOVERY;
+      if (abl_wipe_owed(&ctx)) {
+        struct boot_choice ch;
+        if (abl_decide(&ctx, &ch)) {
+          snprintf(last_status, sizeof last_status, "misc is not writable; staying in bootloader");
+          render_ui(&ctx, &m, UI_MAIN, ip_str, 0, NULL, 0);
+          if (dry_run)
+            return 1;
+          continue;
+        }
+        target = ch.target;
+        slot = ch.slot;
         ctx.facts.boot_reason = "wipe_data";
       } else {
         struct boot_choice ch;

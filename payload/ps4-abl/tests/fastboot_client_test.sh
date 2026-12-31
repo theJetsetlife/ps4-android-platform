@@ -52,6 +52,9 @@ $FB flashing get_unlock_ability >$B/ua1.txt 2>&1 || fail "get_unlock_ability 1"
 grep -q "get_unlock_ability: 1" $B/ua1.txt || { cat $B/ua1.txt; fail "unlock ability should be 1"; }
 $FB flashing unlock >/dev/null 2>&1 || fail "unlock"
 $FB getvar unlocked 2>&1 | grep -q "unlocked: yes" || fail "unlocked state"
+# The user data is not erased yet: a downloaded image must not start.
+$FB boot $OUT/boot.img >$B/bm.txt 2>&1 && fail "fastboot boot allowed before the data wipe"
+grep -q "erase the user data first" $B/bm.txt || { cat $B/bm.txt; fail "missing data wipe refusal"; }
 # Relocking with empty/unverified slot _a must be rejected!
 $FB flashing lock >$B/rl0.txt 2>&1 && fail "relock allowed with unverified boot chain"
 grep -q "fails locked AVB verification" $B/rl0.txt || { cat $B/rl0.txt; fail "missing AVB relock refusal"; }

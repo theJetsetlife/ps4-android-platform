@@ -529,9 +529,11 @@ enum abl_orbis_result abl_orbis_run(const struct abl_orbis_env *e,
                 ctx.state.flags & ABL_FLAG_UNLOCKED ? "unlocked" : "locked");
       switch (bootloader_mode(&ctx)) {
       case BL_NORMAL:
-        ab_choose(&ctx.ctrl, &ctx.bcb, &ch);
-        if (ch.ctrl_changed)
-          abl_commit_misc(&ctx, 0, 1, 0);
+        /* As at the start: also honours a lock change made in this menu. */
+        if ((r = abl_decide(&ctx, &ch))) {
+          e->report("STOP: boot decision failed (%s)", abl_strerror(r));
+          return ABL_ORBIS_EXIT;
+        }
         t = ch.target;
         break;
       case BL_RECOVERY:

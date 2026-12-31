@@ -61,7 +61,8 @@ Switch active slot, Exit to the PS4 system) shows the fastboot address.
 Controller input is not used: loading `libScePad` with `dlopen` from the
 payload never returns on 9.00, so bootloader mode is driven by fastboot alone.
 Without a controller, `flashing unlock` is refused (nobody can confirm at the
-console); the laptop flasher changes the lock state.
+console). Use the bootloader mode of Android (`adb reboot bootloader`), which
+accepts a controller or a USB keyboard.
 
 ## Reboot: ps4-abl on Linux
 

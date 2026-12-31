@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "../src/boot.h"
+#include "../src/fastboot.h"
 #include "../src/bootimg.h"
 
 extern const struct abl_key abl_trusted_keys[];
@@ -103,6 +104,59 @@ static const char *bc_value(const struct abl_boot *b, const char *key) {
   while (p[i] && p[i] != '"' && i < sizeof out - 1) { out[i] = p[i]; i++; }
   out[i] = 0;
   return out;
+}
+
+/* A scripted fastboot client: queued commands in, replies dropped. */
+static uint8_t fb_in[MISC_READ_SIZE + 4096];
+static size_t fb_len, fb_pos;
+static int fb_read(void *x, void *b, size_t n) {
+  (void)x;
+  if (n > fb_len - fb_pos)
+    return -1;
+  memcpy(b, fb_in + fb_pos, n);
+  fb_pos += n;
+  return 0;
+}
+static int fb_write(void *x, const void *b, size_t n) {
+  (void)x; (void)b; (void)n;
+  return 0;
+}
+static void fb_packet(const void *p, size_t n) {
+  for (int i = 0; i < 8; i++)
+    fb_in[fb_len++] = (uint8_t)((uint64_t)n >> (56 - 8 * i));
+  memcpy(fb_in + fb_len, p, n);
+  fb_len += n;
+}
+static void fb_run(const char *const *cmds, const uint8_t *data, size_t n) {
+  struct fb_io io = {NULL, fb_read, fb_write};
+  struct fb_ui ui = {0};
+  fb_pos = 0;
+  fb_len = 4;
+  memcpy(fb_in, "FB01", 4);
+  for (; *cmds; cmds++) {
+    fb_packet(*cmds, strlen(*cmds));
+    if (!strncmp(*cmds, "download:", 9))
+      fb_packet(data, n);
+  }
+  fb_serve(&ctx, &io, &ui);
+}
+
+/* A just unlocked device whose data is not erased yet. */
+static void unlocked_wipe_owed(void) {
+  CHECK(open_ctx() == ABL_OK);
+  ctx.state.flags = 0;
+  misc_clear_command(ctx.misc);
+  misc_read_bcb(ctx.misc, &ctx.bcb);
+  ab_ctrl_init(&ctx.ctrl, 2, 0);
+  ctx.state.flags = ABL_FLAG_UNLOCKED | ABL_FLAG_WIPE_PENDING;
+  CHECK(abl_commit_misc(&ctx, 1, 1, 1) == ABL_OK);
+  CHECK(open_ctx() == ABL_OK && abl_wipe_owed(&ctx));
+}
+static int wipes_next(void) {
+  struct boot_choice ch;
+  CHECK(open_ctx() == ABL_OK && abl_decide(&ctx, &ch) == ABL_OK);
+  return ch.target == TARGET_RECOVERY && strstr(ctx.bcb.recovery, "--wipe_data") &&
+         (ctx.state.flags & ABL_FLAG_UNLOCKED);
 }
 
 int main(int argc, char **argv) {
@@ -268,6 +322,9 @@ int main(int argc, char **argv) {
   CHECK(open_ctx() == ABL_OK && !strcmp(ctx.bcb.command, "boot-recovery") &&
         strstr(ctx.bcb.recovery, "--wipe_data") && !(ctx.state.flags & ABL_FLAG_WIPE_PENDING));
   printf("8 lock change: boot-recovery --wipe_data recorded before boot\n");
+  /* Recovery finishes the wipe and clears the BCB. */
+  misc_clear_command(ctx.misc);
+  CHECK(abl_part_write(&ctx, "misc", 0, ctx.misc, MISC_BCB_SIZE) == ABL_OK);
 
   /* 9. adb reboot recovery / fastboot with a kernel-less recovery.img. */
   if (argc >= 7) {
@@ -331,6 +388,47 @@ int main(int argc, char **argv) {
   CHECK(ctx.ctrl.slot[0].priority > 0 && ctx.ctrl.slot[1].priority > 0);
   CHECK(abl_decide(&ctx, &ch) == ABL_OK && ch.target == TARGET_NORMAL);
   printf("10 disk error while loading: stops with EIO, both slots still bootable\n");
+
+  /* 11. Nothing starts Android with the old data after a lock change. */
+  unlocked_wipe_owed();
+  CHECK(abl_load(&ctx, TARGET_NORMAL, 0, &b) == ABL_OK && b.target == TARGET_RECOVERY);
+  abl_boot_free(&b);
+  CHECK(wipes_next());
+  unlocked_wipe_owed();
+  CHECK(abl_load_memory_boot(&ctx, boot, bl, 0, &b) == ABL_EVERIFY);
+  CHECK(wipes_next());
+  {
+    static uint8_t raw[MISC_READ_SIZE];
+    char dl[32];
+    snprintf(dl, sizeof dl, "download:%08x", (unsigned)sizeof raw);
+    unlocked_wipe_owed();
+    struct abl_state st = ctx.state;
+    st.flags = ABL_FLAG_UNLOCKED;
+    memcpy(raw, ctx.misc, sizeof raw);
+    abl_state_encode(&st, raw + MISC_STATE_OFFSET);
+    fb_run((const char *const[]){dl, "flash:misc", NULL}, raw, sizeof raw);
+    CHECK(wipes_next());
+    unlocked_wipe_owed();
+    ctx.state.rollback[1] = 7;
+    CHECK(abl_commit_misc(&ctx, 0, 0, 1) == ABL_OK);
+    fb_run((const char *const[]){"erase:misc", NULL}, NULL, 0);
+    CHECK(wipes_next() && ctx.state.rollback[1] == 7);
+  }
+  /* Handed to recovery, not finished, and then another request. */
+  unlocked_wipe_owed();
+  CHECK(wipes_next() && !(ctx.state.flags & ABL_FLAG_WIPE_PENDING));
+  CHECK(open_ctx() == ABL_OK && abl_set_bcb_command(&ctx, "", NULL) == ABL_OK);
+  CHECK(wipes_next());
+  CHECK(open_ctx() == ABL_OK && abl_request_recovery(&ctx, "recovery\n") == ABL_OK);
+  CHECK(wipes_next());
+  /* Recovery clears the BCB after the wipe: Android starts again. */
+  misc_clear_command(ctx.misc);
+  CHECK(abl_part_write(&ctx, "misc", 0, ctx.misc, MISC_BCB_SIZE) == ABL_OK);
+  CHECK(open_ctx() == ABL_OK && !abl_wipe_owed(&ctx));
+  CHECK(abl_decide(&ctx, &ch) == ABL_OK && ch.target == TARGET_NORMAL);
+  CHECK(abl_load(&ctx, ch.target, ch.slot, &b) == ABL_OK && b.target == TARGET_NORMAL);
+  abl_boot_free(&b);
+  printf("11 lock change: no start, boot image, misc write or new request skips the wipe\n");
 
   fclose(fd.f);
   unlink(img);

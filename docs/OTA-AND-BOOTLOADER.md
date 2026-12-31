@@ -107,9 +107,17 @@ Fastboot TCP v1 (`FB01`) protocol over Ethernet on **TCP port 5554**
      marker + last byte (`get_unlock_ability` returns `1` only when allowed AND
      a physical console input device is attached).
    - Requires explicit on-console physical confirmation (USB keyboard / DualShock).
+     Input devices may be connected at any time. Keys pressed before the
+     question is on the screen do not answer it.
    - Sets `ABL_FLAG_UNLOCKED | ABL_FLAG_WIPE_PENDING` in `misc`. Before Android
-     can boot again, `abl_decide()` writes `boot-recovery --wipe_data` so user
-     data is securely erased even if power is lost mid-transition.
+     can boot again, `abl_decide()` writes `boot-recovery --wipe_data`. The wipe
+     is repeated if the power is lost before recovery finishes it.
+   - Until recovery has erased the data, `abl_load()` starts recovery instead of
+     Android, `fastboot boot` is refused, and a new reboot request puts the wipe
+     back into the state (`abl_wipe_owed()`).
+   - Flashing or erasing `misc` keeps the lock state, an owed wipe and the
+     rollback indexes. Only `flashing lock` and `flashing unlock` change the
+     lock state.
 3. **Relocking (`fastboot flashing lock`):**
    - Requires explicit physical confirmation.
    - Runs strict locked AVB verification (`abl_verify_slot_locked()`) across the
@@ -119,7 +127,16 @@ Fastboot TCP v1 (`FB01`) protocol over Ethernet on **TCP port 5554**
 4. **Separate critical partition lock:** `flashing lock_critical` /
    `unlock_critical` honestly return `FAIL` because the PS4 removable USB SSD
    has no hardware-isolated critical firmware partition boundary.
-5. **Reported properties:** `ro.boot.flash.locked`, `ro.boot.verifiedbootstate`,
+5. **Data format:** `/data` and `/metadata` are ext4 with 4 KiB blocks and
+   256-byte inodes. The installer writes a small `/data` that Android grows to
+   the partition size. Recovery's wipe creates a full-size file system with the
+   defaults of `mke2fs`, which also enable metadata checksums. Android adds
+   quota and verity before it mounts either form. A wipe erases `/data` and
+   `/metadata`, not `frp_persist` or `desktop_security_persist`.
+   **`/data` is not encrypted** (`ro.crypto.state=unsupported`): the lock state
+   does not protect the data from someone who takes the SSD, and a wipe creates
+   a new file system but does not overwrite every old block.
+6. **Reported properties:** `ro.boot.flash.locked`, `ro.boot.verifiedbootstate`,
    `ro.boot.vbmeta.device_state`, `ro.oem_unlock_supported`.
 
 ### Explicit security & trust limitations
@@ -254,4 +271,4 @@ Release tooling lives in `tools/release/`:
 >    `manifest_rsa4096_pub.pem`.
 > 3. From that first `release-keys` build onward, all subsequent full and
 >    incremental OTAs preserve installed apps, accounts, settings, internal
->    storage, encryption state, OEM unlock eligibility, and bootloader lock state.
+>    storage, OEM unlock eligibility, and bootloader lock state.

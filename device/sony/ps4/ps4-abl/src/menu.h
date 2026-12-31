@@ -27,7 +27,7 @@ enum menu_key { KEY_NONE, KEY_UP, KEY_DOWN, KEY_SELECT };
 struct menu {
   struct abl_ctx *c;
   int sel;
-  char fastboot_addr[64]; /* "10.0.0.13:5554", or "" */
+  char fastboot_addr[64]; /* "192.0.2.13:5554", or "" */
 };
 
 void menu_init(struct menu *m, struct abl_ctx *c, const char *fastboot_addr);

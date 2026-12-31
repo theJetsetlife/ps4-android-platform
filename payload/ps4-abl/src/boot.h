@@ -101,6 +101,13 @@ void abl_diag_record(struct abl_ctx *c, const char *event, int slot,
  * Failed slots are marked unbootable and the next one is tried.
  */
 int abl_decide(struct abl_ctx *c, struct boot_choice *ch);
+/*
+ * A changed lock state erases the user data before Android starts again. The
+ * request is ABL_FLAG_WIPE_PENDING until abl_decide() hands it to recovery in
+ * the BCB, and recovery clears it there when the wipe is done. Every path that
+ * starts Android or replaces the BCB honours both forms.
+ */
+int abl_wipe_owed(const struct abl_ctx *c);
 int abl_load(struct abl_ctx *c, enum boot_target t, int slot, struct abl_boot *b);
 /* Load an in-memory Android boot image (fastboot boot; unlocked only). */
 int abl_load_memory_boot(struct abl_ctx *c, const uint8_t *img, size_t img_len,

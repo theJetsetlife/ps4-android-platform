@@ -166,11 +166,46 @@ static void set_bcb_recovery(struct abl_ctx *c, const char *args) {
   misc_read_bcb(c->misc, &c->bcb);
 }
 
+#define LOCK_WIPE_REASON "--reason=lock_state_change"
+
+static int bcb_has_lock_wipe(const struct abl_ctx *c) {
+  return !strcmp(c->bcb.command, "boot-recovery") &&
+         strstr(c->bcb.recovery, "--wipe_data") &&
+         strstr(c->bcb.recovery, LOCK_WIPE_REASON);
+}
+
+int abl_wipe_owed(const struct abl_ctx *c) {
+  return (c->state.flags & ABL_FLAG_WIPE_PENDING) || bcb_has_lock_wipe(c);
+}
+
+/* Before the BCB is replaced: put a wipe that recovery has not finished back
+ * into the state, so that the new request cannot drop it. */
+static int keep_lock_wipe(struct abl_ctx *c) {
+  if (!bcb_has_lock_wipe(c) || (c->state.flags & ABL_FLAG_WIPE_PENDING))
+    return ABL_OK;
+  c->state.flags |= ABL_FLAG_WIPE_PENDING;
+  return abl_commit_misc(c, 0, 0, 1);
+}
+
+/* Hand the pending wipe to recovery. The BCB is written before the flag is
+ * cleared: an interruption repeats the wipe, it never loses it. */
+static int hand_over_lock_wipe(struct abl_ctx *c) {
+  set_bcb_recovery(c, "recovery\n--wipe_data\n" LOCK_WIPE_REASON "\n");
+  c->state.flags &= ~ABL_FLAG_WIPE_PENDING;
+  int r = abl_commit_misc(c, 1, 0, 1);
+  if (r)
+    c->state.flags |= ABL_FLAG_WIPE_PENDING;
+  return r;
+}
+
 int abl_set_bcb_command(struct abl_ctx *c, const char *command, const char *args) {
   if (!command || strlen(command) >= 32)
     return ABL_EFORMAT;
   if (args && strlen(args) >= 768)
     return ABL_EFORMAT;
+  int r = keep_lock_wipe(c);
+  if (r)
+    return r;
   memset(c->misc, 0, MISC_BCB_SIZE);
   memcpy(c->misc, command, strlen(command));
   if (args && args[0])
@@ -182,6 +217,9 @@ int abl_set_bcb_command(struct abl_ctx *c, const char *command, const char *args
 int abl_request_recovery(struct abl_ctx *c, const char *args) {
   if (!args || strlen(args) >= 768)
     return ABL_EFORMAT;
+  int r = keep_lock_wipe(c);
+  if (r)
+    return r;
   set_bcb_recovery(c, args);
   return abl_commit_misc(c, 1, 0, 0);
 }
@@ -202,12 +240,8 @@ int abl_set_active(struct abl_ctx *c, int slot) {
 
 int abl_decide(struct abl_ctx *c, struct boot_choice *ch) {
   /* A lock-state change asks for a data wipe before Android starts again. */
-  if (c->state.flags & ABL_FLAG_WIPE_PENDING) {
-    set_bcb_recovery(c, "recovery\n--wipe_data\n--reason=lock_state_change\n");
-    c->state.flags &= ~ABL_FLAG_WIPE_PENDING;
-    if (abl_commit_misc(c, 1, 0, 1))
-      return ABL_EIO; /* never boot Android with a pending wipe unrecorded */
-  }
+  if ((c->state.flags & ABL_FLAG_WIPE_PENDING) && hand_over_lock_wipe(c))
+    return ABL_EIO; /* never boot Android with a pending wipe unrecorded */
 
   int r = ab_choose(&c->ctrl, &c->bcb, ch);
   if (ch->target == TARGET_BOOTLOADER || !strcmp(c->bcb.command, "boot-quiescent")) {
@@ -794,6 +828,13 @@ static int load_slot(struct abl_ctx *c, enum boot_target t, int slot,
 }
 
 int abl_load(struct abl_ctx *c, enum boot_target t, int slot, struct abl_boot *b) {
+  /* The last gate before Android, for callers that did not use abl_decide(). */
+  if (t == TARGET_NORMAL && abl_wipe_owed(c)) {
+    abl_log("the lock state changed: recovery erases the user data first");
+    if ((c->state.flags & ABL_FLAG_WIPE_PENDING) && hand_over_lock_wipe(c))
+      return ABL_EIO;
+    return load_slot(c, TARGET_RECOVERY, slot, b);
+  }
   for (;;) {
     int r = load_slot(c, t, slot, b);
     if (r == ABL_OK)
@@ -827,6 +868,10 @@ int abl_load_memory_boot(struct abl_ctx *c, const uint8_t *img, size_t img_len,
                          int slot, struct abl_boot *b) {
   if (!(c->state.flags & ABL_FLAG_UNLOCKED))
     return ABL_EVERIFY;
+  if (abl_wipe_owed(c)) {
+    abl_log("boot image refused: the user data must be erased first");
+    return ABL_EVERIFY;
+  }
   struct boot_img bi;
   if (boot_img_parse(img, img_len, img_len, &bi) != ABL_OK || !bi.kernel.size)
     return ABL_EFORMAT;

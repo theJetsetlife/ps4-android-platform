@@ -344,6 +344,29 @@ static int snapshot_blocks_part(struct fb *f, const char *part) {
          !strcmp(part, "metadata");
 }
 
+/*
+ * misc was just flashed or erased: follow its new content, but keep the lock
+ * state, an owed data wipe and the rollback indexes. Only `flashing lock` and
+ * `flashing unlock` change those, and both erase the user data.
+ */
+static int misc_replaced(struct fb *f, uint32_t flags, const uint64_t *rollback) {
+  struct abl_ctx *c = f->c;
+  int r = abl_part_read(c, "misc", 0, c->misc, MISC_READ_SIZE);
+  if (r)
+    return r;
+  misc_read_bcb(c->misc, &c->bcb);
+  if (ab_ctrl_decode(c->misc + MISC_CTRL_OFFSET, &c->ctrl))
+    ab_ctrl_init(&c->ctrl, 2, -1);
+  abl_state_decode(c->misc + MISC_STATE_OFFSET, &c->state);
+  c->state.flags = flags;
+  memcpy(c->state.rollback, rollback, sizeof c->state.rollback);
+  return abl_commit_misc(c, 0, 0, 1);
+}
+
+static uint32_t flags_to_keep(const struct abl_ctx *c) {
+  return c->state.flags | (abl_wipe_owed(c) ? ABL_FLAG_WIPE_PENDING : 0);
+}
+
 static int cmd_flash(struct fb *f, const char *arg) {
   char part[64];
   if (!unlocked(f))
@@ -356,6 +379,9 @@ static int cmd_flash(struct fb *f, const char *arg) {
     return FAIL("Flashing %s is not allowed while a snapshot update is in progress (%s)",
                 part, merge_name(f->c->ctrl.merge_status));
   const struct gpt_part *p = gpt_find(&f->c->gpt, part);
+  const uint32_t flags = flags_to_keep(f->c);
+  uint64_t rollback[ABL_ROLLBACK_SLOTS];
+  memcpy(rollback, f->c->state.rollback, sizeof rollback);
   if (f->dl_size >= 4 && abl_le32(f->dl) == SPARSE_MAGIC) {
     const char *why;
     if (flash_sparse(f, part, &why))
@@ -366,14 +392,8 @@ static int cmd_flash(struct fb *f, const char *arg) {
     if (abl_part_write(f->c, part, 0, f->dl, f->dl_size))
       return FAIL("write to %s failed", part);
   }
-  if (!strcmp(part, "misc")) {
-    /* Our in-memory copy must follow what was just written. */
-    abl_part_read(f->c, "misc", 0, f->c->misc, MISC_READ_SIZE);
-    misc_read_bcb(f->c->misc, &f->c->bcb);
-    if (ab_ctrl_decode(f->c->misc + MISC_CTRL_OFFSET, &f->c->ctrl))
-      ab_ctrl_init(&f->c->ctrl, 2, -1);
-    abl_state_decode(f->c->misc + MISC_STATE_OFFSET, &f->c->state);
-  }
+  if (!strcmp(part, "misc") && misc_replaced(f, flags, rollback))
+    return FAIL("misc was written, but the lock state could not be restored");
   if (f->ui && f->ui->status) {
     char s[96];
     snprintf(s, sizeof s, "fastboot: flashed %s", part);
@@ -399,6 +419,9 @@ static int cmd_erase(struct fb *f, const char *arg) {
                 part, merge_name(f->c->ctrl.merge_status));
   uint64_t size = gpt_size(f->c->disk, gpt_find(&f->c->gpt, part));
   const uint64_t edge = 16ull << 20;
+  const uint32_t flags = flags_to_keep(f->c);
+  uint64_t rollback[ABL_ROLLBACK_SLOTS];
+  memcpy(rollback, f->c->state.rollback, sizeof rollback);
   int r;
   if (size <= 256ull << 20)
     r = write_zeros(f->c, part, 0, size);
@@ -407,12 +430,8 @@ static int cmd_erase(struct fb *f, const char *arg) {
                                          : write_zeros(f->c, part, size - edge, edge);
   if (r)
     return FAIL("erase of %s failed", part);
-  if (!strcmp(part, "misc")) {
-    memset(f->c->misc, 0, MISC_READ_SIZE);
-    misc_read_bcb(f->c->misc, &f->c->bcb);
-    ab_ctrl_init(&f->c->ctrl, 2, -1);
-    abl_state_decode(f->c->misc + MISC_STATE_OFFSET, &f->c->state);
-  }
+  if (!strcmp(part, "misc") && misc_replaced(f, flags, rollback))
+    return FAIL("misc was erased, but the lock state could not be restored");
   return OKAY("");
 }
 
@@ -560,6 +579,8 @@ enum fb_exit fb_serve_ex(struct abl_ctx *c, const struct fb_io *io,
       struct boot_img bi;
       if (!unlocked(f)) {
         r = locked_refusal(f, "Booting an image");
+      } else if (abl_wipe_owed(f->c)) {
+        r = FAIL("the lock state changed: run 'fastboot reboot' to erase the user data first");
       } else if (!f->dl || !f->dl_size) {
         r = FAIL("no image downloaded");
       } else if (!out) {
