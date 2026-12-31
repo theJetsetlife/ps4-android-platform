@@ -91,3 +91,4 @@ f6218d224740894531b42e8dcad5bb3c44a15fef14f00c9be8713a25913a7051  patches/androi
 398de4b7a312a51676ece08305d770c04e7c05b075824ecece68ed61833457b4  patches/android17/audio-bluetooth-no-lock-while-waiting.patch
 27a9919280909f8bef3a207d1c7c3f17adb11928dcdafa5b6aeb8ba457df9a89  patches/android17/camera-always-present.patch
 09838d98dbf21672494339906c82e063fcce5a1d5b731bd2b6a8be7539fcfef4  patches/kernel/android-mainline-7.3.0-ps4-kexec-gpu-interrupts.patch
+092f28fe2761ae21205db787f6613c741f49340e0655b15f878cbf3c33d51a15  patches/android17/audio-retry-bluetooth-after-restart.patch

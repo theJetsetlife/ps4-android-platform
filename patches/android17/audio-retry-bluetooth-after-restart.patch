@@ -1,0 +1,77 @@
+Subject: audio: try a Bluetooth headset again after an audioserver restart
+
+After an audioserver restart, onRestoreDevices() forgets every device that
+fails to reconnect at the first try. The Bluetooth stack may not have opened
+its session with the restarted HAL by then. The headset stayed connected, but
+calls could not use it any more.
+
+Keep a Bluetooth device that fails and restore the devices again after a
+second, up to 10 times.
+---
+diff --git a/services/core/java/com/android/server/audio/AudioDeviceBroker.java b/services/core/java/com/android/server/audio/AudioDeviceBroker.java
+index af66cda..86bee12 100644
+--- a/services/core/java/com/android/server/audio/AudioDeviceBroker.java
++++ b/services/core/java/com/android/server/audio/AudioDeviceBroker.java
+@@ -328,6 +328,10 @@ public class AudioDeviceBroker {
+         }
+     }
+ 
++    /*package*/ void postRestoreDevicesAgain() {
++        sendMsg(MSG_RESTORE_DEVICES, SENDMSG_REPLACE, 1000);
++    }
++
+     /*package*/ void onAudioServerDied() {
+         // restore devices
+         sendMsgNoDelay(MSG_RESTORE_DEVICES, SENDMSG_REPLACE);
+diff --git a/services/core/java/com/android/server/audio/AudioDeviceInventory.java b/services/core/java/com/android/server/audio/AudioDeviceInventory.java
+index d6fbb1d..9037af3 100644
+--- a/services/core/java/com/android/server/audio/AudioDeviceInventory.java
++++ b/services/core/java/com/android/server/audio/AudioDeviceInventory.java
+@@ -868,8 +868,14 @@ public class AudioDeviceInventory {
+      *      again later
+      */
+     // Always executed on AudioDeviceBroker message queue
++    /** How often a Bluetooth device that failed to reconnect is tried again, once a second. */
++    private static final int BT_RESTORE_RETRIES = 10;
++    @GuardedBy("mDevicesLock")
++    private int mBtRestoreRetries = 0;
++
+     @GuardedBy("mDeviceBroker.mDeviceStateLock")
+     /*package*/ boolean onRestoreDevices() {
++        boolean retryBluetooth = false;
+         synchronized (mDevicesLock) {
+             AudioService.sDeviceLogger.enqueueAndSlog("AudioDeviceInventory.onRestoreDevices",
+                     EventLogger.Event.ALOGI, TAG);
+@@ -925,6 +931,17 @@ public class AudioDeviceInventory {
+                     mApmConnectedDevices.add(di.getKey());
+                     continue;
+                 }
++                if (AudioSystem.isBluetoothDevice(di.mDeviceType)
++                        && mBtRestoreRetries < BT_RESTORE_RETRIES) {
++                    // The Bluetooth stack may need a moment to open its session with a restarted
++                    // HAL. The headset is still connected, so do not forget it.
++                    AudioService.sDeviceLogger.enqueueAndSlog(
++                            "onRestoreDevices will try again: res:" + res
++                                    + " device:" + di.getKey(),
++                            EventLogger.Event.ALOGW, TAG);
++                    retryBluetooth = true;
++                    continue;
++                }
+                 // device failed to reconnect: remove from connected devices
+                 AudioService.sDeviceLogger.enqueueAndSlog(
+                         "onRestoreDevices device failed to reconnect: res:" + res
+@@ -950,9 +967,14 @@ public class AudioDeviceInventory {
+             if (!failedReconnectionDeviceList.isEmpty()) {
+                 mDeviceBroker.postOnConnectedDevicesChanged();
+             }
++            mBtRestoreRetries = retryBluetooth ? mBtRestoreRetries + 1 : 0;
+         }
+ 
+         reapplyExternalDevicesRoles();
++        if (retryBluetooth) {
++            // after setWaitingForDeviceRestore(false), which a pending restore would prevent
++            mDeviceBroker.postRestoreDevicesAgain();
++        }
+         return true;
+     }
+ 

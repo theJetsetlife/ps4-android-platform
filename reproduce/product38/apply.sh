@@ -78,5 +78,6 @@ apply_patch packages/modules/Bluetooth                "$android/bluetooth-ignore
 apply_patch packages/modules/Bluetooth                "$android/bluetooth-restart-quietly-when-hal-goes.patch"
 apply_patch packages/modules/Bluetooth                "$android/bluetooth-csr8510-clones.patch"
 apply_patch packages/modules/Bluetooth                "$android/bluetooth-ignore-mismatched-response.patch"
+apply_patch frameworks/base                           "$android/audio-retry-bluetooth-after-restart.patch"
 
 echo "Verified Product 38 Android patch stack"
