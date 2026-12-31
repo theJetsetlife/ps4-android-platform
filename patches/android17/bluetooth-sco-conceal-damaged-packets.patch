@@ -1,0 +1,187 @@
+diff --git a/system/stack/btm/btm_sco.cc b/system/stack/btm/btm_sco.cc
+index d91d386..671f61a 100644
+--- a/system/stack/btm/btm_sco.cc
++++ b/system/stack/btm/btm_sco.cc
+@@ -49,6 +49,7 @@
+ #include "main/shim/helpers.h"
+ #include "osi/include/properties.h"
+ #include "stack/btm/btm_int_types.h"
++#include "stack/btm/btm_sco_cvsd_plc.h"
+ #include "stack/btm/btm_sco_hfp_hal.h"
+ #include "stack/btm/internal/btm_api.h"
+ #include "stack/include/acl_api.h"
+@@ -196,6 +197,9 @@ void tSCO_CB::Free() {
+ static uint8_t btm_pcm_buf[BTM_SCO_DATA_SIZE_MAX] = {0};
+ static uint8_t packet_buf[BTM_SCO_DATA_SIZE_MAX] = {0};
+ 
++/* Replaces the noise in damaged narrow band packets. */
++static bluetooth::audio::sco::CvsdPlc cvsd_plc;
++
+ /* The read and write offset for btm_pcm_buf.
+  * They are only used for WBS and the unit is byte. */
+ static size_t btm_pcm_buf_read_offset = 0;
+@@ -415,7 +419,13 @@ static void btm_route_sco_data(bluetooth::hci::ScoView valid_packet) {
+       written += bluetooth::audio::sco::write(decoded, rc);
+     }
+   } else {
+-    written = bluetooth::audio::sco::write(rx_data, data.size());
++    std::vector<int16_t> pcm(data.size() / sizeof(int16_t));
++    memcpy(pcm.data(), rx_data, pcm.size() * sizeof(int16_t));
++    cvsd_plc.Process(pcm.data(), pcm.size(),
++                     valid_packet.GetPacketStatusFlag() !=
++                             bluetooth::hci::PacketStatusFlag::CORRECTLY_RECEIVED);
++    written = bluetooth::audio::sco::write(reinterpret_cast<const uint8_t*>(pcm.data()),
++                                           pcm.size() * sizeof(int16_t));
+   }
+ 
+   /* For Chrome OS, we send the outgoing data after receiving an incoming one.
+@@ -1042,6 +1052,7 @@ void btm_sco_connected(const RawAddress& bda, uint16_t hci_handle, tBTM_ESCO_DAT
+         }
+ 
+         std::fill(std::begin(btm_pcm_buf), std::end(btm_pcm_buf), 0);
++        cvsd_plc.Reset();
+         bluetooth::audio::sco::open();
+       }
+       return;
+diff --git a/system/stack/btm/btm_sco_cvsd_plc.h b/system/stack/btm/btm_sco_cvsd_plc.h
+new file mode 100644
+index 0000000..c87d734
+--- /dev/null
++++ b/system/stack/btm/btm_sco_cvsd_plc.h
+@@ -0,0 +1,136 @@
++/*
++ * Copyright 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <algorithm>
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++#include <cstring>
++
++namespace bluetooth::audio::sco {
++
++// Packet loss concealment for narrow band calls.
++//
++// The controller decodes CVSD and still delivers a packet when the air packet
++// was damaged or never arrived. The samples in it are noise. The packet status
++// flag marks these packets, so replace their samples with the last pitch
++// period, faded out when the loss lasts.
++class CvsdPlc {
++public:
++  void Reset() { *this = CvsdPlc(); }
++
++  // Handles one packet of 8 kHz signed 16 bit samples in place.
++  void Process(int16_t* pcm, size_t count, bool damaged) {
++    if (damaged) {
++      if (lost_ == 0) {
++        StartConcealment();
++      }
++      for (size_t i = 0; i < count; i++) {
++        pcm[i] = NextSample();
++      }
++    } else if (lost_ != 0) {
++      const size_t fade = std::min(count, kFadeIn);
++      for (size_t i = 0; i < fade; i++) {
++        const float w = (i + 1.0f) / (fade + 1.0f);
++        pcm[i] = Clip(NextSample() * (1.0f - w) + pcm[i] * w);
++      }
++      lost_ = 0;
++    }
++    Remember(pcm, count);
++  }
++
++private:
++  static constexpr size_t kHistory = 400;   // 50 ms
++  static constexpr size_t kTemplate = 80;   // 10 ms
++  static constexpr size_t kMinLag = 40;     // 200 Hz, higher voices match a multiple
++  static constexpr size_t kMaxLag = 160;    // 50 Hz
++  static constexpr size_t kFadeIn = 32;     // 4 ms
++  static constexpr size_t kJoin = 16;       // 2 ms
++  static constexpr size_t kFullLevel = 80;  // 10 ms
++  static constexpr size_t kFadeOut = 400;   // 50 ms
++
++  static int16_t Clip(float v) {
++    return static_cast<int16_t>(std::lrintf(std::clamp(v, -32768.0f, 32767.0f)));
++  }
++
++  size_t FindLag() const {
++    const int16_t* x = &history_[kHistory - kTemplate];
++    size_t best = kMaxLag;
++    float best_score = 0.0f;
++    for (size_t lag = kMinLag; lag <= kMaxLag; lag++) {
++      const int16_t* y = x - lag;
++      float xy = 0.0f, yy = 1.0f;
++      for (size_t i = 0; i < kTemplate; i++) {
++        xy += static_cast<float>(x[i]) * y[i];
++        yy += static_cast<float>(y[i]) * y[i];
++      }
++      const float score = xy > 0.0f ? xy * xy / yy : 0.0f;
++      if (score > best_score) {
++        best_score = score;
++        best = lag;
++      }
++    }
++    return best;
++  }
++
++  void StartConcealment() {
++    lag_ = FindLag();
++    const int16_t* last = &history_[kHistory - lag_];
++    std::copy(last, last + lag_, period_);
++    // Blend the end of the period so that repeating it leaves no step.
++    const size_t blend = lag_ / 4;
++    for (size_t i = 0; i < blend; i++) {
++      const float w = (i + 1.0f) / (blend + 1.0f);
++      const size_t at = lag_ - blend + i;
++      period_[at] = Clip(period_[at] * (1.0f - w) + history_[kHistory - lag_ - blend + i] * w);
++    }
++    step_ = static_cast<float>(history_[kHistory - 1]) - history_[kHistory - lag_ - 1];
++  }
++
++  int16_t NextSample() {
++    const size_t n = lost_++;
++    if (n >= kFullLevel + kFadeOut) {
++      return 0;
++    }
++    float v = period_[n % lag_];
++    if (n < kJoin) {
++      v += step_ * (1.0f - (n + 1.0f) / (kJoin + 1.0f));
++    }
++    if (n >= kFullLevel) {
++      v *= 1.0f - static_cast<float>(n - kFullLevel) / kFadeOut;
++    }
++    return Clip(v);
++  }
++
++  void Remember(const int16_t* pcm, size_t count) {
++    if (count >= kHistory) {
++      std::copy(pcm + count - kHistory, pcm + count, history_);
++      return;
++    }
++    std::memmove(history_, history_ + count, (kHistory - count) * sizeof(int16_t));
++    std::copy(pcm, pcm + count, history_ + kHistory - count);
++  }
++
++  int16_t history_[kHistory] = {};
++  int16_t period_[kMaxLag] = {};
++  size_t lag_ = kMaxLag;
++  size_t lost_ = 0;  // samples replaced since the last good packet
++  float step_ = 0.0f;
++};
++
++}  // namespace bluetooth::audio::sco

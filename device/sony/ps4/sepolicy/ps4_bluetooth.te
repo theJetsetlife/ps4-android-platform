@@ -1,4 +1,6 @@
 # PS4 Bluetooth HAL (android.hardware.bluetooth-service.default) uses Linux
 # HCI_CHANNEL_CONTROL / HCI_CHANNEL_USER sockets on hci0 (btmtksdio) and /dev/rfkill.
 allow hal_bluetooth_default bt_device:chr_file getattr;
-allow hal_bluetooth_default self:bluetooth_socket { getattr getopt setopt shutdown };
+allow hal_bluetooth_default self:bluetooth_socket { getattr getopt setopt shutdown ioctl };
+# HCIGETDEVINFO, to tell a USB adapter from the console's own controller.
+allowxperm hal_bluetooth_default self:bluetooth_socket ioctl 0x48d3;

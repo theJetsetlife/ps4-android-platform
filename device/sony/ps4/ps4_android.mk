@@ -143,6 +143,8 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.vulkan.compute-0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.compute-0.xml \
     device/sony/ps4/init.ps4-fan.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.ps4-fan.rc \
     device/sony/ps4/init.ps4-ddr3.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.ps4-ddr3.rc \
+    device/sony/ps4/init.ps4-bluetooth.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.ps4-bluetooth.rc \
+    device/sony/ps4/init.ps4-performance.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.ps4-performance.rc \
     device/sony/ps4/wifi/init.ps4-wifi.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.ps4-wifi.rc \
     device/sony/ps4/wifi/wpa_supplicant.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant.conf \
     device/sony/ps4/wifi/wpa_supplicant_overlay.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant_overlay.conf
@@ -161,7 +163,8 @@ PRODUCT_PACKAGES += \
 
 # Enable standard desktop Bluetooth profiles (HID host for DualShock 4 / mice /
 # keyboards, A2DP source + AVRCP for audio, GATT/BLE, OPP, PAN, BAS).
-# HFP AG is disabled by default because the PS4 Slim/Pro MT7668 SDIO combo
+# init.ps4-bluetooth.rc turns HFP AG on for the Fat, whose Marvell chip carries
+# call audio over SDIO. It is off by default because the Slim's MT7668 SDIO combo
 # controller routes SCO to unwired PCM/I2S pins and does not carry HCI SCO
 # packets over SDIO; leaving HFP AG enabled causes VoIP calls without a USB mic
 # to hijack BT headphones onto a silent SCO link and drop A2DP stereo output.

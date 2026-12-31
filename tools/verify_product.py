@@ -735,6 +735,8 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
     compare("vendor/etc/init/init.ps4-wifi.rc", RUBY.parent / "wifi/init.ps4-wifi.rc")
     compare("vendor/etc/init/init.ps4-fan.rc", RUBY.parent / "init.ps4-fan.rc")
     compare("vendor/etc/init/init.ps4-ddr3.rc", RUBY.parent / "init.ps4-ddr3.rc")
+    compare("vendor/etc/init/init.ps4-bluetooth.rc", RUBY.parent / "init.ps4-bluetooth.rc")
+    compare("vendor/etc/init/init.ps4-performance.rc", RUBY.parent / "init.ps4-performance.rc")
     for name in ("mwifiex.ko", "mwifiex_sdio.ko"):
         compare("vendor/lib/modules/" + name, RUBY.parent / "kernel/prebuilt-7.3" / name)
     compare("vendor/lib/modules/modules.dep")
