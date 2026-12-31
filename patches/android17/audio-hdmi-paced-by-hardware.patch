@@ -1,0 +1,49 @@
+diff --git a/audio/aidl/default/ModulePrimary.cpp b/audio/aidl/default/ModulePrimary.cpp
+index 1006413..2944293 100644
+--- a/audio/aidl/default/ModulePrimary.cpp
++++ b/audio/aidl/default/ModulePrimary.cpp
+@@ -151,10 +151,9 @@ ndk::ScopedAStatus ModulePrimary::createMmapBuffer(const AudioPortConfig& portCo
+ 
+ int32_t ModulePrimary::getNominalLatencyMs(const AudioPortConfig& portConfig) {
+     static constexpr int32_t kLowLatencyMs = 10;
+-    // 85 ms is chosen considering 4096 frames @ 48 kHz. This is the value which allows
+-    // the virtual Android device implementation to pass CTS. Hardware implementations
+-    // should have significantly lower latency.
+-    static constexpr int32_t kStandardLatencyMs = 85;
++    // 1024 frames @ 44.1 kHz. The output is paced by the sound hardware (see StreamPrimary), so it
++    // does not need the 85 ms that the virtual Android device uses.
++    static constexpr int32_t kStandardLatencyMs = 20;
+     return hasMmapFlag(portConfig.flags.value()) ? kLowLatencyMs : kStandardLatencyMs;
+ }
+ 
+diff --git a/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp b/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
+index 3738f30..9258e53 100644
+--- a/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
++++ b/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
+@@ -79,7 +79,9 @@ StreamAlsaMonoPipe::~StreamAlsaMonoPipe() {
+         return status;
+     }
+     for (size_t i = 0; i < alsaDeviceProxies.size(); ++i) {
+-        auto sink = makeSink(mIsInput);  // Do not block the writer when it is on our thread.
++        // The writer waits for room. For an output that makes the sound hardware set the pace: the
++        // I/O thread reads the pipe as fast as ALSA takes the data, and keeps reading after errors.
++        auto sink = makeSink(true /*writeCanBlock*/);
+         if (sink != nullptr) {
+             sinks.push_back(sink);
+         } else {
+diff --git a/audio/aidl/default/primary/StreamPrimary.cpp b/audio/aidl/default/primary/StreamPrimary.cpp
+index 10e2e85..a4cb38f 100644
+--- a/audio/aidl/default/primary/StreamPrimary.cpp
++++ b/audio/aidl/default/primary/StreamPrimary.cpp
+@@ -97,6 +97,11 @@ StreamPrimary::StreamPrimary(StreamContext* context, const Metadata& metadata)
+     if (isStubStreamOnWorker()) {
+         return mStubDriver.transfer(buffer, frameCount, actualFrameCount, latencyMs);
+     }
++    if (!mIsInput) {
++        // The write into the pipe waits for the sound hardware. Pacing by the system clock as well
++        // would drop a whole buffer each time that clock gets ahead of the hardware's.
++        return StreamAlsaMonoPipe::transfer(buffer, frameCount, actualFrameCount, latencyMs);
++    }
+     // This is a workaround for the emulator implementation which has a host-side buffer
+     // and is not being able to achieve real-time behavior similar to ADSPs (b/302587331).
+     if (!mSkipNextTransfer) {
