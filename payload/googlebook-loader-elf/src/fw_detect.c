@@ -158,6 +158,13 @@ fail:
 u16 normalize_fw_ver(u16 raw_fw)
 {
     switch (raw_fw) {
+        case 602:
+            return 600;
+        case 651:
+            return 650;
+        case 670:
+        case 671:
+            return 672;
         case 701:
         case 702:
             return 700;

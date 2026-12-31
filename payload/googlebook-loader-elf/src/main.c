@@ -69,7 +69,8 @@
       ".global kexec_" #fw "_end\nkexec_" #fw "_end:\n.previous\n");       \
   extern char kexec_##fw[], kexec_##fw##_end[];
 
-KEXEC_BLOB(505)  KEXEC_BLOB(672)  KEXEC_BLOB(700)  KEXEC_BLOB(750)
+KEXEC_BLOB(505)  KEXEC_BLOB(600)  KEXEC_BLOB(620)  KEXEC_BLOB(650)
+KEXEC_BLOB(672)  KEXEC_BLOB(700)  KEXEC_BLOB(750)
 KEXEC_BLOB(800)  KEXEC_BLOB(850)  KEXEC_BLOB(900)  KEXEC_BLOB(903)
 KEXEC_BLOB(960)  KEXEC_BLOB(1000) KEXEC_BLOB(1050) KEXEC_BLOB(1100)
 KEXEC_BLOB(1102) KEXEC_BLOB(1150) KEXEC_BLOB(1200) KEXEC_BLOB(1250)
@@ -79,7 +80,7 @@ KEXEC_BLOB(1400) KEXEC_BLOB(1402) KEXEC_BLOB(1404) KEXEC_BLOB(1405)
 static void get_kexec_blob(u16 fw, char **s, char **e) {
 #define B(v) case v: *s = kexec_##v; *e = kexec_##v##_end; return;
   switch (fw) {
-    B(505)  B(672)  B(700)  B(750)  B(800)  B(850)  B(900)  B(903)
+    B(505)  B(600)  B(620)  B(650)  B(672)  B(700)  B(750)  B(800)  B(850)  B(900)  B(903)
     B(960)  B(1000) B(1050) B(1100) B(1102) B(1150) B(1200) B(1250)
     B(1300) B(1302) B(1350) B(1352) B(1400) B(1402) B(1404) B(1405)
   }

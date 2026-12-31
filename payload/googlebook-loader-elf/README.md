@@ -41,7 +41,10 @@ line to the kernel log, so a stop shows which step it was.
 
 ## Shared sources
 
-`src/fw_offsets.h`, `src/fw_detect.[ch]`, `src/sb_detect.h`,
-`src/aio_types.h` and `kexec/<fw>/kexec.bin` are copied unchanged from
-`googlebook-loader-v4` (kexec blobs built 2026-12-13, same build as
-`googlebook-loader-kdest.bin`).
+`kexec/<fw>/kexec.bin` is built from `../ps4-kexec-common` and `../magic.h`
+with `../ps4-kexec-common/build-all.sh`. `src/fw_offsets.h` holds the addresses
+that the loader itself needs, and `src/fw_detect.c` maps firmware versions with
+the same kernel addresses to one entry.
+
+The 6.00-6.71 entries match the retail kernels but have not been tested on a
+console.
