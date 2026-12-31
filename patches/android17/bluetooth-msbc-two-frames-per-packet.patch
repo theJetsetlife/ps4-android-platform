@@ -1,0 +1,57 @@
+diff --git a/system/stack/btm/btm_sco_hci.cc b/system/stack/btm/btm_sco_hci.cc
+index a09fc1d..80d7961 100644
+--- a/system/stack/btm/btm_sco_hci.cc
++++ b/system/stack/btm/btm_sco_hci.cc
+@@ -170,10 +170,10 @@ static const uint8_t btm_h2_header_frames_count[] = {0x08, 0x38, 0xc8, 0xf8};
+  * code ties to limited packet size values. Specifically list them out
+  * to check against when setting packet size. The first entry is the default
+  * value as a fallback. */
+-constexpr size_t btm_wbs_supported_pkt_size[] = {BTM_MSBC_PKT_LEN, 72, 24, 0};
++constexpr size_t btm_wbs_supported_pkt_size[] = {BTM_MSBC_PKT_LEN, 72, 24, 120, 0};
+ /* Buffer size should be set to least common multiple of SCO packet size and
+  * BTM_MSBC_PKT_LEN for optimizing buffer copy. */
+-constexpr size_t btm_wbs_msbc_buffer_size[] = {BTM_MSBC_PKT_LEN, 360, 120, 0};
++constexpr size_t btm_wbs_msbc_buffer_size[] = {BTM_MSBC_PKT_LEN, 360, 120, 240, 0};
+ 
+ /* The pre-computed SCO packet per HFP 1.7 spec. This mSBC packet will be
+  * decoded into all-zero input PCM. */
+@@ -735,6 +735,12 @@ bool enqueue_packet(const std::vector<uint8_t>& data, bool corrupted) {
+     return false;
+   }
+ 
++  /* Some controllers (Marvell 88W8897) put two frames in a packet, and nothing announces it. */
++  if (data.size() == 2 * BTM_MSBC_PKT_LEN && msbc_info->packet_size == BTM_MSBC_PKT_LEN) {
++    log::info("The controller uses packets of {} bytes", data.size());
++    msbc_info->init(data.size());
++  }
++
+   if (data.size() != msbc_info->packet_size) {
+     log::warn(
+             "Ignoring the coming packet with size {} that is inconsistent with the "
+diff --git a/system/stack/test/btm/sco_hci_test.cc b/system/stack/test/btm/sco_hci_test.cc
+index 0311ebc..f9d88b0 100644
+--- a/system/stack/test/btm/sco_hci_test.cc
++++ b/system/stack/test/btm/sco_hci_test.cc
+@@ -163,6 +163,22 @@ TEST_F(ScoHciWbsTest, WbsInit) {
+   bluetooth::audio::sco::wbs::cleanup();
+ }
+ 
++TEST_F(ScoHciWbsTest, WbsTwoFramesPerPacket) {
++  ASSERT_EQ(bluetooth::audio::sco::wbs::init(60), size_t(60));
++  const uint8_t* decoded = nullptr;
++  std::vector<uint8_t> packet(120, 0);
++  for (size_t start : {0, 60}) {
++    packet[start] = 0x01;
++    packet[start + 1] = start ? 0x38 : 0x08;
++    packet[start + 2] = 0xad;
++  }
++  ASSERT_TRUE(bluetooth::audio::sco::wbs::enqueue_packet(packet, false));
++  ASSERT_EQ(bluetooth::audio::sco::wbs::decode(&decoded), size_t(BTM_MSBC_CODE_SIZE));
++  ASSERT_EQ(bluetooth::audio::sco::wbs::decode(&decoded), size_t(BTM_MSBC_CODE_SIZE));
++  ASSERT_EQ(bluetooth::audio::sco::wbs::decode(&decoded), size_t(0));
++  bluetooth::audio::sco::wbs::cleanup();
++}
++
+ TEST_F(ScoHciSwbTest, SwbInit) {
+   ASSERT_EQ(bluetooth::audio::sco::swb::init(60), size_t(60));
+   ASSERT_EQ(bluetooth::audio::sco::swb::init(72), size_t(72));

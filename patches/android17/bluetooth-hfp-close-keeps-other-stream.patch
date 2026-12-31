@@ -1,0 +1,40 @@
+diff --git a/system/audio_hal_interface/aidl/hfp_client_interface_aidl.cc b/system/audio_hal_interface/aidl/hfp_client_interface_aidl.cc
+index 088a8cb..f41029b 100644
+--- a/system/audio_hal_interface/aidl/hfp_client_interface_aidl.cc
++++ b/system/audio_hal_interface/aidl/hfp_client_interface_aidl.cc
+@@ -278,7 +278,16 @@ void HfpDecodingTransport::ResetPendingCmd() { transport_->ResetPendingCmd(); }
+ 
+ bool HfpDecodingTransport::IsStreamActive() { return transport_->IsStreamActive(); }
+ 
+-void HfpDecodingTransport::StopRequest() { transport_->StopRequest(); }
++void HfpDecodingTransport::StopRequest() {
++  // As in SuspendRequest(): the other direction may still need the link.
++  if (HfpEncodingTransport::instance_ && HfpEncodingTransport::instance_->IsStreamActive()) {
++    log::info("SCO will close when the encoding transport stops.");
++    transport_->SetStreamActive(false);
++    return;
++  }
++
++  transport_->StopRequest();
++}
+ 
+ HfpEncodingTransport::HfpEncodingTransport(SessionType session_type)
+     : IBluetoothSinkTransportInstance(session_type, (AudioConfiguration){}) {
+@@ -302,7 +311,16 @@ BluetoothAudioCtrlAck HfpEncodingTransport::SuspendRequest() {
+   return transport_->SuspendRequest();
+ }
+ 
+-void HfpEncodingTransport::StopRequest() { transport_->StopRequest(); }
++void HfpEncodingTransport::StopRequest() {
++  // As in SuspendRequest(): the other direction may still need the link.
++  if (HfpDecodingTransport::instance_ && HfpDecodingTransport::instance_->IsStreamActive()) {
++    log::info("SCO will close when the decoding transport stops.");
++    transport_->SetStreamActive(false);
++    return;
++  }
++
++  transport_->StopRequest();
++}
+ 
+ void HfpEncodingTransport::SetLatencyMode(LatencyMode latency_mode) {
+   transport_->SetLatencyMode(latency_mode);

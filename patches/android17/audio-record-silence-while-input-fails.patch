@@ -1,0 +1,78 @@
+diff --git a/services/audioflinger/Threads.cpp b/services/audioflinger/Threads.cpp
+index 43c634e..138893a 100644
+--- a/services/audioflinger/Threads.cpp
++++ b/services/audioflinger/Threads.cpp
+@@ -8884,6 +8884,24 @@ reacquire_wakelock:
+             // Force input into standby so that it tries to recover at next read attempt
+             inputStandBy();
+             sleepUs = kRecordThreadSleepUs;
++            // Give the clients silence at the normal rate until the input recovers. Without data,
++            // a blocking read() in the app never returns.
++            if (mPipeSource == 0 && audio_is_linear_pcm(mFormat)) {
++                memset((uint8_t*)mRsmpInBuffer + rear * mFrameSize,
++                        mFormat == AUDIO_FORMAT_PCM_8_BIT ? 0x80 : 0, mBufferSize);
++                framesRead = mBufferSize / mFrameSize;
++                mTimestamp.mPosition[ExtendedTimestamp::LOCATION_SERVER] += framesRead;
++                mTimestamp.mTimeNs[ExtendedTimestamp::LOCATION_SERVER] = lastIoEndNs;
++                // The failed read may have used up part of the period.
++                const int64_t periodUs = framesRead * 1000000LL / mSampleRate;
++                const int64_t usedUs = (lastIoEndNs - lastIoBeginNs) / 1000;
++                sleepUs = std::max(periodUs - usedUs, (int64_t)1000);
++            }
++        } else if (mFastCapture != 0 && mFastCapture->emptyReadFrames() >= mSampleRate) {
++            // The fast capture thread writes silence by itself, but cannot restart the input.
++            ALOGE("no data from the input for 1 s, restarting it");
++            inputStandBy();
++            mFastCapture->clearEmptyReadFrames();
+         }
+         if (framesRead <= 0) {
+             goto unlock;
+diff --git a/services/audioflinger/fastpath/FastCapture.cpp b/services/audioflinger/fastpath/FastCapture.cpp
+index 3b1823d..0095fdc 100644
+--- a/services/audioflinger/fastpath/FastCapture.cpp
++++ b/services/audioflinger/fastpath/FastCapture.cpp
+@@ -184,6 +184,13 @@ void FastCapture::onWork()
+             dumpState->mReadErrors++;
+             mReadBufferState = 0;
+         }
++        if (framesRead > 0) {
++            mEmptyReadFrames = 0;
++        } else if (fastPatchRecordBufferProvider == nullptr) {
++            // Write silence, so that the app keeps getting data while the input fails.
++            mEmptyReadFrames += frameCount;
++            mReadBufferState = -1;
++        }
+         // FIXME rename to attemptedIO
+         mAttemptedWrite = true;
+     }
+diff --git a/services/audioflinger/fastpath/FastCapture.h b/services/audioflinger/fastpath/FastCapture.h
+index 769f06e..7519523 100644
+--- a/services/audioflinger/fastpath/FastCapture.h
++++ b/services/audioflinger/fastpath/FastCapture.h
+@@ -17,6 +17,7 @@
+ #pragma once
+ 
+ #include "FastThread.h"
++#include <atomic>
+ #include "StateQueue.h"
+ #include "FastCaptureState.h"
+ #include "FastCaptureDumpState.h"
+@@ -32,6 +33,10 @@ public:
+ 
+             FastCaptureStateQueue*  sq();
+ 
++            // Frames of silence written since the input last delivered data.
++            uint32_t                emptyReadFrames() const { return mEmptyReadFrames; }
++            void                    clearEmptyReadFrames() { mEmptyReadFrames = 0; }
++
+ private:
+             FastCaptureStateQueue   mSQ;
+ 
+@@ -54,6 +59,7 @@ private:
+     void*               mReadBuffer = nullptr;
+     ssize_t             mReadBufferState = -1;  // number of initialized frames in readBuffer,
+                                                 // or -1 to clear
++    std::atomic<uint32_t> mEmptyReadFrames = 0;
+     NBAIO_Format        mFormat = Format_Invalid;
+     unsigned            mSampleRate = 0;
+     FastCaptureDumpState mDummyFastCaptureDumpState;

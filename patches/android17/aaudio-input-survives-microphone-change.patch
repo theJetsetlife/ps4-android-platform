@@ -1,0 +1,42 @@
+diff --git a/media/libaaudio/src/legacy/AudioStreamLegacy.cpp b/media/libaaudio/src/legacy/AudioStreamLegacy.cpp
+index a153767..4df9cff 100644
+--- a/media/libaaudio/src/legacy/AudioStreamLegacy.cpp
++++ b/media/libaaudio/src/legacy/AudioStreamLegacy.cpp
+@@ -291,6 +291,8 @@ void AudioStreamLegacy::onAudioDeviceUpdate(audio_io_handle_t /* audioIo */,
+             && !oldDeviceIds.empty()
+             && !android::areDeviceIdsEqual(oldDeviceIds, deviceIds)
+             && !isDisconnected()
++            // AudioRecord moves to another microphone by itself.
++            && getDirection() != AAUDIO_DIRECTION_INPUT
+             ) {
+         // Note that isDataCallbackActive() is affected by state so call it before DISCONNECTING.
+         // If we have a data callback and the stream is active, then ask the data callback
+diff --git a/media/libaaudio/src/legacy/AudioStreamLegacy.h b/media/libaaudio/src/legacy/AudioStreamLegacy.h
+index 0233ac4..fe3d0d3 100644
+--- a/media/libaaudio/src/legacy/AudioStreamLegacy.h
++++ b/media/libaaudio/src/legacy/AudioStreamLegacy.h
+@@ -90,7 +90,10 @@ protected:
+     // reconsolidate.
+     size_t onMoreData(const android::AudioRecord::Buffer& buffer) override;
+     void onNewIAudioTrack() override;
+-    void onNewIAudioRecord() override { onNewIAudioTrack(); }
++    void onNewIAudioRecord() override {
++        // AudioRecord has already moved to the new input in the format that the app asked for, so
++        // the stream goes on. Many apps do not recover from a disconnected microphone.
++    }
+     aaudio_result_t getBestTimestamp(clockid_t clockId,
+                                      int64_t *framePosition,
+                                      int64_t *timeNanoseconds,
+diff --git a/media/libnbaio/AudioStreamInSource.cpp b/media/libnbaio/AudioStreamInSource.cpp
+index ca98b28..22bc9f7 100644
+--- a/media/libnbaio/AudioStreamInSource.cpp
++++ b/media/libnbaio/AudioStreamInSource.cpp
+@@ -75,7 +75,7 @@ ssize_t AudioStreamInSource::read(void *buffer, size_t count)
+     if (CC_UNLIKELY(!Format_isValid(mFormat))) {
+         return NEGOTIATE;
+     }
+-    size_t bytesRead;
++    size_t bytesRead = 0;  // read() may fail without setting it
+     status_t result = mStream->read(buffer, count * mFrameSize, &bytesRead);
+     if (result == OK && bytesRead > 0) {
+         size_t framesRead = bytesRead / mFrameSize;

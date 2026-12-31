@@ -1,0 +1,163 @@
+--- a/system/stack/btm/btm_sco.cc
++++ b/system/stack/btm/btm_sco.cc
+@@ -50,6 +50,7 @@
+ #include "osi/include/properties.h"
+ #include "stack/btm/btm_int_types.h"
+ #include "stack/btm/btm_sco_cvsd_plc.h"
++#include "stack/btm/btm_sco_widened.h"
+ #include "stack/btm/btm_sco_hfp_hal.h"
+ #include "stack/btm/internal/btm_api.h"
+ #include "stack/include/acl_api.h"
+@@ -200,6 +201,9 @@
+ /* Replaces the noise in damaged narrow band packets. */
+ static bluetooth::audio::sco::CvsdPlc cvsd_plc;
+ 
++/* Handles controllers that send every wide band byte as 16 bits. */
++static bluetooth::audio::sco::WidenedBytes widened_bytes;
++
+ /* The read and write offset for btm_pcm_buf.
+  * They are only used for WBS and the unit is byte. */
+ static size_t btm_pcm_buf_read_offset = 0;
+@@ -403,7 +407,13 @@
+     auto enqueue_packet = codec_type == BTM_SCO_CODEC_LC3
+                                   ? &bluetooth::audio::sco::swb::enqueue_packet
+                                   : &bluetooth::audio::sco::wbs::enqueue_packet;
+-    rc = enqueue_packet(data, status != bluetooth::hci::PacketStatusFlag::CORRECTLY_RECEIVED);
++    const bool was_widened = widened_bytes.IsWidened();
++    const auto frame = widened_bytes.Narrow(std::vector<uint8_t>(data.begin(), data.end()),
++                                            BTM_MSBC_PKT_LEN);
++    if (widened_bytes.IsWidened() != was_widened) {
++      log::info("{} bytes arrive as 16 bits: {}", codec, widened_bytes.IsWidened());
++    }
++    rc = enqueue_packet(frame, status != bluetooth::hci::PacketStatusFlag::CORRECTLY_RECEIVED);
+     if (!rc) {
+       log::debug("Failed to enqueue {} packet", codec);
+     }
+@@ -500,7 +510,7 @@
+         }
+ 
+         auto data = std::vector<uint8_t>(encoded, encoded + rc);
+-        btm_send_sco_packet(std::move(data));
++        btm_send_sco_packet(widened_bytes.Widen(std::move(data)));
+       }
+     }
+   } else {
+@@ -1053,6 +1063,7 @@
+ 
+         std::fill(std::begin(btm_pcm_buf), std::end(btm_pcm_buf), 0);
+         cvsd_plc.Reset();
++        widened_bytes.Reset();
+         bluetooth::audio::sco::open();
+       }
+       return;
+--- /dev/null
++++ b/system/stack/btm/btm_sco_widened.h
+@@ -0,0 +1,75 @@
++/*
++ * Copyright 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <vector>
++
++namespace bluetooth::audio::sco {
++
++/* Some controllers (Marvell 88W8897) treat the bytes of a wide band frame as 16-bit samples: every
++ * byte arrives with a zero byte after it, and is expected back the same way. */
++class WidenedBytes {
++public:
++  void Reset() { widened_ = false; }
++  bool IsWidened() const { return widened_; }
++
++  /* Takes a received packet and returns it without the zero bytes. frame_size is the size of a
++   * packet that is not widened. */
++  std::vector<uint8_t> Narrow(const std::vector<uint8_t>& data, size_t frame_size) {
++    if (data.size() != 2 * frame_size) {
++      return data;
++    }
++    /* An mSBC or LC3 frame has bytes other than zero in every place, so this cannot match a packet
++     * with two plain frames. A packet of zeros only says nothing: keep what was found before. */
++    bool any = false;
++    for (size_t i = 0; i < data.size(); i += 2) {
++      if (data[i + 1] != 0) {
++        widened_ = false;
++        return data;
++      }
++      any |= data[i] != 0;
++    }
++    widened_ |= any;
++    if (!widened_) {
++      return data;
++    }
++    std::vector<uint8_t> narrow(frame_size);
++    for (size_t i = 0; i < frame_size; i++) {
++      narrow[i] = data[2 * i];
++    }
++    return narrow;
++  }
++
++  /* Adds the zero bytes to a packet to send, if the controller works that way. */
++  std::vector<uint8_t> Widen(std::vector<uint8_t> data) const {
++    if (!widened_) {
++      return data;
++    }
++    std::vector<uint8_t> wide(2 * data.size(), 0);
++    for (size_t i = 0; i < data.size(); i++) {
++      wide[2 * i] = data[i];
++    }
++    return wide;
++  }
++
++private:
++  bool widened_ = false;
++};
++
++}  // namespace bluetooth::audio::sco
+--- a/system/stack/test/btm/sco_hci_test.cc
++++ b/system/stack/test/btm/sco_hci_test.cc
+@@ -26,6 +26,7 @@
+ #include "btif/include/core_callbacks.h"
+ #include "btif/include/stack_manager_t.h"
+ #include "stack/btm/btm_sco.h"
++#include "stack/btm/btm_sco_widened.h"
+ #include "stack/include/hfp_lc3_decoder.h"
+ #include "stack/include/hfp_lc3_encoder.h"
+ #include "stack/include/hfp_msbc_decoder.h"
+@@ -179,6 +180,22 @@
+   bluetooth::audio::sco::wbs::cleanup();
+ }
+ 
++TEST_F(ScoHciWbsTest, WidenedBytes) {
++  bluetooth::audio::sco::WidenedBytes widened;
++  std::vector<uint8_t> frame(60), wide(120, 0);
++  for (size_t i = 0; i < frame.size(); i++) {
++    wide[2 * i] = frame[i] = i * 7 + 1;
++  }
++  std::vector<uint8_t> two(frame);
++  two.insert(two.end(), frame.begin(), frame.end());
++  ASSERT_EQ(widened.Widen(frame), frame);
++  ASSERT_EQ(widened.Narrow(two, 60), two);
++  ASSERT_EQ(widened.Narrow(wide, 60), frame);
++  ASSERT_EQ(widened.Widen(frame), wide);
++  widened.Reset();
++  ASSERT_EQ(widened.Widen(frame), frame);
++}
++
+ TEST_F(ScoHciSwbTest, SwbInit) {
+   ASSERT_EQ(bluetooth::audio::sco::swb::init(60), size_t(60));
+   ASSERT_EQ(bluetooth::audio::sco::swb::init(72), size_t(72));
