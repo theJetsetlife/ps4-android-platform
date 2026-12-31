@@ -59,6 +59,7 @@ PRODUCT_PACKAGES += \
     update_verifier \
     otapreopt_script \
     Ps4SystemUpdater \
+    Ps4MicrophoneMessage \
     Ps4RebootToOrbis
 
 AB_OTA_POSTINSTALL_CONFIG += \

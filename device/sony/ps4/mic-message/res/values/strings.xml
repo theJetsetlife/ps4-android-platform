@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Microphone</string>
+    <string name="title">Plug in a microphone</string>
+    <string name="text"><xliff:g xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2" id="app" example="Discord">%1$s</xliff:g> is recording, but hears silence. A microphone works as soon as you connect it.</string>
+    <string name="some_app">An app</string>
+</resources>

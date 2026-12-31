@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Runs as the system user from the start: it needs to see which app records,
+     from which device, in every user. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.ps4.android.micmessage"
+    android:sharedUserId="android.uid.system">
+
+    <application
+        android:name=".MicrophoneMessage"
+        android:label="@string/app_name"
+        android:icon="@drawable/ic_mic_missing"
+        android:allowBackup="false"
+        android:defaultToDeviceProtectedStorage="true"
+        android:directBootAware="true"
+        android:persistent="true"
+        android:process="com.ps4.android.micmessage" />
+</manifest>
