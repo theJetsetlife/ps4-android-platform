@@ -1,0 +1,21 @@
+diff --git a/system/stack/btm/btm_sco.cc b/system/stack/btm/btm_sco.cc
+index 671f61a..e9a4376 100644
+--- a/system/stack/btm/btm_sco.cc
++++ b/system/stack/btm/btm_sco.cc
+@@ -1641,6 +1641,16 @@ bool BTM_IsScoActiveByBdaddr(const RawAddress& remote_bda) {
+ static uint16_t btm_sco_voice_settings_to_legacy(enh_esco_params_t* p_params) {
+   uint16_t voice_settings = 0;
+ 
++  /* mSBC and LC3 frames are bytes, not samples. When they travel over HCI, a 16-bit sample size
++   * makes some controllers (Marvell 88W8897) widen every byte to two, so ask for 8 bits. The
++   * 16-bit setting is for controllers that pass the frames on over a PCM or I2S port. */
++  const auto air_format = p_params->transmit_coding_format.coding_format;
++  if (!hfp_hal_interface::get_offload_enabled() &&
++      (air_format == ESCO_CODING_FORMAT_TRANSPNT || air_format == ESCO_CODING_FORMAT_MSBC ||
++       air_format == ESCO_CODING_FORMAT_LC3)) {
++    return HCI_AIR_CODING_FORMAT_TRANSPNT;
++  }
++
+   /* Convert Input Coding Format: If no uLaw or aLAW then Linear will be used
+    * (0) */
+   if (p_params->input_coding_format.coding_format == ESCO_CODING_FORMAT_ULAW) {
