@@ -83,6 +83,7 @@ private:
     static constexpr int64_t kDisplay = 0;
     bool hasDisplay(int64_t id) const { return id == kDisplay && connected_; }
     void ensureFallbackConfig();
+    void rememberReportedMode();
     void eventLoop();
     void wakeEventLoop();
     // Apply a probed connection change under mutex_. Returns true if a refresh
@@ -113,6 +114,10 @@ private:
     c::PowerMode powerMode_ = c::PowerMode::ON;
     int64_t lastSyntheticVsyncNs_ = 0;
     uint64_t hotplugSeq_ = 0;     // guarded by mutex_
+    // Mode SurfaceFlinger last loaded, guarded by mutex_.
+    int32_t reportedWidth_ = 0;
+    int32_t reportedHeight_ = 0;
+    int32_t reportedPeriod_ = 0;
     uint64_t reportedSeq_ = 0;    // guarded by hotplugMutex_
     bool vsync_ = false;
     int hotplugFd_ = -1;
