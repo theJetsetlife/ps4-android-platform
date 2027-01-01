@@ -36,7 +36,12 @@ fi
 export PS4_KERNEL_IMAGE=${PS4_KERNEL_IMAGE:-$kernel_dir/bzImage}
 PS4_KERNEL_SHA256=$(sha256sum "$PS4_KERNEL_IMAGE" | cut -d' ' -f1)
 export PS4_KERNEL_SHA256
-# Android takes files only from its own folder. These are public keys.
+# Android takes files only from its own folder. The private key stays where it is,
+# the folder gets a link. The ADB keys are public.
+PS4_AVB_KEY=$(realpath -e "$PS4_AVB_KEY") || exit 2
+mkdir -p "$top/device/sony/ps4-private" &&
+    ln -sfn "$PS4_AVB_KEY" "$top/device/sony/ps4-private/avb_$PS4_CHANNEL.pem" || exit 2
+PS4_AVB_KEY=device/sony/ps4-private/avb_$PS4_CHANNEL.pem
 if [ -n "${PS4_ADB_KEYS:-}" ]; then
     install -D -m 0644 "$PS4_ADB_KEYS" "$top/device/sony/ps4-private/adb_keys" || exit 2
     export PS4_ADB_KEYS=device/sony/ps4-private/adb_keys
