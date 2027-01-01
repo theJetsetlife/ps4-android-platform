@@ -110,8 +110,11 @@ DEVICE_MANIFEST_FILE += device/sony/ps4/manifest.xml
 
 # OpenBook boot animation (480x480, centered by Android bootanimation); Ruby's source asset remains available.
 PRODUCT_COPY_FILES += \
-    device/sony/ps4/desktop/media/bootanimation.zip:$(TARGET_COPY_OUT_PRODUCT)/media/bootanimation.zip \
-    device/sony/ps4/kernel/prebuilt-7.3/bzImage:kernel
+    device/sony/ps4/desktop/media/bootanimation.zip:$(TARGET_COPY_OUT_PRODUCT)/media/bootanimation.zip
+
+# The kernel must come from the same folder as its modules (see BoardConfig.mk).
+PRODUCT_COPY_FILES += \
+    $(or $(PS4_KERNEL_MODULES),device/sony/ps4/kernel/prebuilt-7.3)/bzImage:kernel
 
 # Vendor and ODM share system.img. Include their policy in the image file
 # list and supply the framework services required by frozen VINTF matrices.

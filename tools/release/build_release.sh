@@ -70,6 +70,7 @@ cd "$top" || exit 9
 ! pgrep -x 'soong_ui|siso|ninja|soong_build' >/dev/null || stop "another build is running"
 [ "$(df -B1 --output=avail "$OUT_DIR" | tail -1)" -gt $((40 * 1024**3)) ] || stop "less than 40 GiB free"
 {
+    cmp "$PS4_KERNEL_IMAGE" "$kernel_dir/bzImage" &&   # the makefile installs this one
     python3 -B "$plat/tools/kernel/check_wifi_modules.py" "$PS4_KERNEL_IMAGE" "$kernel_dir" &&
     (cd device/sony/ps4/ruby/inputs && sha256sum -c ../17068098.sha256 ../17068098-libraries.sha256) &&
     cmp device/sony/ps4/ruby/apps/17068098-apps.sha256 vendor/sony/ps4/ruby-apps/17068098-apps.sha256 &&
