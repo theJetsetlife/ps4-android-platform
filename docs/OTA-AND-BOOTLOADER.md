@@ -276,7 +276,7 @@ loads them. A data wipe erases them. Fastboot listens inside the console only:
     adb forward tcp:5554 tcp:5554
     fastboot -s tcp:127.0.0.1 getvar all
 
-Recovery uses Ethernet; it has no Wi-Fi yet. The loader payload's own bootloader
+Recovery uses Ethernet. Wi-Fi there is planned for r5.6. The loader payload's own bootloader
 menu on Orbis has no ADB, so its fastboot port stays open to the local network. A
 locked console refuses flashing there.
 
