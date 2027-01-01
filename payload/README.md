@@ -24,6 +24,26 @@ and Orbis→Linux `kexec`).
 
 ## DualShock 4 pairings
 
+**Release order** — Ship the kernel with `ps4-bt-bonds` first. Older kernels
+can leave sensitive pairing data in the recovery ramdisk. Keep the previous
+loader until every bootable slot, including rollback, has a compatible kernel.
+From the repository root, check the release files before a manual rollout.
+
+```sh
+python3 tools/release/check_loader_compat.py googlebook-loader.elf boot_a.img boot_b.img
+```
+
+Supply only the boot images for bootable slots. Recovery uses the corresponding
+`boot.img` kernel. The OTA builder checks `IMAGES/boot.img` in the target and
+every supplied `--prev-target-files` archive, including in manifest-only mode.
+It cannot determine which other slots a full OTA recipient has. Omit
+`--loader-elf` for a mixed or unknown fleet.
+
+The host check looks for the file name in the current ELF format and both
+driver strings in the embedded zstd-compressed kernel. It requires `zstd`.
+This is a build compatibility check. Validate recovery cleanup on hardware
+before release without reading or logging pairing data.
+
 `ps4-kexec-common/bond_capture.c` (by Armandas Kvietkus, from
 [ArabPixel/ps4-linux-loader](https://github.com/ArabPixel/ps4-linux-loader))
 reads the controller pairings from the Orbis registry, so a controller that

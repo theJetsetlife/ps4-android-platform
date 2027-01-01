@@ -171,7 +171,17 @@ open hardware checks.
 34. [android-mainline-7.3.0-ps4-kexec-gpu-interrupts.patch](android-mainline-7.3.0-ps4-kexec-gpu-interrupts.patch)
     Before a kexec, switch the GPU's interrupts off before its interrupt ring. A PS4 Pro hung between the two. Restarts of the Pro are still not reliable, see the [handoff](../../docs/HANDOFF.md).
 
-Waiting for the next kernel, not in the series above yet:
+### Separate #67 diagnostic series
+
+[Optional replay](../../reproduce/product38/README.md#candidate-kernel-67) adds
+[Gladius queue initialization](android-mainline-7.3.0-ps4-gladius-fresh-queue.patch)
+and the Wi-Fi failed-init patch below, in that order. Only the fresh Gladius
+descriptor gets a matching read position. A setup timeout is logged while
+the compute engines are halted. The normal live ring tests are unchanged.
+The Pro failed to return to Android on entry from #66. Keep #67 separate
+from product builds. The default #58 series remains unchanged.
+
+### Outside the default series
 
 - [android-mainline-7.3.0-ps4-bt-bonds.patch](android-mainline-7.3.0-ps4-bt-bonds.patch)
   Offers the DualShock 4 pairings that the loader read from the PS4 system

@@ -3,8 +3,15 @@
 # Git index, verify firmware and Kconfig fragments, build bzImage + Marvell Wi-Fi
 # modules, and stage a verified prebuilt-7.3 directory.
 set -euo pipefail
+version=58
+timestamp="Thu Dec 31 07:06:14 UTC 2026"
+if [[ ${1:-} == --candidate-67 ]]; then
+    shift
+    version=67
+    timestamp="Fri Jan  1 04:47:00 UTC 2027"
+fi
 if [[ $# != 4 ]]; then
-    echo "usage: $0 MAINLINE_CHECKOUT FIRMWARE_ROOT AOSP_ROOT NEW_WORK_DIR" >&2
+    echo "usage: $0 [--candidate-67] MAINLINE_CHECKOUT FIRMWARE_ROOT AOSP_ROOT NEW_WORK_DIR" >&2
     exit 2
 fi
 here=$(dirname "$(realpath "$0")")
@@ -41,6 +48,12 @@ xz -dc "$here/mainline-7.3-ps4-base.patch.xz" > "$work/base.patch"
         git apply --whitespace=nowarn --cached "$repo/patches/kernel/$patch"
     done < "$here/kernel-series.txt"
     test "$(git write-tree)" = "$k58_tree"
+    if [[ $version == 67 ]]; then
+        while IFS= read -r patch; do
+            git apply --whitespace=nowarn --cached "$repo/patches/kernel/$patch"
+        done < "$here/kernel-67.txt"
+        test "$(git write-tree)" = "c94387a2543333454b68db932d05a8b656504adb"
+    fi
     git checkout-index -a --prefix="$work/source/"
 )
 rm -f "$work/base.patch"
@@ -55,10 +68,10 @@ sed "s|^CONFIG_EXTRA_FIRMWARE_DIR=.*|CONFIG_EXTRA_FIRMWARE_DIR=\"$work/source/fi
 export ARCH=x86_64 LLVM=1 LLVM_IAS=1
 # Our kernels are built in a Git tree, where Kbuild adds this "+" to the name.
 export LOCALVERSION=+
-export KBUILD_BUILD_VERSION=58
+export KBUILD_BUILD_VERSION=$version
 export KBUILD_BUILD_USER=ps4-builder
 export KBUILD_BUILD_HOST=ps4-build
-export KBUILD_BUILD_TIMESTAMP="Thu Dec 31 07:06:14 UTC 2026"
+export KBUILD_BUILD_TIMESTAMP="$timestamp"
 
 cd "$work/source"
 make O="$work/out" olddefconfig

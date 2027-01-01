@@ -21,6 +21,11 @@ import sys
 import tempfile
 from zipfile import ZipFile
 
+if __package__:
+    from .check_loader_compat import check_loader
+else:
+    from check_loader_compat import check_loader
+
 
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
@@ -173,6 +178,16 @@ def main():
         sign_args = signing_args(keys, avb_key, args.target_files.resolve(), signed_tf)
         run_releasetool(host_bin / "sign_target_files_apks", sign_args, host_bin)
 
+    # Recovery uses the slot's boot kernel. Check the signed target and retained
+    # source slots before creating any OTA, copying a loader or signing a manifest.
+    if args.loader_elf:
+        loader_src = args.loader_elf.resolve()
+        try:
+            loader = loader_src.read_bytes()
+            check_loader(loader, [signed_tf, *args.prev_target_files], target_files=True)
+        except (OSError, ValueError) as error:
+            sys.exit(f"--loader-elf: {error}")
+
     props = read_target_files_props(signed_tf)
     fingerprint = props.get("ro.system.build.fingerprint") or props.get("ro.build.fingerprint", "")
     display = props.get("ro.build.display.id", args.release_version)
@@ -242,18 +257,15 @@ def main():
         "incremental_packages": inc_entries,
     }
     if args.loader_elf:
-        loader_src = args.loader_elf.resolve()
-        if not loader_src.is_file():
-            sys.exit(f"Missing --loader-elf: {loader_src}")
-        if loader_src.read_bytes()[:4] != b"\x7fELF":
-            sys.exit(f"--loader-elf is not an ELF binary: {loader_src}")
         loader_dst = out_dir / loader_src.name
         if loader_src != loader_dst:
-            loader_dst.write_bytes(loader_src.read_bytes())
+            loader_dst.write_bytes(loader)
+        elif loader_dst.read_bytes() != loader:
+            sys.exit("--loader-elf changed during packaging")
         payload_obj["loader_payload"] = {
             "filename": loader_dst.name,
-            "size_bytes": loader_dst.stat().st_size,
-            "sha256": sha256_file(loader_dst),
+            "size_bytes": len(loader),
+            "sha256": hashlib.sha256(loader).hexdigest(),
             "urls": build_urls(loader_dst.name, args.ia_item, args.mirror, args.gdrive_loader_id),
             "internal_path": args.loader_internal_path,
         }

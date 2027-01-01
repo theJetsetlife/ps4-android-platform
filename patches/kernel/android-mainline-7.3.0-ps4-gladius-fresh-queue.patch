@@ -1,0 +1,37 @@
+Subject: drm/amdgpu: start fresh Gladius compute queues with matching pointers
+
+A Pro warm boot inherited 0x400 in comp_1.0.0. The queue descriptor
+samples the old read position before dequeue resets both hardware pointers.
+Committing that descriptor can restore a stale offset onto an empty ring.
+
+Keep the existing dequeue and commit sequence. MEC is halted during setup,
+so a dequeue timeout here does not establish a failed ring. Log inherited
+state and set the new descriptor's read pointer to its initial write pointer
+on Gladius. Keep the original live ring tests and all recovery paths.
+---
+--- a/drivers/gpu/drm/amd/amdgpu/gfx_v7_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/gfx_v7_0.c
+@@ -4281,2 +4281,4 @@
+ 	if (!amdgpu_in_reset(adev) && !adev->in_suspend) {
++		int dequeue;
++
+ 		memset((void *)mqd, 0, ring->mqd_size);
+@@ -4285,3 +4287,17 @@
+ 		gfx_v7_0_mqd_init(adev, mqd, ring->mqd_gpu_addr, ring);
+-		gfx_v7_0_deactivate_hqd(adev, 1);
++		dequeue = gfx_v7_0_deactivate_hqd(adev, 1);
++		if (adev->asic_type == CHIP_GLADIUS) {
++			/*
++			 * MEC is halted here and may not acknowledge dequeue.
++			 * Do not restore a previous kernel's read position when
++			 * committing a fresh, empty queue. As usual, test every
++			 * ring once MEC is running.
++			 */
++			if (dequeue || mqd->cp_hqd_pq_rptr)
++				dev_info(adev->dev,
++					 "%s: inherited rptr %#x, dequeue %d, fresh wptr %#x\n",
++					 ring->name, mqd->cp_hqd_pq_rptr, dequeue,
++					 mqd->cp_hqd_pq_wptr);
++			mqd->cp_hqd_pq_rptr = mqd->cp_hqd_pq_wptr;
++		}
+ 		gfx_v7_0_mqd_commit(adev, mqd);

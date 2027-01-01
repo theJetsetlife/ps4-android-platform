@@ -3,13 +3,13 @@ Subject: camera: external: a camera that is always there
 A device without a built-in camera has none at all until a webcam is plugged
 in, and an app loses its session when the webcam is pulled out.
 
-StandInCamera is listed from the start. It takes its frames from the first
-webcam. Without one, or when the webcam stops (unplugged, an error, 1.5 s
-without a frame), it shows a picture that asks for a camera, and it tries the
-webcam again with growing pauses. The app's session goes on. It scales the
-picture if the webcam lacks a size, and also takes YUYV webcams. Further
-webcams keep their own IDs. "dumpsys media.camera" shows how often the webcam
-stopped.
+StandInCamera takes frames from the first streaming webcam that offers a
+usable MJPEG or YUYV size. It scales the picture for the session. Further
+webcams keep their own IDs.
+
+Without a webcam, or after an error, unplug or 1.5 seconds without a frame,
+it shows a picture asking for a camera. It retries with growing pauses while
+the session stays open. "dumpsys media.camera" counts the interruptions.
 
 The camera exists only if the product installs /vendor/etc/camera_standin.
 ---
@@ -270,10 +270,10 @@ index 7fee1a4..4f9219b 100644
      unique_fd mV4l2Fd;
 diff --git b/camera/device/default/StandInCamera.cpp b/camera/device/default/StandInCamera.cpp
 new file mode 100644
-index 0000000..b0b68c3
+index 0000000..0c64067
 --- /dev/null
 +++ b/camera/device/default/StandInCamera.cpp
-@@ -0,0 +1,484 @@
+@@ -0,0 +1,489 @@
 +/*
 + * Copyright (C) 2026 The PS4 Android Platform Authors
 + *
@@ -401,6 +401,7 @@ index 0000000..b0b68c3
 +            if (frameSize.type != V4L2_FRMSIZE_TYPE_DISCRETE) break;
 +            const int w = frameSize.discrete.width;
 +            const int h = frameSize.discrete.height;
++            if (w <= 0 || h <= 0) continue;
 +            const int64_t area = static_cast<int64_t>(w) * h;
 +            const int64_t bestArea = static_cast<int64_t>(best.width) * best.height;
 +            const int rank = (w == size.width && h == size.height)   ? 3
@@ -536,7 +537,11 @@ index 0000000..b0b68c3
 +    return formats;
 +}
 +
-+bool StandInCamera::attach(const std::string& devicePath) {
++bool StandInCamera::attach(const std::string& devicePath, int fd) {
++    // An IR node can appear before the color camera. Probe outside the frame lock.
++    // Any usable size is enough here. The session picks its own size when it starts.
++    if (chooseFormat(fd, {0, 0}).fourcc == 0) return false;
++
 +    std::lock_guard lock(mLock);
 +    if (!mWebcam.empty()) return mWebcam == devicePath;
 +    ALOGI("%s is the webcam now", devicePath.c_str());
@@ -760,10 +765,10 @@ index 0000000..b0b68c3
 +}  // namespace android
 diff --git b/camera/device/default/StandInCamera.h b/camera/device/default/StandInCamera.h
 new file mode 100644
-index 0000000..f713960
+index 0000000..6769cb4
 --- /dev/null
 +++ b/camera/device/default/StandInCamera.h
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,104 @@
 +/*
 + * Copyright (C) 2026 The PS4 Android Platform Authors
 + *
@@ -820,7 +825,8 @@ index 0000000..f713960
 +
 +    // Called by the provider. True if this webcam now belongs, or belonged, to the stand-in;
 +    // the provider then does not list it as a camera of its own.
-+    bool attach(const std::string& devicePath);
++    // Borrow the provider's open fd only for format enumeration.
++    bool attach(const std::string& devicePath, int fd);
 +    bool detach(const std::string& devicePath);
 +
 +    // Called by the session.
@@ -868,7 +874,7 @@ index 0000000..f713960
 +}  // namespace hardware
 +}  // namespace android
 diff --git a/camera/provider/default/ExternalCameraProvider.cpp b/camera/provider/default/ExternalCameraProvider.cpp
-index 54875ab..b6f3ee7 100644
+index 54875ab..d72977e 100644
 --- a/camera/provider/default/ExternalCameraProvider.cpp
 +++ b/camera/provider/default/ExternalCameraProvider.cpp
 @@ -20,6 +20,7 @@
@@ -887,19 +893,20 @@ index 54875ab..b6f3ee7 100644
  using ::android::hardware::camera::external::common::ExternalCameraConfig;
  
  namespace {
-@@ -207,6 +209,11 @@ void ExternalCameraProvider::deviceAdded(const char* devName) {
+@@ -205,6 +207,12 @@ void ExternalCameraProvider::deviceAdded(const char* devName) {
+             ALOGW("%s device %s does not support VIDEO_CAPTURE", __FUNCTION__, devName);
+             return;
          }
++
++        if (StandInCamera::isEnabled() && (capability.device_caps & V4L2_CAP_STREAMING) &&
++            StandInCamera::get().attach(devName, fd.get())) {
++            // Apps see this webcam through the stand-in camera, which is always listed.
++            return;
++        }
      }
  
-+    if (StandInCamera::isEnabled() && StandInCamera::get().attach(devName)) {
-+        // Apps see this webcam through the stand-in camera, which is always listed.
-+        return;
-+    }
-+
      // See if we can initialize ExternalCameraDevice correctly
-     std::shared_ptr<ExternalCameraDevice> deviceImpl =
-             ndk::SharedRefBase::make<ExternalCameraDevice>(devName, mCfg);
-@@ -219,6 +226,9 @@ void ExternalCameraProvider::deviceAdded(const char* devName) {
+@@ -219,6 +227,9 @@ void ExternalCameraProvider::deviceAdded(const char* devName) {
  }
  
  void ExternalCameraProvider::deviceRemoved(const char* devName) {
@@ -909,7 +916,7 @@ index 54875ab..b6f3ee7 100644
      Mutex::Autolock _l(mLock);
      std::string deviceName;
      std::string cameraId =
-@@ -277,6 +287,10 @@ ExternalCameraProvider::HotplugThread::~HotplugThread() {
+@@ -277,6 +288,10 @@ ExternalCameraProvider::HotplugThread::~HotplugThread() {
  }
  
  bool ExternalCameraProvider::HotplugThread::initialize() {

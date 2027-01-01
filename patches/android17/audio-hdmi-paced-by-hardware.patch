@@ -17,10 +17,14 @@ index 1006413..2944293 100644
  }
  
 diff --git a/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp b/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
-index 3738f30..9258e53 100644
+index 3738f30..23c2185 100644
 --- a/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
 +++ b/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
-@@ -79,7 +79,9 @@ StreamAlsaMonoPipe::~StreamAlsaMonoPipe() {
+@@ -17,2 +17,3 @@
+ #define LOG_TAG "AHAL_StreamAlsaMonoPipe"
++#include <chrono>
+ #include <Log.h>
+@@ -79,7 +80,9 @@ StreamAlsaMonoPipe::~StreamAlsaMonoPipe() {
          return status;
      }
      for (size_t i = 0; i < alsaDeviceProxies.size(); ++i) {
@@ -31,6 +35,30 @@ index 3738f30..9258e53 100644
          if (sink != nullptr) {
              sinks.push_back(sink);
          } else {
+@@ -192,12 +195,20 @@ void StreamAlsaMonoPipe::outputIoThread(size_t idx) {
+     while (mIoThreadIsRunning) {
+         ssize_t framesReadOrError = mSources[idx]->read(&buffer[0], mBufferSizeFrames);
+         if (framesReadOrError > 0) {
++            const auto start = std::chrono::steady_clock::now();
+             int ret = proxy_write_with_retries(mAlsaDeviceProxies[idx].get(), &buffer[0],
+                                                framesReadOrError * mFrameSizeBytes,
+                                                mReadWriteRetries);
+-            // Errors when the stream is being stopped are expected.
+-            LOG_IF(WARNING, ret != 0 && mIoThreadIsRunning)
+-                    << __func__ << "[" << idx << "]: Error writing into ALSA: " << ret;
++            if (ret != 0 && mIoThreadIsRunning) {
++                LOG(WARNING) << __func__ << "[" << idx << "]: Error writing into ALSA: " << ret;
++                // Failed writes can drain the pipe faster than playback. Count time already
++                // spent retrying and only pace the frames actually read.
++                if (mSampleRate > 0) {
++                    const auto duration = std::chrono::nanoseconds(
++                            framesReadOrError * 1'000'000'000LL / mSampleRate);
++                    std::this_thread::sleep_until(start + duration);
++                }
++            }
+         } else if (framesReadOrError == 0) {
+             // MonoPipeReader does not have a blocking read, while use of std::condition_variable
+             // requires use of a mutex. For now, just do a 1ms sleep. Consider using a different
 diff --git a/audio/aidl/default/primary/StreamPrimary.cpp b/audio/aidl/default/primary/StreamPrimary.cpp
 index 10e2e85..a4cb38f 100644
 --- a/audio/aidl/default/primary/StreamPrimary.cpp

@@ -101,8 +101,13 @@ def main():
             for i, name in enumerate(patches):
                 expected = "6396de837674a87a787752dff29ed3d23823a4d0" if i == len(patches) - 1 else None
                 steps.append((ROOT.parent / "patches/kernel" / name, expected))
+            candidate = (p38 / "kernel-67.txt").read_text().splitlines()
+            require(bool(candidate), "Empty candidate kernel series")
+            for i, name in enumerate(candidate):
+                expected = "c94387a2543333454b68db932d05a8b656504adb" if i == len(candidate) - 1 else None
+                steps.append((ROOT.parent / "patches/kernel" / name, expected))
             check_tree(args.mainline, "f560422e05b78b2bd66b55ff70e3a4de104e0c65", steps)
-        print("Linux 7.3.0 (#58) kernel patch trees verified")
+        print("Linux 7.3.0 (#58 and candidate #67) kernel patch trees verified")
 
 
 if __name__ == "__main__":
