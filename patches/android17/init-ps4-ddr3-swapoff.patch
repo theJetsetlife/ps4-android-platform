@@ -1,0 +1,41 @@
+Subject: init: switch the PS4 Pro's DDR3 swap off before a shutdown
+
+Init switches off zram only. The Pro also swaps to /dev/block/ps4ddr3, so the
+kernel shut that memory down while pages were still in it. Switch it off in the
+same step, when every app has already been stopped. Other consoles have no such
+device and skip it.
+---
+diff --git a/init/reboot.cpp b/init/reboot.cpp
+index aad8929..aa0a40d 100644
+--- a/init/reboot.cpp
++++ b/init/reboot.cpp
+@@ -569,6 +569,21 @@ static UmountStat TryUmount(unsigned int cmd, std::chrono::milliseconds timeout)
+     return stat;
+ }
+ 
++// The PS4 Pro also swaps to the DDR3 memory on its southbridge. Nothing may use it
++// any more when the kernel shuts that memory down.
++#define PS4_DDR3_DEVICE "/dev/block/ps4ddr3"
++static void SwapOffPs4Ddr3() {
++    if (access(PS4_DDR3_DEVICE, F_OK) != 0) return;
++    Timer t;
++    if (swapoff(PS4_DDR3_DEVICE) == 0) {
++        LOG(INFO) << "swapoff(" << PS4_DDR3_DEVICE << ") took " << t;
++    } else if (errno == EINVAL) {
++        LOG(INFO) << "No active swap on " << PS4_DDR3_DEVICE;
++    } else {
++        PLOG(ERROR) << "swapoff(" << PS4_DDR3_DEVICE << ") failed";
++    }
++}
++
+ // zram is able to use backing device on top of a loopback device.
+ // In order to unmount /data successfully, we have to kill the loopback device first
+ #define ZRAM_DEVICE "/dev/block/zram0"
+@@ -974,6 +989,7 @@ static void DoReboot(unsigned int cmd, const std::string& reason,
+         LOG(INFO) << "sync() before umount took" << sync_timer;
+     }
+     // 5. drop caches and disable zram backing device, if exist
++    SwapOffPs4Ddr3();
+     KillZramBackingDevice();
+ 
+     LOG(INFO) << "Ready to unmount apexes. So far shutdown sequence took " << t;

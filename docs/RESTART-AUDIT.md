@@ -83,8 +83,9 @@ The Slim and the Fat run the same code and need the same series.
 
 ## Open for r5.5
 
-- Android switches off only zram at shutdown, not the Pro's DDR3 swap
-  (`KillZramBackingDevice()` in `system/core/init/reboot.cpp`).
+- Android switched off only zram at shutdown, not the Pro's DDR3 swap.
+  [init-ps4-ddr3-swapoff](../patches/android17/init-ps4-ddr3-swapoff.patch) adds it. Not
+  tested on a console yet.
 - If no kernel passes, a normal restart on the Pro restarts Android only and
   keeps the kernel. Android 17 has no userspace reboot any more, but
   `StatusBarManagerService.restart()` still restarts the framework. An installed

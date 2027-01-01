@@ -88,6 +88,7 @@ apply_patch packages/modules/Bluetooth                "$android/bluetooth-csr851
 apply_patch packages/modules/Bluetooth                "$android/bluetooth-ignore-mismatched-response.patch"
 apply_patch frameworks/base                           "$android/audio-retry-bluetooth-after-restart.patch"
 apply_patch system/core                               "$android/init-eng-clean-shutdown.patch"
+apply_patch system/core                               "$android/init-ps4-ddr3-swapoff.patch"
 apply_patch bootable/recovery                         "$android/recovery-restart-after-wipe.patch"
 apply_patch packages/modules/adb                  "$android/adb-recovery-keeps-authentication.patch"
 apply_patch system/core                           "$android/fastbootd-through-adb-only.patch"

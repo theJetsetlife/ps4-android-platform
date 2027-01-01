@@ -99,6 +99,7 @@ Product 36 (superseding `ruby-37-launch.patch`) via `./reproduce/product38/apply
 | --- | --- | --- |
 | [ps4-desktop-fullscreen-hides-controls](ps4-desktop-fullscreen-hides-controls.patch) | `frameworks/base` | Hide the window controls of a fullscreen app with the status bar; the pointer at the top edge brings both back. |
 | [init-eng-clean-shutdown](init-eng-clean-shutdown.patch) | `system/core` | Give `eng` builds the normal 6 s to shut down instead of 0, so `/data` can be unmounted. |
+| [init-ps4-ddr3-swapoff](init-ps4-ddr3-swapoff.patch) | `system/core` | Switch the PS4 Pro's DDR3 swap off before a shutdown, as Android does for zram. |
 | [sepolicy-kexec-loader](sepolicy-kexec-loader.patch) | `system/sepolicy` | Allow one domain, `ps4_abl`, to load a kernel for kexec. |
 | [camera2-unavailable-camera-id](camera2-unavailable-camera-id.patch) | `packages/apps/Camera2` | Do not crash the Camera app when the camera it asks for is gone. |
 | [openbook-themed-typedarray-assets](openbook-themed-typedarray-assets.patch) | `frameworks/base` | Read a themed string from the theme's own assets. Fixes launcher and SystemUI crashes during a theme change. |
