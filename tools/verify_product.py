@@ -187,7 +187,7 @@ def verify_boot(top, out, product, kernel_sha256, security_patch):
         if init.is_symlink() or not init.is_file() or not init.stat().st_size:
             raise ValueError(f"Missing regular first-stage init at {init}")
         built_init = out / ("soong/.intermediates/system/core/init/init_first_stage/"
-                            "android_ramdisk_x86_64/init")
+                            "android_ramdisk_x86_64_jaguar/init")
         subprocess.run(["cmp", built_init, init], check=True)
         with gzip.open(archive, "rb") as stream:
             if stream.read(6) != b"070701":
