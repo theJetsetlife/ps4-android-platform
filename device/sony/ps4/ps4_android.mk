@@ -321,6 +321,9 @@ endif
 # it survives a userdata wipe, which the fstab permits. It is read from the
 # environment so that no key or path is recorded in this tree.
 ifneq ($(PS4_ADB_KEYS),)
+ifeq ($(TARGET_BUILD_VARIANT),user)
+$(error PS4_ADB_KEYS is for private eng and userdebug builds: a user build carries no ADB key)
+endif
 ifeq ($(wildcard $(PS4_ADB_KEYS)),)
 $(error PS4_ADB_KEYS names a file that does not exist: $(PS4_ADB_KEYS))
 endif
@@ -363,12 +366,11 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     device/sony/ps4/init.recovery.ps4.rc:$(TARGET_COPY_OUT_RECOVERY)/root/init.recovery.android-desktop.rc
 
-# Engineering bring-up only. Both services run in software, without a TEE.
-ifeq ($(TARGET_BUILD_VARIANT),eng)
+# The PS4 gives Android no TEE, so both services run in software in every
+# variant: keys and the screen lock need them, but nothing in hardware backs them.
 PRODUCT_PACKAGES += \
     android.hardware.security.keymint-service.nonsecure \
     com.android.hardware.gatekeeper.nonsecure
-endif
 
 # First stage reads the ramdisk fstab. Second stage parses /system/etc/init
 # after switching root, when the ramdisk is no longer visible.

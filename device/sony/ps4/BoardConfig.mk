@@ -75,7 +75,8 @@ AB_OTA_PARTITIONS := \
     vbmeta
 
 # PS4_AVB_KEY names the private release key, kept outside the source. Without it
-# the images get AOSP's public test key, which a release-stage ps4-abl refuses.
+# the images get AOSP's public test key, which a console
+# that is on a release channel refuses.
 # The system hashtree stays enforced in eng.
 BOARD_AVB_ENABLE := true
 BOARD_AVB_ALGORITHM := SHA256_RSA4096

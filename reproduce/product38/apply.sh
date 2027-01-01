@@ -88,5 +88,6 @@ apply_patch packages/modules/Bluetooth                "$android/bluetooth-csr851
 apply_patch packages/modules/Bluetooth                "$android/bluetooth-ignore-mismatched-response.patch"
 apply_patch frameworks/base                           "$android/audio-retry-bluetooth-after-restart.patch"
 apply_patch system/core                               "$android/init-eng-clean-shutdown.patch"
+apply_patch bootable/recovery                         "$android/recovery-restart-after-wipe.patch"
 
 echo "Verified Product 38 Android patch stack"

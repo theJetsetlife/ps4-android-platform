@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Build a release in an existing, patched Android tree and verify it.
+# PS4_CHANNEL: stable and beta are user builds, dev is a private userdebug build
+# with the team's ADB keys (PS4_ADB_KEYS). Each needs its own PS4_AVB_KEY.
+# One Android tree serves all three; give user and userdebug their own OUT_DIR.
 # Publishes and flashes nothing. PART="module ..." builds only those modules.
 set -uo pipefail
 if [[ $# != 2 ]]; then
@@ -9,12 +12,19 @@ fi
 plat=$(realpath "$(dirname "$0")/../..")
 top=$(realpath -e "$1") || exit 2
 export BUILD_NUMBER=$2
+case ${PS4_CHANNEL:-} in
+    stable|beta) variant=user; unset PS4_ADB_KEYS ;;
+    dev) variant=userdebug; : "${PS4_ADB_KEYS:?public ADB keys of the team, one per line}" ;;
+    *) echo "set PS4_CHANNEL to stable, beta or dev" >&2; exit 2 ;;
+esac
+: "${PS4_AVB_KEY:?path to the private AVB key of the $PS4_CHANNEL channel}"
+lunch=ps4_android-cp2a-$variant
+export PS4_AVB_KEY
 : "${OUT_DIR:?set a dedicated output folder, relative to the Android tree}"
 : "${ANDROID_NDK_HOME:?path to NDK r30}" "${MESON:?path to Meson 1.12.1}"
 : "${PS4_R8_API37:?path to the pinned R8 checkout, see BUILDING.md}"
 export OUT_DIR PS4_R8_APPLIED=1 PS4_ADB_AUTH_REQUIRED=true
-# A release carries nobody's ADB key and no kernel log on the TV.
-unset PS4_ADB_KEYS PS4_KERNEL_LOG_ON_TV
+unset PS4_KERNEL_LOG_ON_TV
 kernel_dir=${PS4_KERNEL_DIR:-$plat/device/sony/ps4/kernel/prebuilt-7.3}
 export PS4_KERNEL_IMAGE=${PS4_KERNEL_IMAGE:-$kernel_dir/bzImage}
 PS4_KERNEL_SHA256=$(sha256sum "$PS4_KERNEL_IMAGE" | cut -d' ' -f1)
@@ -31,10 +41,10 @@ same_inputs() {
     ! grep -vF "Only in $2" <<< "$out" | grep .
 }
 run() {
-    bash -c 'set -eo pipefail; cd "$1"; plat=$2; shift 2; goals=("$@"); set --
-        source build/envsetup.sh; lunch ps4_android-cp2a-eng
+    bash -c 'set -eo pipefail; cd "$1"; plat=$2; lunch=$3; shift 3; goals=("$@"); set --
+        source build/envsetup.sh; lunch "$lunch"
         exec "$plat/tools/with_android17_r8.sh" "$PS4_R8_API37" \
-            build/soong/soong_ui.bash --make-mode "${goals[@]}"' _ "$top" "$plat" "$@" >> "$log" 2>&1
+            build/soong/soong_ui.bash --make-mode "${goals[@]}"' _ "$top" "$plat" "$lunch" "$@" >> "$log" 2>&1
 }
 errors() { tr '\r' '\n' < "$log" | grep -a -A12 -E '^FAILED: |error:' | tail -50 | cut -c1-260; }
 
@@ -72,7 +82,9 @@ say "build exit=$rc"
 [ $rc -eq 0 ] || { errors; exit 11; }
 cmp "$PS4_KERNEL_IMAGE" "$product/kernel" || stop "the kernel in the product differs"
 export PS4_KERNEL_DIR=$kernel_dir
-bash -c 'set -eo pipefail; plat=$1; set --; source build/envsetup.sh; lunch ps4_android-cp2a-eng >/dev/null
+bash -c 'set -eo pipefail; plat=$1; lunch=$2; set --; source build/envsetup.sh; lunch "$lunch" >/dev/null
     python3 -B "$plat/tools/verify_product.py" "$ANDROID_BUILD_TOP" "$OUT_DIR" "$PS4_KERNEL_SHA256"' \
-    _ "$plat" >> "$log" 2>&1 || stop "verify_product.py failed"
+    _ "$plat" "$lunch" >> "$log" 2>&1 || stop "verify_product.py failed"
+python3 -B "$plat/tools/release/check_avb_keys.py" --channel "$PS4_CHANNEL" "$product/vbmeta.img" >> "$log" 2>&1 ||
+    stop "vbmeta is not signed by the $PS4_CHANNEL key"
 say "BUILD AND VERIFICATION COMPLETE: $BUILD_NUMBER"

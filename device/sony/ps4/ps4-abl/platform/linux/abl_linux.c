@@ -25,6 +25,8 @@
  *   ps4-abl-kexec --mark-successful          Android booted: mark the slot good
  *   ps4-abl-kexec --check                    load as a reboot would, but leave misc as it is
  *   ps4-abl-kexec --fallback                 while this slot is unproven, load the other one
+ *   ps4-abl-kexec --request-channel NAME     switch to stable, beta or dev at the next
+ *                                            start; that erases the user data
  *   ps4-abl-kexec --unload                   drop a loaded kernel
  *   ps4-abl-kexec --dry-run ...              decide and verify only: no write, no load
  *   ps4-abl-kexec --by-name DIR --no-load .. as a reboot, misc written, no load (tests)
@@ -552,6 +554,41 @@ static int load_and_record(struct abl_ctx *c, const struct abl_boot *b, const ch
  * kept, so ps4-abl stops spending this slot's tries. Run once Android has
  * finished booting (sys.boot_completed=1, ps4-abl-kexec.rc).
  */
+/* Only records the wish. At the next start ps4-abl checks that the new slot is
+ * signed by that channel's key, and only then switches and erases the data. */
+static int request_channel(const char *dir, const char *name) {
+  const uint32_t channel = abl_channel_from_name(name);
+  char path[300];
+  uint8_t raw[MISC_STATE_SIZE];
+  struct abl_state st;
+  int ret = 1;
+  if (!channel) {
+    stop("STOP: request-channel: '%s' is not stable, beta or dev", name);
+    return 2;
+  }
+  snprintf(path, sizeof path, "%s/misc", dir);
+  int fd = open(path, O_RDWR | O_CLOEXEC);
+  if (fd < 0) {
+    stop("STOP: request-channel: %s: %s", path, strerror(errno));
+    return 1;
+  }
+  if (pread(fd, raw, sizeof raw, MISC_STATE_OFFSET) != (ssize_t)sizeof raw) {
+    stop("STOP: request-channel: cannot read misc: %s", strerror(errno));
+  } else {
+    abl_state_decode(raw, &st); /* no record yet: the locked default */
+    st.next_channel = channel;
+    abl_state_encode(&st, raw);
+    if (pwrite(fd, raw, sizeof raw, MISC_STATE_OFFSET) != (ssize_t)sizeof raw || fdatasync(fd)) {
+      stop("STOP: request-channel: cannot write misc: %s", strerror(errno));
+    } else {
+      log_info("channel %s requested; the next start erases the user data", name);
+      ret = 0;
+    }
+  }
+  close(fd);
+  return ret;
+}
+
 static int mark_successful(const char *dir, const char *slot_arg) {
   char path[300], *bcfg = NULL, *suffix = NULL;
   const char *sfx = slot_arg;
@@ -644,7 +681,7 @@ static void release(void) {
 }
 
 int main(int argc, char **argv) {
-  const char *request = NULL, *dir = "/dev/block/by-name", *slot_arg = NULL;
+  const char *request = NULL, *dir = "/dev/block/by-name", *slot_arg = NULL, *channel = NULL;
   int no_load = 0, mark = 0, check = 0, fallback = 0, capture_eap = 0;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--by-name") && i + 1 < argc)
@@ -665,6 +702,8 @@ int main(int argc, char **argv) {
       mark = 1;
     else if (!strcmp(argv[i], "--capture-eap-key"))
       capture_eap = 1;
+    else if (!strcmp(argv[i], "--request-channel") && i + 1 < argc)
+      channel = argv[++i];
     else if (!strcmp(argv[i], "--slot") && i + 1 < argc)
       slot_arg = argv[++i];
     else
@@ -677,6 +716,8 @@ int main(int argc, char **argv) {
     return capture_eap_key();
   if (mark)
     return mark_successful(dir, slot_arg);
+  if (channel)
+    return request_channel(dir, channel);
 
   if (!request && (check || fallback || read_only))
     request = "1";

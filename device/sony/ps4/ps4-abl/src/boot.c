@@ -238,7 +238,47 @@ int abl_set_active(struct abl_ctx *c, int slot) {
   return abl_commit_misc(c, 0, 1, 0);
 }
 
+/*
+ * Carry out a requested channel switch: only when the slot to start next is
+ * signed by the new channel's key. The new channel and the owed data wipe are
+ * one write, so neither can happen without the other. Rollback indexes of one
+ * channel say nothing about another.
+ */
+static int switch_channel(struct abl_ctx *c) {
+  const struct abl_state before = c->state;
+  const uint32_t next = c->state.next_channel;
+  int slot = 0;
+
+  if (!next)
+    return ABL_OK;
+  for (unsigned s = 1; s < c->ctrl.nb_slot; s++)
+    if (c->ctrl.slot[s].priority > c->ctrl.slot[slot].priority)
+      slot = (int)s;
+  c->state.next_channel = ABL_CHANNEL_NONE;
+  if (next != before.channel) {
+    c->state.channel = next;
+    memset(c->state.rollback, 0, sizeof c->state.rollback);
+    if (ab_is_snapshot_active(&c->ctrl) || abl_verify_slot_locked(c, slot) != ABL_OK) {
+      c->state.channel = before.channel;
+      memcpy(c->state.rollback, before.rollback, sizeof c->state.rollback);
+      abl_log("channel: slot %s is not a good %s image; staying on %s, nothing erased",
+              ab_suffix(slot), abl_channel_name(next), abl_channel_name(before.channel));
+    } else {
+      c->state.flags |= ABL_FLAG_WIPE_PENDING;
+      abl_log("channel: %s -> %s, user data will be erased",
+              abl_channel_name(before.channel), abl_channel_name(next));
+    }
+  }
+  if (abl_commit_misc(c, 0, 0, 1)) {
+    c->state = before;
+    return ABL_EIO;
+  }
+  return ABL_OK;
+}
+
 int abl_decide(struct abl_ctx *c, struct boot_choice *ch) {
+  if (switch_channel(c))
+    return ABL_EIO;
   /* A lock-state change asks for a data wipe before Android starts again. */
   if ((c->state.flags & ABL_FLAG_WIPE_PENDING) && hand_over_lock_wipe(c))
     return ABL_EIO; /* never boot Android with a pending wipe unrecorded */
@@ -303,7 +343,13 @@ static AvbIOResult op_key(AvbOps *ops, const uint8_t *key, size_t len,
   *trusted = false;
   for (unsigned i = 0; i < c->nkeys; i++)
     if (c->keys[i].len == len && !memcmp(c->keys[i].data, key, len)) {
+      if (c->state.channel && c->keys[i].channel != c->state.channel) {
+        abl_log("avb: vbmeta signed by %s, but this console is on the %s channel",
+                c->keys[i].name, abl_channel_name(c->state.channel));
+        continue;
+      }
       *trusted = true;
+      c->key_channel = c->keys[i].channel;
       abl_log("avb: vbmeta signed by trusted key %s", c->keys[i].name);
     }
   return AVB_IO_RESULT_OK;
@@ -745,6 +791,7 @@ static int load_slot_inner(struct abl_ctx *c, enum boot_target t, int slot,
   bootconfig_set(&bc, "androidboot.verifiedbootstate",
                  b->vbstate == VB_GREEN ? "green" : "orange");
   bootconfig_set(&bc, "androidboot.flash.locked", unlocked ? "0" : "1");
+  bootconfig_set(&bc, "androidboot.ps4.channel", abl_channel_name(c->state.channel));
   bootconfig_set(&bc, "androidboot.bootloader", "ps4-abl");
   bootconfig_set(&bc, "androidboot.ps4.bootloader_version", ABL_VERSION_STRING);
   bootconfig_set(&bc, "androidboot.hypervisor.vm.supported",
@@ -808,6 +855,11 @@ static int load_slot_inner(struct abl_ctx *c, enum boot_target t, int slot,
         c->state.rollback[i] = d->rollback_indexes[i];
         changed = 1;
       }
+    if (!c->state.channel && c->key_channel) {
+      c->state.channel = c->key_channel;
+      abl_log("avb: this console is now on the %s channel", abl_channel_name(c->key_channel));
+      changed = 1;
+    }
     if (changed)
       abl_commit_misc(c, 0, 0, 1);
   }

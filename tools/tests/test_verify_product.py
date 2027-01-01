@@ -250,14 +250,20 @@ class SystemProductTest(unittest.TestCase):
                 info = SimpleNamespace(**{**header, key: value})
                 product.verify_boot_header("init_boot", info, "2026-06-05")
 
-    def test_eng_adb_policy(self):
+    def test_variant_and_adb_policy(self):
+        self.assertEqual(product.build_variant({"Eng": True, "Debuggable": True}), "eng")
+        self.assertEqual(product.build_variant({"Debuggable": True}), "userdebug")
+        self.assertEqual(product.build_variant({}), "user")
+        self.assertTrue(product.adb_auth_required("user", None))
+        with self.assertRaisesRegex(ValueError, "always requires"):
+            product.adb_auth_required("user", "false")
         for setting in (None, "false", "0", "no"):
-            self.assertFalse(product.eng_adb_auth_required({"Eng": True}, setting))
+            self.assertFalse(product.adb_auth_required("userdebug", setting))
         for setting in ("true", "1", "yes"):
-            self.assertTrue(product.eng_adb_auth_required({"Eng": True}, setting))
-        for variables in ({}, {"Eng": False}, {"Eng": "false"}, {"Debuggable": True}):
-            with self.subTest(variables=variables), self.assertRaisesRegex(ValueError, "eng"):
-                product.eng_adb_auth_required(variables, "false")
+            self.assertTrue(product.adb_auth_required("userdebug", setting))
+        for variables in ({"Eng": True}, {"Eng": "false"}, {"Debuggable": 1}):
+            with self.subTest(variables=variables), self.assertRaisesRegex(ValueError, "variant"):
+                product.build_variant(variables)
 
     def test_ps4_system_identity(self):
         properties = {

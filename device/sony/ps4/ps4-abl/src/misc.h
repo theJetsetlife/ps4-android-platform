@@ -73,6 +73,7 @@ enum boot_target { TARGET_NORMAL, TARGET_RECOVERY, TARGET_BOOTLOADER };
  * first 32 bytes of it). 512 bytes at 8 KiB:
  *   0 "PABL"  4 version (1)  8 flags  12 vram_mb
  *   16 rollback_index[32] (u64 LE)  272 extra_cmdline[224] (NUL-terminated)
+ *   496 channel  500 next_channel (enum abl_channel, 0 in older records)
  *   508 crc32 over bytes 0..507
  */
 #define MISC_STATE_OFFSET 8192
@@ -98,11 +99,29 @@ enum boot_target { TARGET_NORMAL, TARGET_RECOVERY, TARGET_BOOTLOADER };
 #define AB_MERGE_STATUS_MERGING 3u
 #define AB_MERGE_STATUS_CANCELLED 4u
 
+/*
+ * Release channel. Each one has its own AVB key. A console starts without one
+ * and takes the channel of the first image that boots successfully; from then
+ * on only that channel's key is accepted.
+ */
+enum abl_channel {
+  ABL_CHANNEL_NONE, /* not pinned yet; also the AOSP test key's channel */
+  ABL_CHANNEL_STABLE,
+  ABL_CHANNEL_BETA,
+  ABL_CHANNEL_DEV,
+  ABL_CHANNELS
+};
+const char *abl_channel_name(uint32_t channel);
+/* ABL_CHANNEL_NONE for an unknown name. */
+uint32_t abl_channel_from_name(const char *name);
+
 struct abl_state {
   uint32_t flags;
   uint32_t vram_mb;
   uint64_t rollback[ABL_ROLLBACK_SLOTS];
   char extra_cmdline[ABL_EXTRA_CMDLINE]; /* honoured only when unlocked */
+  uint32_t channel;
+  uint32_t next_channel; /* asked for; abl_decide() switches and wipes */
 };
 
 /*

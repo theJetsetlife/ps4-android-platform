@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package a verified PS4 Android eng product. Writes new regular files only."""
+"""Package a verified PS4 Android product. Writes new regular files only."""
 
 import argparse
 import hashlib
@@ -278,7 +278,7 @@ def main():
     build_type = re.search(r"^ro\.build\.type=(\w+)$",
                            (product / "system/build.prop").read_text(), re.M)[1]
     files.update(log_partition(stage, build_type, product, host))
-    raw = stage / "ps4-android17-cp2a-eng.raw"
+    raw = stage / f"ps4-android17-cp2a-{build_type}.raw"
     partial = raw.with_suffix(".partial")
     assemble(partial, files)
     manifest = {name: digest(path) for name, path in files.values()}

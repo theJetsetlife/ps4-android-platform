@@ -304,7 +304,7 @@ VENDOR_PROPERTIES = {
 }
 
 
-def system_properties(security_patch, adb_auth_required=False):
+def system_properties(security_patch, adb_auth_required=False, build_type="eng"):
     return {
         "ro.product.system.name": "ps4_android",
         "ro.product.system.model": "PlayStation 4",
@@ -313,7 +313,7 @@ def system_properties(security_patch, adb_auth_required=False):
         "ro.build.version.release": "17",
         "ro.build.version.sdk": "37",
         "ro.build.version.security_patch": security_patch,
-        "ro.build.type": "eng",
+        "ro.build.type": build_type,
         "ro.adb.secure": "1" if adb_auth_required else "0",
         "sys.use_memfd": "true",
         "ro.config.batteryless": "true",
@@ -334,8 +334,8 @@ def verify_build_number(system_text, vendor_text):
         raise ValueError(f"Stale vendor build number: system {system}, vendor {vendor}")
 
 
-def verify_system_properties(path, security_patch, adb_auth_required=False):
-    verify_properties(path, system_properties(security_patch, adb_auth_required))
+def verify_system_properties(path, security_patch, adb_auth_required=False, build_type="eng"):
+    verify_properties(path, system_properties(security_patch, adb_auth_required, build_type))
 
 
 def erofs_lookup(image, path):
@@ -681,7 +681,7 @@ def verify_desktop_app_policy(path):
 
 
 def verify_system(out, product, security_patch, adb_key=None, ruby_services=False,
-                  adb_auth_required=False):
+                  adb_auth_required=False, build_type="eng"):
     # This product nests product, system_ext and vendor in /system.
     image = product / "system.img"
     subprocess.run(["fsck.erofs", image], check=True)
@@ -764,9 +764,9 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
     compare("lib64/libhwui.so")
     if adb_key is not None:
         compare("product/etc/security/adb_keys", adb_key)
-    expected_system = system_properties(security_patch, adb_auth_required)
+    expected_system = system_properties(security_patch, adb_auth_required, build_type)
     verify_system_properties(product / "system/build.prop", security_patch,
-                             adb_auth_required)
+                             adb_auth_required, build_type)
     compare("etc/aconfig_flags.pb")
     verify_vulkan_flags(out, product / "system/etc/aconfig_flags.pb")
     compare("vendor/build.prop")
@@ -872,12 +872,20 @@ def verify_system(out, product, security_patch, adb_key=None, ruby_services=Fals
     print("Checked the audio APEX service definitions, binaries and VINTF declarations")
 
 
-def eng_adb_auth_required(variables, setting):
-    # This verifier packages only ps4_android-cp2a-eng. Cross-check Soong
-    # independently of the ro.build.type check inside the packed image.
-    if variables.get("Eng") is not True:
-        raise ValueError("Expected an eng product in Soong")
+def build_variant(variables):
+    """Soong's variant, independent of the ro.build.type check in the packed image."""
+    eng, debuggable = variables.get("Eng", False), variables.get("Debuggable", False)
+    if not isinstance(eng, bool) or not isinstance(debuggable, bool) or eng and not debuggable:
+        raise ValueError(f"Unclear build variant in Soong: Eng={eng!r}, Debuggable={debuggable!r}")
+    return "eng" if eng else "userdebug" if debuggable else "user"
+
+
+def adb_auth_required(variant, setting):
     # Mirror the Make default and false values in ps4_android.mk.
+    if variant == "user":
+        if setting is not None and setting.strip() in ("false", "0", "no"):
+            raise ValueError("A user build always requires ADB authentication")
+        return True
     return setting is not None and setting.strip() not in ("false", "0", "no")
 
 
@@ -889,21 +897,24 @@ def main():
     parser.add_argument("--expected-adb-key", type=Path, help="Require this host public key in the packed product")
     auth = parser.add_mutually_exclusive_group()
     auth.add_argument("--allow-unauthenticated-adb", dest="adb_auth", action="store_const",
-                      const="false", help="Verify the default eng setting ro.adb.secure=0")
+                      const="false", help="Verify ro.adb.secure=0, the eng and userdebug default")
     auth.add_argument("--require-authenticated-adb", dest="adb_auth", action="store_const",
-                      const="true", help="Require ro.adb.secure=1 for an authenticated eng image")
+                      const="true", help="Require ro.adb.secure=1")
     parser.set_defaults(adb_auth=os.environ.get("PS4_ADB_AUTH_REQUIRED"))
     args = parser.parse_args()
     out = args.out_dir.resolve()
     product = out / "target/product/ps4"
     variables = json.loads((out / "soong/soong.ps4_android.variables").read_text())
-    adb_auth_required = eng_adb_auth_required(variables, args.adb_auth)
+    variant = build_variant(variables)
+    auth_required = adb_auth_required(variant, args.adb_auth)
     security_patch = date.fromisoformat(variables.get("Platform_security_patch", "")).isoformat()
     provenance = RUBY.parents[3] / "hardware/ps4/graphics/mesa/provenance.py"
     subprocess.run([sys.executable, "-B", provenance, "--verify", out / "ps4-mesa"], check=True)
     verify_boot(args.android_build_top.resolve(), out, product, args.kernel_sha256, security_patch)
     key = variables.get("AdbKeys")
     configured_key = args.android_build_top.resolve() / key if key else None
+    if variant == "user" and key:
+        raise ValueError("A user build must not carry an ADB key")
     if args.expected_adb_key:
         if not configured_key:
             raise ValueError("No ADB key configured in Soong. Export PS4_ADB_KEYS before lunch.")
@@ -911,7 +922,7 @@ def main():
             raise ValueError("Configured ADB public key differs from the requested host key")
     services = args.android_build_top / "vendor/sony/ps4/ruby-services/Android.bp"
     verify_system(out, product, security_patch, configured_key, services.is_file(),
-                  adb_auth_required)
+                  auth_required, variant)
     images = ("boot.img", "init_boot.img", "system.img")
     subprocess.run(["sha256sum", *(product / name for name in images)], check=True)
     print("Payload checks only. Verify freshness, AVB, reproducibility and loader compatibility separately.")

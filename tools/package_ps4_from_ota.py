@@ -112,7 +112,8 @@ def package(args):
                 host / "simg2img", host / "mke2fs", host / "resize2fs", host / "lpdump")
     require(all(path.is_file() for path in required), "Missing required Android host tools or empty userdata seed")
     stage.mkdir(parents=True, mode=0o700)
-    raw = stage / "ps4-android17-cp2a-eng.raw"
+    build_type = post_build.rsplit(":", 1)[-1].split("/")[0]
+    raw = stage / f"ps4-android17-cp2a-{build_type}.raw"
     zst = raw.with_name(raw.name + ".zst")
     temporary = Path(tempfile.mkdtemp(prefix=".package-", dir=stage))
     try:
@@ -194,7 +195,6 @@ def package(args):
             27: ("recovery_a", partition_paths["recovery"]),
         }
         # A fingerprint ends in <build type>/<signing keys>.
-        build_type = post_build.rsplit(":", 1)[-1].split("/")[0]
         files.update(pack.log_partition(temporary, build_type, product, host))
         partial = stage / (raw.name + ".partial")
         pack.assemble(partial, files)

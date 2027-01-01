@@ -1,0 +1,66 @@
+Subject: recovery: start Android right after a requested wipe
+
+A wipe asked for by Android or the bootloader left the menu open when the text
+screen was on, and waited for somebody to choose the reboot. Restart at once.
+
+ps4-abl asks for a wipe when the lock state or the release channel changes. If
+that wipe fails, keep the request, so that Android never starts on the old data.
+---
+--- a/recovery.cpp
++++ b/recovery.cpp
+@@ -119,6 +119,10 @@
+   return android::base::GetBoolProperty("ro.debuggable", false);
+ }
+ 
++// ps4-abl asks for a wipe with this reason after a lock state or channel change.
++static constexpr const char* kBootloaderWipeReason = "lock_state_change";
++static bool bootloader_wipe_failed = false;
++
+ // Clear the recovery command and prepare to boot a (hopefully working) system,
+ // copy our log file to cache as well (for the system to read). This function is
+ // idempotent: call it as many times as you like.
+@@ -138,8 +142,12 @@
+   copy_logs(save_current_log);
+ 
+   // Reset to normal system boot so recovery won't cycle indefinitely.
++  // A wipe the bootloader asked for and that failed stays in the BCB: Android
++  // must not start with the old data, so the next boot tries again.
+   std::string err;
+-  if (!clear_bootloader_message(&err)) {
++  if (bootloader_wipe_failed) {
++    LOG(ERROR) << "Keeping the wipe request: the data was not erased";
++  } else if (!clear_bootloader_message(&err)) {
+     LOG(ERROR) << "Failed to clear BCB message: " << err;
+   }
+ 
+@@ -456,11 +464,11 @@
+       case Device::WIPE_DATA:
+         save_current_log = true;
+         if (ui->IsTextVisible()) {
+-          if (ask_to_wipe_data(device)) {
+-            WipeData(device);
++          if (ask_to_wipe_data(device) && WipeData(device)) {
++            bootloader_wipe_failed = false;
+           }
+         } else {
+-          WipeData(device);
++          if (WipeData(device)) bootloader_wipe_failed = false;
+           return Device::NO_ACTION;
+         }
+         break;
+@@ -828,8 +836,14 @@
+   } else if (should_wipe_data) {
+     save_current_log = true;
+     CHECK(device->GetReason().has_value());
+-    if (!WipeData(device, should_keep_memtag_mode, data_fstype)) {
++    if (WipeData(device, should_keep_memtag_mode, data_fstype)) {
++      // Start Android at once, also when the text screen is on. It otherwise
++      // opens the menu and waits for somebody to choose the reboot.
++      status = INSTALL_REBOOT;
++    } else {
+       status = INSTALL_ERROR;
++      bootloader_wipe_failed = device->GetReason().value_or("") == kBootloaderWipeReason;
++      if (bootloader_wipe_failed) ui->ShowText(true);
+     }
+   } else if (should_prompt_and_wipe_data) {
+     // Trigger the logging to capture the cause, even if user chooses to not wipe data.

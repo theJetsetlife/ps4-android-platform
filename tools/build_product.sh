@@ -2,10 +2,10 @@
 # Run after lunch. Both phases share AOSP's evaluated product and output tree.
 set -euo pipefail
 tools_dir=$(dirname "$(realpath "$0")")
-: "${ANDROID_BUILD_TOP:?Source build/envsetup.sh and run lunch ps4_android-cp2a-eng}"
-: "${ANDROID_PRODUCT_OUT:?Run lunch ps4_android-cp2a-eng}"
-[[ ${TARGET_PRODUCT:-}-${TARGET_RELEASE:-}-${TARGET_BUILD_VARIANT:-} == ps4_android-cp2a-eng ]] || {
-    echo "Expected lunch ps4_android-cp2a-eng" >&2
+: "${ANDROID_BUILD_TOP:?Source build/envsetup.sh and run lunch ps4_android-cp2a-VARIANT}"
+: "${ANDROID_PRODUCT_OUT:?Run lunch ps4_android-cp2a-VARIANT}"
+[[ ${TARGET_PRODUCT:-}-${TARGET_RELEASE:-}-${TARGET_BUILD_VARIANT:-} =~ ^ps4_android-cp2a-(user|userdebug|eng)$ ]] || {
+    echo "Expected lunch ps4_android-cp2a-user, -userdebug or -eng" >&2
     exit 1
 }
 cd "$ANDROID_BUILD_TOP"
@@ -116,5 +116,5 @@ space
 build/soong/soong_ui.bash --make-mode droid
 
 cmp "$PS4_KERNEL_IMAGE" "$ANDROID_PRODUCT_OUT/kernel"
-# Use the same eng defaults and PS4_ADB_AUTH_REQUIRED override as package_ps4.py.
+# Use the same variant defaults and PS4_ADB_AUTH_REQUIRED override as package_ps4.py.
 python3 -B "$tools_dir/verify_product.py" "$ANDROID_BUILD_TOP" "$out" "$PS4_KERNEL_SHA256"
