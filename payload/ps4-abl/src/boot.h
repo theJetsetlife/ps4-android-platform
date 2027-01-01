@@ -41,6 +41,7 @@ struct abl_key {
   const uint8_t *data;
   size_t len;
   const char *name;
+  uint32_t channel; /* enum abl_channel */
 };
 
 struct abl_ctx {
@@ -54,6 +55,7 @@ struct abl_ctx {
   struct abl_diag diag;
   const struct abl_key *keys;
   unsigned nkeys;
+  uint32_t key_channel; /* of the key that signed the last verified vbmeta */
   struct abl_facts facts;
 };
 

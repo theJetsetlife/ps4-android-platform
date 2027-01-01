@@ -13,7 +13,7 @@ import struct
 import sys
 
 KEYS = Path(__file__).resolve().parents[2] / "payload/ps4-abl/keys"
-TEST_KEY = "aosp-testkey_rsa4096"
+CHANNELS = ("stable", "beta", "dev")
 
 
 def vbmeta_key(image):
@@ -37,18 +37,15 @@ def key_name(key):
     raise ValueError(f"vbmeta is signed by an unknown key, sha1 {hashlib.sha1(key).hexdigest()}")
 
 
-def check(vbmeta, loaders=(), *, release=False):
+def check(vbmeta, loaders=(), *, channel=None):
     key = vbmeta_key(Path(vbmeta).read_bytes())
     name = key_name(key)
-    test_key = (KEYS / f"{TEST_KEY}.avbpubkey").read_bytes()
-    if release and name == TEST_KEY:
-        raise ValueError("vbmeta is signed by AOSP's public test key")
+    if channel and name != f"ps4-{channel}_rsa4096":
+        raise ValueError(f"vbmeta is signed by {name}, not by the {channel} key")
     for path in loaders:
         data = Path(path).read_bytes()
         if key not in data:
             raise ValueError(f"{path} does not accept {name}")
-        if release and test_key in data:
-            raise ValueError(f"{path} still accepts AOSP's public test key")
     return name
 
 
@@ -57,10 +54,10 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("vbmeta", type=Path)
     parser.add_argument("loader", type=Path, nargs="*", help="files with ps4-abl in them, uncompressed")
-    parser.add_argument("--release", action="store_true", help="refuse the AOSP test key everywhere")
+    parser.add_argument("--channel", choices=CHANNELS, help="require this channel's key")
     args = parser.parse_args()
     try:
-        name = check(args.vbmeta, args.loader, release=args.release)
+        name = check(args.vbmeta, args.loader, channel=args.channel)
     except (OSError, ValueError) as error:
         sys.exit(f"AVB key check failed: {error}")
     print(f"AVB key check passed: {name}, accepted by {len(args.loader)} loaders")

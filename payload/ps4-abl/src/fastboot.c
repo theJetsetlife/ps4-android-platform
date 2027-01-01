@@ -160,6 +160,7 @@ static int getvar_one(struct fb *f, const char *v, char *out, size_t cap) {
   else if (!strcmp(v, "snapshot-update-status")) snprintf(out, cap, "%s", merge_name(c->ctrl.merge_status));
   else if (!strcmp(v, "ps4-vram-mb")) snprintf(out, cap, "%u", c->state.vram_mb);
   else if (!strcmp(v, "ps4-southbridge")) snprintf(out, cap, "%s", c->facts.southbridge ? c->facts.southbridge : "unknown");
+  else if (!strcmp(v, "ps4-channel")) snprintf(out, cap, "%s", abl_channel_name(c->state.channel));
   else if (!strcmp(v, "ps4-unlock-ability")) snprintf(out, cap, "%d", unlock_ability_allowed(f));
   else if (!strncmp(v, "has-slot:", 9)) snprintf(out, cap, "%s", has_slot(f, v + 9) ? "yes" : "no");
   else if (!strncmp(v, "is-logical:", 11)) snprintf(out, cap, "no");
@@ -191,7 +192,7 @@ static int cmd_getvar(struct fb *f, const char *v) {
       "battery-voltage", "battery-soc-ok", "max-download-size", "current-slot",
       "slot-count", "is-userspace", "super-partition-name",
       "snapshot-update-status", "ps4-vram-mb", "ps4-southbridge",
-      "ps4-unlock-ability", NULL};
+      "ps4-channel", "ps4-unlock-ability", NULL};
   for (const char *const *k = simple; *k; k++)
     if (!getvar_one(f, *k, out, sizeof out) && INFO("%s:%s", *k, out))
       return -1;
@@ -346,10 +347,11 @@ static int snapshot_blocks_part(struct fb *f, const char *part) {
 
 /*
  * misc was just flashed or erased: follow its new content, but keep the lock
- * state, an owed data wipe and the rollback indexes. Only `flashing lock` and
+ * state, an owed data wipe, the rollback indexes and the channel. Only `flashing lock` and
  * `flashing unlock` change those, and both erase the user data.
  */
-static int misc_replaced(struct fb *f, uint32_t flags, const uint64_t *rollback) {
+static int misc_replaced(struct fb *f, uint32_t flags, const uint64_t *rollback,
+                         uint32_t channel) {
   struct abl_ctx *c = f->c;
   int r = abl_part_read(c, "misc", 0, c->misc, MISC_READ_SIZE);
   if (r)
@@ -359,6 +361,8 @@ static int misc_replaced(struct fb *f, uint32_t flags, const uint64_t *rollback)
     ab_ctrl_init(&c->ctrl, 2, -1);
   abl_state_decode(c->misc + MISC_STATE_OFFSET, &c->state);
   c->state.flags = flags;
+  c->state.channel = channel;
+  c->state.next_channel = ABL_CHANNEL_NONE;
   memcpy(c->state.rollback, rollback, sizeof c->state.rollback);
   return abl_commit_misc(c, 0, 0, 1);
 }
@@ -392,7 +396,7 @@ static int cmd_flash(struct fb *f, const char *arg) {
     if (abl_part_write(f->c, part, 0, f->dl, f->dl_size))
       return FAIL("write to %s failed", part);
   }
-  if (!strcmp(part, "misc") && misc_replaced(f, flags, rollback))
+  if (!strcmp(part, "misc") && misc_replaced(f, flags, rollback, f->c->state.channel))
     return FAIL("misc was written, but the lock state could not be restored");
   if (f->ui && f->ui->status) {
     char s[96];
@@ -430,7 +434,7 @@ static int cmd_erase(struct fb *f, const char *arg) {
                                          : write_zeros(f->c, part, size - edge, edge);
   if (r)
     return FAIL("erase of %s failed", part);
-  if (!strcmp(part, "misc") && misc_replaced(f, flags, rollback))
+  if (!strcmp(part, "misc") && misc_replaced(f, flags, rollback, f->c->state.channel))
     return FAIL("misc was erased, but the lock state could not be restored");
   return OKAY("");
 }
@@ -539,6 +543,18 @@ static int cmd_oem(struct fb *f, const char *arg) {
         return FAIL("cmdline longer than %d bytes", ABL_EXTRA_CMDLINE - 1);
       snprintf(f->c->state.extra_cmdline, ABL_EXTRA_CMDLINE, "%s", t);
     }
+    return abl_commit_misc(f->c, 0, 0, 1) ? FAIL("misc write failed") : OKAY("");
+  }
+  if (!strncmp(arg, "channel ", 8)) {
+    /* Unlocked: any image starts, and locking again erases the user data. */
+    uint32_t channel = abl_channel_from_name(arg + 8);
+    if (!unlocked(f))
+      return locked_refusal(f, "Changing the channel");
+    if (!channel)
+      return FAIL("channel must be stable, beta or dev");
+    f->c->state.channel = channel;
+    f->c->state.next_channel = ABL_CHANNEL_NONE;
+    memset(f->c->state.rollback, 0, sizeof f->c->state.rollback);
     return abl_commit_misc(f->c, 0, 0, 1) ? FAIL("misc write failed") : OKAY("");
   }
   return FAIL("unknown oem command");

@@ -22,6 +22,19 @@ void abl_state_default(struct abl_state *st) {
   st->vram_mb = ABL_DEFAULT_VRAM_MB;
 }
 
+static const char *const channel_names[ABL_CHANNELS] = {"none", "stable", "beta", "dev"};
+
+const char *abl_channel_name(uint32_t channel) {
+  return channel < ABL_CHANNELS ? channel_names[channel] : "unknown";
+}
+
+uint32_t abl_channel_from_name(const char *name) {
+  for (uint32_t i = ABL_CHANNEL_NONE + 1; i < ABL_CHANNELS; i++)
+    if (!strcmp(name, channel_names[i]))
+      return i;
+  return ABL_CHANNEL_NONE;
+}
+
 int abl_state_decode(const uint8_t raw[MISC_STATE_SIZE], struct abl_state *st) {
   abl_state_default(st);
   if (abl_le32(raw) != ABL_STATE_MAGIC || abl_le32(raw + 4) != ABL_STATE_VERSION ||
@@ -33,6 +46,12 @@ int abl_state_decode(const uint8_t raw[MISC_STATE_SIZE], struct abl_state *st) {
     st->rollback[i] = abl_le64(raw + 16 + 8 * i);
   memcpy(st->extra_cmdline, raw + 272, ABL_EXTRA_CMDLINE);
   st->extra_cmdline[ABL_EXTRA_CMDLINE - 1] = 0;
+  st->channel = abl_le32(raw + 496);
+  st->next_channel = abl_le32(raw + 500);
+  if (st->channel >= ABL_CHANNELS || st->next_channel >= ABL_CHANNELS) {
+    abl_state_default(st);
+    return ABL_EFORMAT;
+  }
   return ABL_OK;
 }
 
@@ -48,6 +67,8 @@ void abl_state_encode(const struct abl_state *st, uint8_t raw[MISC_STATE_SIZE]) 
   }
   size_t n = abl_strnlen(st->extra_cmdline, ABL_EXTRA_CMDLINE - 1);
   memcpy(raw + 272, st->extra_cmdline, n);
+  abl_put_le32(raw + 496, st->channel);
+  abl_put_le32(raw + 500, st->next_channel);
   abl_put_le32(raw + MISC_STATE_SIZE - 4, abl_crc32(0, raw, MISC_STATE_SIZE - 4));
 }
 
