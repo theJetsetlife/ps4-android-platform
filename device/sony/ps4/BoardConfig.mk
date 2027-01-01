@@ -24,9 +24,11 @@ TARGET_NO_KERNEL := false
 
 # Marvell Wi-Fi loads on the Android init boot event. Keep modules out of
 # the ramdisk and omit the default boot-time modules.load list.
+# PS4_KERNEL_MODULES: folder inside the Android tree with another kernel's modules.
+PS4_KERNEL_MODULES ?= device/sony/ps4/kernel/prebuilt-7.3
 BOARD_VENDOR_KERNEL_MODULES := \
-    device/sony/ps4/kernel/prebuilt-7.3/mwifiex.ko \
-    device/sony/ps4/kernel/prebuilt-7.3/mwifiex_sdio.ko
+    $(PS4_KERNEL_MODULES)/mwifiex.ko \
+    $(PS4_KERNEL_MODULES)/mwifiex_sdio.ko
 BOARD_VENDOR_KERNEL_MODULES_LOAD := false
 BOARD_VENDOR_KERNEL_MODULES_BLOCKLIST_FILE := device/sony/ps4/wifi/modules.blocklist
 BOARD_DO_NOT_STRIP_VENDOR_MODULES := true

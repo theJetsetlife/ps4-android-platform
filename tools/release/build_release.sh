@@ -25,7 +25,14 @@ export PS4_AVB_KEY
 : "${PS4_R8_API37:?path to the pinned R8 checkout, see BUILDING.md}"
 export OUT_DIR PS4_R8_APPLIED=1 PS4_ADB_AUTH_REQUIRED=true
 unset PS4_KERNEL_LOG_ON_TV
+# PS4_KERNEL_DIR: another kernel (bzImage, modules, wifi-kernel.json), in the Android tree.
 kernel_dir=${PS4_KERNEL_DIR:-$plat/device/sony/ps4/kernel/prebuilt-7.3}
+unset PS4_KERNEL_MODULES
+if [ -n "${PS4_KERNEL_DIR:-}" ]; then
+    kernel_dir=$(realpath -e "$PS4_KERNEL_DIR") || exit 2
+    [[ $kernel_dir == "$top"/* ]] || { echo "PS4_KERNEL_DIR must be inside $top" >&2; exit 2; }
+    export PS4_KERNEL_MODULES=${kernel_dir#"$top"/}
+fi
 export PS4_KERNEL_IMAGE=${PS4_KERNEL_IMAGE:-$kernel_dir/bzImage}
 PS4_KERNEL_SHA256=$(sha256sum "$PS4_KERNEL_IMAGE" | cut -d' ' -f1)
 export PS4_KERNEL_SHA256
@@ -75,6 +82,8 @@ product=$OUT_DIR/target/product/ps4
 # A new BUILD_NUMBER alone does not regenerate these files.
 rm -f "$product/system/build.prop" "$product/vendor/build.prop" "$product/system/vendor/build.prop" \
       "$product/system/product/etc/build.prop" "$product/system/system_ext/etc/build.prop"
+cmp -s "$PS4_KERNEL_IMAGE" "$product/kernel" || install -D -m 0644 "$PS4_KERNEL_IMAGE" "$product/kernel" ||
+    stop "could not put the kernel in the output"
 say "checks passed; building $BUILD_NUMBER"
 run -j"$(nproc)" droid vendorimage systemimage bootimage initbootimage recoveryimage vbmetaimage \
     superimage userdataimage target-files-package otatools; rc=$?
