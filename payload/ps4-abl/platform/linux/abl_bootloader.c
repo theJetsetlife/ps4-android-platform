@@ -8,7 +8,7 @@
  * Recovery "Reboot to bootloader", or Android boot-failure fallback).
  *
  * Capabilities:
- *  - HDMI framebuffer UI (/dev/fb0, 32-bit XRGB8888, built-in 8x16 glyph engine)
+ *  - HDMI framebuffer UI (/dev/graphics/fb0, 32-bit XRGB8888, built-in 8x16 glyph engine)
  *    with console fallback and headless mode for host testing.
  *  - Physical input via Linux evdev (/dev/input/event*): USB keyboards and
  *    DualShock 4 / DualSense controllers.
@@ -247,7 +247,7 @@ static int open_all_parts(struct abl_ctx *c, const char *dir,
 }
 
 /* ------------------------------------------------------------------ */
-/* Minimal 8x8 bitmap font + HDMI framebuffer (/dev/fb0) renderer      */
+/* Minimal 8x8 bitmap font + HDMI framebuffer renderer                 */
 /* ------------------------------------------------------------------ */
 
 struct fb_screen {
@@ -359,18 +359,33 @@ static const uint8_t font5x7[][5] = {
 };
 
 static void fb_open_screen(void) {
-  int fd = open("/dev/fb0", O_RDWR | O_CLOEXEC);
-  if (fd < 0)
+  /* Android's ueventd puts the framebuffer in /dev/graphics, not in /dev. */
+  int fd = open("/dev/graphics/fb0", O_RDWR | O_CLOEXEC);
+  if (fd < 0 && errno == ENOENT)
+    fd = open("/dev/fb0", O_RDWR | O_CLOEXEC);
+  if (fd < 0) {
+    bl_log("no menu on the screen: cannot open the framebuffer: %s", strerror(errno));
     return;
+  }
   struct fb_var_screeninfo v;
   struct fb_fix_screeninfo f;
   if (ioctl(fd, FBIOGET_VSCREENINFO, &v) || ioctl(fd, FBIOGET_FSCREENINFO, &f) ||
       v.bits_per_pixel != 32 || !f.smem_len) {
+    bl_log("no menu on the screen: unusable framebuffer: %s", strerror(errno));
     close(fd);
     return;
   }
+  /* Recovery, stopped just before this, may still own the display. Take it back. */
+  int r = -1;
+  v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
+  for (int i = 0; i < 50 && (r = ioctl(fd, FBIOPUT_VSCREENINFO, &v)); i++)
+    usleep(100000);
+  if (r)
+    bl_log("the menu may stay invisible: cannot set the display mode: %s", strerror(errno));
+  ioctl(fd, FBIOBLANK, FB_BLANK_UNBLANK);
   void *m = mmap(NULL, f.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
   if (m == MAP_FAILED) {
+    bl_log("no menu on the screen: cannot map the framebuffer: %s", strerror(errno));
     close(fd);
     return;
   }
@@ -380,6 +395,7 @@ static void fb_open_screen(void) {
   g_fb.w = v.xres;
   g_fb.h = v.yres;
   g_fb.stride_px = f.line_length / 4;
+  bl_log("menu on the screen: %ux%u", v.xres, v.yres);
 }
 
 static void fb_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t col) {
@@ -577,8 +593,8 @@ static void render_ui(struct abl_ctx *c, const struct menu *m,
            c->facts.southbridge ? c->facts.southbridge : "unknown");
   fb_draw_text(44, y, line, fg, panel, 2); y += 26;
 
-  snprintf(line, sizeof line, "Bootloader:    %s   Active Slot: %s (prio=%u tries=%u ok=%u)",
-           ABL_VERSION_STRING, ab_suffix(slot),
+  snprintf(line, sizeof line, "Bootloader:    %s   Channel: %s   Active Slot: %s (prio=%u tries=%u ok=%u)",
+           ABL_VERSION_STRING, abl_channel_name(c->state.channel), ab_suffix(slot),
            c->ctrl.slot[slot].priority, c->ctrl.slot[slot].tries_remaining,
            c->ctrl.slot[slot].successful_boot);
   fb_draw_text(44, y, line, fg, panel, 2); y += 26;
@@ -599,8 +615,8 @@ static void render_ui(struct abl_ctx *c, const struct menu *m,
   snprintf(line, sizeof line, "Security:      Software AVB (Linux kexec bootloader, no hardware RoT)");
   fb_draw_text(44, y, line, dim, panel, 2); y += 26;
 
-  snprintf(line, sizeof line, "Fastboot TCP:  %s:%d (%s, is-userspace=no)",
-           ip_str, FB_PORT, fb_connected ? "CONNECTED" : "LISTENING");
+  snprintf(line, sizeof line, "Network:       %s   Fastboot: %s (%s, is-userspace=no)",
+           ip_str, m->fastboot_addr, fb_connected ? "CONNECTED" : "LISTENING");
   fb_draw_text(44, y, line, fg, panel, 2); y += 26;
 
   snprintf(line, sizeof line, "Status:        %s", last_status);
@@ -871,6 +887,8 @@ static int trigger_init_powerctl(const char *val) {
 int main(int argc, char **argv) {
   const char *dir = "/dev/block/by-name";
   int port = FB_PORT, headless = 0, dry_run = 0, auto_confirm = 0, via_init = 0;
+  /* fastboot has no authentication: with secure ADB only adb forward reaches it. */
+  int local_only = 0;
 
   atexit(bl_cleanup);
 
@@ -880,6 +898,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--headless")) headless = 1;
     else if (!strcmp(argv[i], "--dry-run")) dry_run = 1;
     else if (!strcmp(argv[i], "--via-init")) via_init = 1;
+    else if (!strcmp(argv[i], "--adb-secure") && i + 1 < argc) local_only = strcmp(argv[++i], "0") != 0;
     else if (!strcmp(argv[i], "--test-confirm-yes")) auto_confirm = 1;
     else if (!strcmp(argv[i], "--test-confirm-no")) auto_confirm = -1;
   }
@@ -921,14 +940,17 @@ int main(int argc, char **argv) {
 
   char ip_str[48], addr[64];
   local_ipv4(ip_str, sizeof ip_str);
-  snprintf(addr, sizeof addr, "%s:%d", ip_str, port);
+  if (local_only)
+    snprintf(addr, sizeof addr, "adb forward tcp:%d tcp:%d", port, port);
+  else
+    snprintf(addr, sizeof addr, "%s:%d", ip_str, port);
 
   int ls = socket(AF_INET, SOCK_STREAM, 0);
   int one = 1;
   struct sockaddr_in sa = {0};
   sa.sin_family = AF_INET;
   sa.sin_port = htons((uint16_t)port);
-  sa.sin_addr.s_addr = htonl(INADDR_ANY);
+  sa.sin_addr.s_addr = htonl(local_only ? INADDR_LOOPBACK : INADDR_ANY);
   setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
   if (ls < 0 || bind(ls, (struct sockaddr *)&sa, sizeof sa) || listen(ls, 2)) {
     bl_log("fastboot TCP listen on %d failed: %s", port, strerror(errno));

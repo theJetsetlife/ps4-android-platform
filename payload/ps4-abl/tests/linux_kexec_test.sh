@@ -62,6 +62,18 @@ grep -q "^target bootloader slot _a" $B/out.txt || fail "dry run decision"
 cmp -s $N/misc $B/misc.before || fail "--dry-run wrote misc"
 echo "  --dry-run: same decision, misc unchanged"
 
+# The updater's channel request. Slot _a is not signed by that channel's key, so
+# the next start drops the request: no switch, no wipe.
+word() { od -An -tu4 -j$((8192 + $1)) -N4 $N/misc | tr -d ' '; }
+dd if=/dev/zero of=$N/misc bs=1 count=32 conv=notrunc status=none
+./build/ps4-abl-kexec --by-name $N --request-channel nightly >$B/out.txt 2>&1 && fail "unknown channel accepted"
+./build/ps4-abl-kexec --by-name $N --request-channel beta >$B/out.txt 2>&1 || fail "request-channel"
+[ "$(word 500)" = 2 ] || fail "channel request not in misc"
+run "1" || fail "restart with a refused channel request"
+grep -q "^target android slot _a vbstate green" $B/out.txt || fail "refused channel request -> android"
+[ "$(word 500)" = 0 ] && [ "$(word 496)" != 2 ] && [ -z "$(bcb_cmd)" ] || fail "refused channel request changed something"
+echo "  --request-channel: recorded, and dropped when the slot has another key"
+
 # Test Linux-hosted ps4-abl-bootloader server (is-userspace=no) and kexec transitions
 dd if=/dev/zero of=$N/misc bs=1 count=2048 conv=notrunc status=none
 BL_PORT=$((22000 + RANDOM % 15000))
@@ -87,6 +99,13 @@ echo "  boot successful: slot _a marked once, then kept; unknown slot: stop"
 # A corrupt boot_a: neither Android nor recovery (whose vbmeta also covers
 # boot_a) verifies: stop, nothing loaded, so the restart goes to the PS4 system.
 dd if=/dev/zero of=$N/misc bs=1 count=2048 conv=notrunc status=none
+./build/ps4-abl-bootloader --by-name $N --port $BL_PORT --headless --dry-run --adb-secure 1 >$B/bl.out 2>$B/bl.err & BL_PID=$!
+for _ in $(seq 50); do grep -q "listening $BL_PORT" $B/bl.out 2>/dev/null && break; sleep 0.1; done
+ss -Hltn "sport = :$BL_PORT" | awk '{print $4}' >$B/listen.txt
+[ "$(cat $B/listen.txt)" = "127.0.0.1:$BL_PORT" ] || { kill $BL_PID; cat $B/listen.txt; fail "secure ADB must keep fastboot off the network"; }
+fastboot -s tcp:127.0.0.1:$BL_PORT reboot-bootloader >/dev/null 2>&1 || { kill $BL_PID 2>/dev/null; fail "fastboot through adb forward"; }
+wait $BL_PID
+echo "  ps4-abl-bootloader --adb-secure 1: fastboot on loopback only"
 printf 'XXXX' | dd of=$N/boot_a bs=1 seek=4096 conv=notrunc status=none
 run "" && fail "corrupt boot loaded"
 grep -q "boot_a: Hash of data does not match" $B/out.txt || fail "corrupt boot not reported"
