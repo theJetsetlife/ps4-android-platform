@@ -89,5 +89,7 @@ apply_patch packages/modules/Bluetooth                "$android/bluetooth-ignore
 apply_patch frameworks/base                           "$android/audio-retry-bluetooth-after-restart.patch"
 apply_patch system/core                               "$android/init-eng-clean-shutdown.patch"
 apply_patch bootable/recovery                         "$android/recovery-restart-after-wipe.patch"
+apply_patch packages/modules/adb                  "$android/adb-recovery-keeps-authentication.patch"
+apply_patch system/core                           "$android/fastbootd-through-adb-only.patch"
 
 echo "Verified Product 38 Android patch stack"

@@ -1,0 +1,29 @@
+Subject: adbd: authenticate in recovery where ro.adb.secure asks for it
+
+AOSP turns authentication off in the recovery of unlocked and debuggable
+devices, where adbd is only on USB. On the PS4 it listens on the network, so
+anybody nearby could get a root shell. Use ro.adb.secure, as in Android.
+Sideloading uses minadbd, needs somebody at the console and is unchanged.
+---
+diff --color -ru /tmp/claude-1000/s/667215846772/scratchpad/acc/adb/a/daemon/main.cpp /tmp/claude-1000/s/667215846772/scratchpad/acc/adb/b/daemon/main.cpp
+--- a/daemon/main.cpp
++++ b/daemon/main.cpp
+@@ -222,16 +222,10 @@
+ #if defined(__ANDROID__)
+     bool device_unlocked = android::base::GetProperty("ro.boot.verifiedbootstate", "") == "orange";
+     if (device_unlocked || __android_log_is_debuggable()) {
+-#if defined(__ANDROID_RECOVERY__)
+-        auth_required = false;  // Bypass authorization when the device transitions to
+-        // fastbootd (from recovery). A corrupt userdata image can potentially
+-        // result in the device falling into rescue, and a subsequent fastboot
+-        // state should not require authorization - otherwise, it will force the
+-        // need for manual intervention(b/188703874).
+-#else
++        // Recovery too: on the PS4 its adbd listens on the network. The keys approved in
++        // Android are on /metadata, and sideloading (minadbd) needs none.
+         // If we're on userdebug/eng or the device is unlocked, permit no-authentication.
+         auth_required = android::base::GetBoolProperty("ro.adb.secure", false);
+-#endif
+     }
+ #endif
+ 

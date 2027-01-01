@@ -32,6 +32,12 @@ public final class OtaUpdateManager {
     private static final String TAG = "Ps4SystemUpdater";
     private static final String PREFS_NAME = "ps4_ota_prefs";
     private static final String KEY_CHANNEL = "channel";
+    static final List<String> CHANNELS = List.of("stable", "beta", "dev");
+    // ps4-abl reports the channel this console is pinned to.
+    private static final String PROP_CHANNEL = "ro.boot.ps4.channel";
+    // ps4-abl-kexec.rc hands it to ps4-abl at the restart. ps4-abl switches, and
+    // erases the user data, only if the new slot carries that channel's key.
+    private static final String PROP_REQUEST = "ps4.updater.channel";
     private static final String KEY_ENDPOINT = "endpoint_template";
     private static final String KEY_SCHEDULED = "scheduled_install";
     private static final String KEY_MIN_SEQUENCE = "min_sequence";
@@ -85,6 +91,8 @@ public final class OtaUpdateManager {
     private volatile OtaManifest mAvailableManifest;
     private volatile OtaManifest.PackageSpec mSelectedPackage;
     private volatile File mActivePackageFile;
+    /** Channel to move to, or null while this console stays on its own. */
+    private volatile String mSwitchTarget;
     private volatile boolean mEngineSuspended = false;
     private boolean mOperationActive;
     // Every Android user runs its own updater process, but all of them write to
@@ -313,11 +321,37 @@ public final class OtaUpdateManager {
     public OtaManifest.PackageSpec getSelectedPackage() { return mSelectedPackage; }
 
     public String getChannel() {
-        return mPrefs.getString(KEY_CHANNEL, "stable");
+        String pinned = SystemProperties.get(PROP_CHANNEL, "");
+        // A console that is not pinned yet keeps the channel chosen in older versions.
+        return CHANNELS.contains(pinned) ? pinned : mPrefs.getString(KEY_CHANNEL, "stable");
     }
 
-    public void setChannel(String channel) {
-        mPrefs.edit().putString(KEY_CHANNEL, channel).apply();
+    public String getSwitchTarget() { return mSwitchTarget; }
+
+    /**
+     * Installs the newest build of another channel. The user has agreed to lose
+     * all data: the restart into that build erases it.
+     */
+    public void switchChannel(String target) {
+        if (!CHANNELS.contains(target) || target.equals(getChannel())) {
+            return;
+        }
+        if (SystemProperties.get(PROP_CHANNEL, "").isEmpty()) {
+            fail("This console's bootloader is too old to change channels. Update it first.");
+            return;
+        }
+        check(target);
+    }
+
+    private void fail(String message) {
+        synchronized (mOperationLock) {
+            if (mOperationActive) {
+                return;
+            }
+            mState = State.ERROR;
+            mLastError = message;
+            mStatusMessage = message;
+        }
         notifyListeners();
     }
 
@@ -393,29 +427,45 @@ public final class OtaUpdateManager {
     }
 
     public boolean checkForUpdates() {
-        final String channel = getChannel();
+        return check(null);
+    }
+
+    private boolean check(String switchTarget) {
+        final String channel = switchTarget != null ? switchTarget : getChannel();
         if (!beginOperation(State.CHECKING,
                 "Checking " + channel + " channel for updates...",
                 State.IDLE, State.AVAILABLE, State.ERROR)) {
             return false;
         }
+        mSwitchTarget = switchTarget;
         mExecutor.execute(() -> {
+            boolean install = false;
             try {
                 String url = String.format(Locale.US, getEndpointTemplate(), channel);
                 String raw = ResumableDownloader.fetchText(url);
                 String pubkey = mAppContext.getString(R.string.ota_manifest_pubkey_pem);
-                long minSeq = mPrefs.getLong(KEY_MIN_SEQUENCE, 0L);
+                long minSeq = mPrefs.getLong(KEY_MIN_SEQUENCE + "_" + channel,
+                        switchTarget == null ? mPrefs.getLong(KEY_MIN_SEQUENCE, 0L) : 0L);
                 boolean allowUnsignedDev = "eng".equals(Build.TYPE)
                         && (pubkey == null || pubkey.trim().isEmpty());
                 OtaManifest manifest = OtaManifest.parseAndVerify(
                         raw, pubkey, minSeq, allowUnsignedDev);
-                mPrefs.edit().putLong(KEY_MIN_SEQUENCE, manifest.sequence).apply();
+                if (!channel.equals(manifest.channel)) {
+                    throw new SecurityException("Expected the " + channel
+                            + " channel, got " + manifest.channel);
+                }
+                mPrefs.edit().putLong(KEY_MIN_SEQUENCE + "_" + channel, manifest.sequence).apply();
                 if (manifest.isNewerThanInstalled()) {
                     mAvailableManifest = manifest;
-                    mSelectedPackage = manifest.selectBestPackage();
+                    mSelectedPackage = switchTarget != null
+                            ? manifest.fullPackage : manifest.selectBestPackage();
+                    install = switchTarget != null;
                     mState = State.AVAILABLE;
                     mStatusMessage = "Update available: " + manifest.buildDisplay
                             + (mSelectedPackage.incremental ? " (Incremental)" : " (Full)");
+                } else if (switchTarget != null) {
+                    throw new IllegalStateException("The " + channel + " channel has no build newer"
+                            + " than this one yet. Nothing was changed.");
                 } else {
                     mAvailableManifest = null;
                     mSelectedPackage = null;
@@ -427,9 +477,13 @@ public final class OtaUpdateManager {
                 mState = State.ERROR;
                 mLastError = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
                 mStatusMessage = "Update check failed: " + mLastError;
+                mSwitchTarget = null;
             } finally {
                 finishOperation();
                 notifyListeners();
+            }
+            if (install) {
+                downloadAndInstall();
             }
         });
         return true;
@@ -513,6 +567,7 @@ public final class OtaUpdateManager {
                 State.IDLE, State.AVAILABLE, State.ERROR)) {
             return;
         }
+        mSwitchTarget = null;
         mExecutor.execute(() -> {
             boolean engineApplyAccepted = false;
             try {
@@ -621,6 +676,9 @@ public final class OtaUpdateManager {
             }
             mEngineApplyStarted = true;
         }
+        // Empty for a normal update, so that an abandoned switch is forgotten.
+        String target = mSwitchTarget;
+        SystemProperties.set(PROP_REQUEST, target != null ? target : "");
         try {
             mUpdateEngine.applyPayload(
                     "file://" + zipFile.getAbsolutePath(),
@@ -712,6 +770,8 @@ public final class OtaUpdateManager {
                 mState = State.IDLE;
                 mProgressPercent = 0;
                 mStatusMessage = "Staged update cancelled.";
+                mSwitchTarget = null;
+                SystemProperties.set(PROP_REQUEST, "");
             } catch (Exception e) {
                 mLastError = "Unable to cancel staged update: " + e.getMessage();
                 mStatusMessage = mLastError;

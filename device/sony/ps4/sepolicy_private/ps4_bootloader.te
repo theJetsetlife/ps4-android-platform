@@ -1,0 +1,7 @@
+# ps4-abl-bootloader, the bootloader menu, runs in the recovery domain and
+# serves fastboot on TCP port 5554. These are the rules fastbootd has.
+recovery_only(`
+  allow recovery node:tcp_socket node_bind;
+  allow recovery port:tcp_socket name_bind;
+  allow recovery self:tcp_socket { create_socket_perms_no_ioctl listen accept };
+')

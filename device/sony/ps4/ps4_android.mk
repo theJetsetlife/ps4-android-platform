@@ -329,6 +329,7 @@ $(error PS4_ADB_KEYS names a file that does not exist: $(PS4_ADB_KEYS))
 endif
 
 PRODUCT_ADB_KEYS := $(PS4_ADB_KEYS)
+PRODUCT_COPY_FILES += $(PS4_ADB_KEYS):$(TARGET_COPY_OUT_RECOVERY)/root/system/product/etc/security/adb_keys
 endif
 
 # Put the system-as-root image in the PS4 super partition and build a

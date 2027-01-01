@@ -237,7 +237,50 @@ It serves an unsigned `dev` manifest and full OTA ZIP only on `127.0.0.1`, reach
 from the PS4 through `adb reverse`; release manifests and package signatures are
 not rewritten or published through this test path.
 
-## 7. Release signing & eng-to-release key migration
+## 7. Release channels, keys and build variants
+
+| Channel | Build | Who has the private AVB key | ADB |
+|---|---|---|---|
+| `stable` | `user` | the project owner only | approved computers only |
+| `beta` | `user` | the beta team | approved computers only |
+| `dev` | `userdebug` | the development team | the team's keys are in the image (`PS4_ADB_KEYS`) |
+
+`tools/release/build_release.sh` takes `PS4_CHANNEL`, `PS4_AVB_KEY` and `OUT_DIR`
+and refuses an image signed by another channel's key. One Android checkout serves
+all three. Use one `OUT_DIR` for `user` and another for `userdebug`.
+
+Every `ps4-abl` knows the three public keys (`payload/ps4-abl/keys/`). A console
+takes the channel of the first channel image that starts successfully. From then on it
+accepts only that key. Until then it also accepts AOSP's public test key, so that
+existing consoles can update. Anybody can sign with the test key: remove it from
+`keys/trusted.mk` when no console needs that step.
+
+**Changing the channel erases all data.** In System update, press the build
+details seven times to show the switch. The updater installs the other channel's
+build and asks `ps4-abl` for the change (`ps4-abl-kexec --request-channel`).
+At the restart `ps4-abl` checks the new slot with the new key. If it is good, the
+new channel and the data wipe are recorded in one write. If not, nothing changes.
+The other channel needs a build newer than the installed one, because
+`update_engine` refuses an older one.
+
+This is software verification. Somebody who can write to the disk from Orbis
+can replace the record in `misc` and the loader payload.
+
+### Network access to recovery, fastbootd and the bootloader menu
+
+With `ro.adb.secure=1` all three accept only computers approved in Android. At
+shutdown Android copies the approved keys to `/metadata/ps4-adb`, and recovery
+loads them. A data wipe erases them. Fastboot listens inside the console only:
+
+    adb connect <ps4-ip>:5555
+    adb forward tcp:5554 tcp:5554
+    fastboot -s tcp:127.0.0.1 getvar all
+
+Recovery uses Ethernet; it has no Wi-Fi yet. The loader payload's own bootloader
+menu on Orbis has no ADB, so its fastboot port stays open to the local network. A
+locked console refuses flashing there.
+
+### APK and OTA signing keys
 
 Release tooling lives in `tools/release/`:
 - `generate_release_keys.py`: generates offline RSA-4096 APK/OTA, AVB, and

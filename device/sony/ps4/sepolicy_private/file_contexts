@@ -3,3 +3,4 @@
 /mnt/ps4-bootlog(/.*)? u:object_r:ps4_bootlog_data_file:s0
 /mnt/ps4-eap(/.*)? u:object_r:ps4_abl_eap_file:s0
 /(system_ext|system/system_ext)/bin/ps4-bt-bonds u:object_r:ps4_bt_bonds_exec:s0
+/metadata/ps4-adb(/.*)? u:object_r:adb_keys_file:s0

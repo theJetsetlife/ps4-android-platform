@@ -1,0 +1,2 @@
+# The release channel the updater asks ps4-abl to switch to at the next restart.
+system_internal_prop(ps4_updater_prop)

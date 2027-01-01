@@ -22,6 +22,8 @@ public final class OtaForegroundService extends Service implements OtaUpdateMana
     public static final String ACTION_DOWNLOAD_INSTALL = "com.ps4.android.updater.DOWNLOAD_INSTALL";
     public static final String ACTION_INSTALL_LOCAL = "com.ps4.android.updater.INSTALL_LOCAL";
     public static final String ACTION_REBOOT_NOW = "com.ps4.android.updater.REBOOT_NOW";
+    public static final String ACTION_SWITCH_CHANNEL = "com.ps4.android.updater.SWITCH_CHANNEL";
+    public static final String EXTRA_CHANNEL = "channel";
     public static final String EXTRA_LOCAL_PATH = "local_path";
 
     private static final String CHANNEL_PROGRESS = "ps4_system_updates";
@@ -63,6 +65,8 @@ public final class OtaForegroundService extends Service implements OtaUpdateMana
             mManager.checkForUpdates();
         } else if (intent != null && ACTION_DOWNLOAD_INSTALL.equals(intent.getAction())) {
             mManager.downloadAndInstall();
+        } else if (intent != null && ACTION_SWITCH_CHANNEL.equals(intent.getAction())) {
+            mManager.switchChannel(intent.getStringExtra(EXTRA_CHANNEL));
         } else if (intent != null && ACTION_INSTALL_LOCAL.equals(intent.getAction())) {
             String path = intent.getStringExtra(EXTRA_LOCAL_PATH);
             if (path != null && !path.isEmpty()) {

@@ -12,14 +12,11 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.View;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 import java.io.File;
@@ -30,7 +27,8 @@ import java.util.Locale;
  * Native Android Settings -> System -> System update screen for PS4 Android.
  */
 public final class MainActivity extends Activity implements OtaUpdateManager.Listener {
-    private static final String[] CHANNELS = {"stable", "beta", "dev"};
+    /** Taps on the build details that show the channel switch, as for developer options. */
+    private static final int TAPS_TO_SHOW_CHANNELS = 7;
 
     private OtaUpdateManager mManager;
     private TextView mDeviceInfo;
@@ -51,6 +49,8 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
     private Button mBtnRestartNow;
     private Button mBtnRestartLater;
     private String mRenderedHistory;
+    private LinearLayout mChannelCard;
+    private int mBuildTaps;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -88,6 +88,11 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
         mDeviceInfo.setLineSpacing(dp(3), 1f);
         mDeviceInfo.setText(buildDeviceSummary());
         deviceCard.addView(mDeviceInfo);
+        deviceCard.setOnClickListener(v -> {
+            if (++mBuildTaps >= TAPS_TO_SHOW_CHANNELS) {
+                mChannelCard.setVisibility(View.VISIBLE);
+            }
+        });
 
         LinearLayout statusCard = addCard(root);
         addSectionLabel(statusCard, "UPDATE STATUS");
@@ -149,39 +154,26 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
 
         addSectionLabel(root, "UPDATE PREFERENCES");
         LinearLayout preferencesCard = addCard(root);
-        TextView channelLabel = new TextView(this);
-        channelLabel.setText("Update channel");
-        channelLabel.setTextSize(15f);
-        preferencesCard.addView(channelLabel);
-
-        Spinner channelSpinner = new Spinner(this);
-        channelSpinner.setAdapter(new ArrayAdapter<>(
-                this, android.R.layout.simple_spinner_dropdown_item, CHANNELS));
-        String curChannel = mManager.getChannel();
-        for (int i = 0; i < CHANNELS.length; i++) {
-            if (CHANNELS[i].equals(curChannel)) {
-                channelSpinner.setSelection(i);
-            }
-        }
-        channelSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
-                mManager.setChannel(CHANNELS[pos]);
-            }
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {}
-        });
-        LinearLayout.LayoutParams channelParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        channelParams.topMargin = dp(4);
-        preferencesCard.addView(channelSpinner, channelParams);
-
         Switch schedSwitch = new Switch(this);
         schedSwitch.setText("Automatically check for updates");
         schedSwitch.setChecked(mManager.isScheduledInstallEnabled());
         schedSwitch.setOnCheckedChangeListener((b, checked) ->
                 mManager.setScheduledInstallEnabled(checked));
         addPreferenceSwitch(preferencesCard, schedSwitch);
+
+        mChannelCard = addCard(root);
+        mChannelCard.setVisibility(View.GONE);
+        addSectionLabel(mChannelCard, "RELEASE CHANNEL (DEVELOPERS)");
+        TextView channelInfo = new TextView(this);
+        channelInfo.setText("This console is on the " + mManager.getChannel() + " channel. Each"
+                + " channel is signed with its own key, so changing it erases all data.");
+        mChannelCard.addView(channelInfo);
+        for (String channel : OtaUpdateManager.CHANNELS) {
+            if (!channel.equals(mManager.getChannel())) {
+                addFullWidthButton(mChannelCard, "Switch to " + channel,
+                        v -> confirmChannelSwitch(channel));
+            }
+        }
 
         LinearLayout historyCard = addCard(root);
         addSectionLabel(historyCard, "UPDATE HISTORY");
@@ -265,6 +257,7 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
         boolean needsRestart = st == OtaUpdateManager.State.UPDATED_NEED_REBOOT;
         mRestartActionsRow.setVisibility(needsRestart ? View.VISIBLE : View.GONE);
         mBtnRestartNow.setVisibility(needsRestart ? View.VISIBLE : View.GONE);
+        mBtnRestartNow.setText(mgr.getSwitchTarget() != null ? "Erase and restart" : "Restart now");
         mBtnRestartLater.setVisibility(needsRestart ? View.VISIBLE : View.GONE);
         mBtnLocal.setEnabled(st == OtaUpdateManager.State.IDLE
                 || st == OtaUpdateManager.State.AVAILABLE
@@ -302,6 +295,22 @@ public final class MainActivity extends Activity implements OtaUpdateManager.Lis
                 Build.VERSION.RELEASE, Build.VERSION.SDK_INT,
                 Build.DISPLAY, Build.VERSION.SECURITY_PATCH,
                 slot, bl, vb);
+    }
+
+    private void confirmChannelSwitch(String channel) {
+        new AlertDialog.Builder(this)
+                .setTitle("Erase everything and switch to " + channel + "?")
+                .setMessage("The newest " + channel + " build is downloaded and installed. When the"
+                        + " console restarts, all apps, accounts, files and settings on it are"
+                        + " erased. This cannot be undone. Going back erases everything again.")
+                .setPositiveButton("Erase and switch", (d, w) -> {
+                    Intent svc = new Intent(this, OtaForegroundService.class);
+                    svc.setAction(OtaForegroundService.ACTION_SWITCH_CHANNEL);
+                    svc.putExtra(OtaForegroundService.EXTRA_CHANNEL, channel);
+                    startForegroundService(svc);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void promptLocalPackage() {

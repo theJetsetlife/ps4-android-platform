@@ -32,5 +32,19 @@ on post-fs-data
 on property:sys.boot_completed=1 && property:ro.boot.bootloader=ps4-abl
     exec_background - root root -- /system_ext/bin/ps4-abl-kexec --unload
 
+# Recovery, fastbootd and the bootloader menu accept the computers approved
+# here. Remove the old copy first: a revoked key must not stay behind.
+on shutdown && property:ro.boot.bootloader=ps4-abl
+    mkdir /metadata/ps4-adb 0750 root shell
+    rm /metadata/ps4-adb/adb_keys
+    copy /data/misc/adb/adb_keys /metadata/ps4-adb/adb_keys
+    chown root shell /metadata/ps4-adb/adb_keys
+    chmod 0640 /metadata/ps4-adb/adb_keys
+
+# The updater installed a build of another release channel. Record the request
+# before the decision below; ps4-abl checks the new slot's key before it erases.
+on shutdown && property:ro.boot.bootloader=ps4-abl && property:ps4.updater.channel=*
+    exec - root root -- /system_ext/bin/ps4-abl-kexec --request-channel ${ps4.updater.channel}
+
 on shutdown && property:ro.boot.bootloader=ps4-abl
     exec - root root -- /system_ext/bin/ps4-abl-kexec ${sys.shutdown.requested:-1}

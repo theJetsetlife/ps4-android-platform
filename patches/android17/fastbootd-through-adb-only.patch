@@ -1,0 +1,67 @@
+Subject: fastbootd: accept network connections only through ADB
+
+The fastboot protocol has no authentication and the PS4 has no USB device port,
+so fastbootd listens on the network. With ro.adb.secure=1 listen on the
+loopback address only. An approved computer reaches it with
+adb forward tcp:5554 tcp:5554. Builds without ADB authentication are unchanged.
+---
+diff --color -ru /tmp/claude-1000/s/667215846772/scratchpad/acc/core/a/fastboot/device/tcp_client.cpp /tmp/claude-1000/s/667215846772/scratchpad/acc/core/b/fastboot/device/tcp_client.cpp
+--- a/fastboot/device/tcp_client.cpp
++++ b/fastboot/device/tcp_client.cpp
+@@ -46,7 +46,12 @@
+ }
+ 
+ ClientTcpTransport::ClientTcpTransport() {
+-    service_ = Socket::NewServer(Socket::Protocol::kTcp, kDefaultPort);
++    // fastboot has no authentication of its own. Where ADB requires it, accept only
++    // connections that come through ADB: adb forward tcp:5554 tcp:5554
++    service_ = android::base::GetBoolProperty("ro.adb.secure", true)
++                       ? Socket::NewLoopbackServer(kDefaultPort)
++                       : Socket::NewServer(Socket::Protocol::kTcp, kDefaultPort);
++    CHECK(service_ != nullptr) << "Cannot listen on port " << kDefaultPort;
+ 
+     // A workaround to notify recovery to continue its work.
+     android::base::SetProperty("sys.usb.ffs.ready", "1");
+diff --color -ru /tmp/claude-1000/s/667215846772/scratchpad/acc/core/a/fastboot/socket.cpp /tmp/claude-1000/s/667215846772/scratchpad/acc/core/b/fastboot/socket.cpp
+--- a/fastboot/socket.cpp
++++ b/fastboot/socket.cpp
+@@ -270,6 +270,24 @@
+ }
+ 
+ // This functionality is currently only used by tests so we don't need any error messages.
++#ifndef _WIN32
++std::unique_ptr<Socket> Socket::NewLoopbackServer(int port) {
++    cutils_socket_t sock = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
++    if (sock == INVALID_SOCKET) return nullptr;
++    const int on = 1;
++    sockaddr_in addr = {};
++    addr.sin_family = AF_INET;
++    addr.sin_port = htons(port);
++    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    if (setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on)) ||
++        bind(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) || listen(sock, 1)) {
++        close(sock);
++        return nullptr;
++    }
++    return std::unique_ptr<TcpSocket>(new TcpSocket(sock));
++}
++#endif
++
+ std::unique_ptr<Socket> Socket::NewServer(Protocol protocol, int port) {
+     if (protocol == Protocol::kUdp) {
+         cutils_socket_t sock = socket_inaddr_any_server(port, SOCK_DGRAM);
+diff --color -ru /tmp/claude-1000/s/667215846772/scratchpad/acc/core/a/fastboot/socket.h /tmp/claude-1000/s/667215846772/scratchpad/acc/core/b/fastboot/socket.h
+--- a/fastboot/socket.h
++++ b/fastboot/socket.h
+@@ -63,6 +63,11 @@
+     // calls to Send().
+     static std::unique_ptr<Socket> NewServer(Protocol protocol, int port);
+ 
++#ifndef _WIN32
++    // As a TCP NewServer(), but reachable from this machine only.
++    static std::unique_ptr<Socket> NewLoopbackServer(int port);
++#endif
++
+     // Destructor closes the socket if it's open.
+     virtual ~Socket();
+ 

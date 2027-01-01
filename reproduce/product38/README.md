@@ -66,6 +66,8 @@ This table covers the releases up to `ps4.r5.4`. The newer ones are in the
 | `packages/modules/Wifi` | `wifi-nl80211-feature-bits.patch` | Read the nl80211 feature word as bits, so scans work on drivers without random-MAC scanning |
 | `system/sepolicy` | `sepolicy-kexec-loader.patch` | Private attribute `kexec_loader`: the one domain allowed `kexec_image_load`/`kexec_initramfs_load` and `misc` access (only PS4 `ps4_abl` carries it) |
 | `system/core` | `init-reboot-rescue-target.patch` | Handle `sys.powerctl=reboot,rescue` (`adb reboot rescue`) via BCB `boot-rescue` + kexec |
+| `packages/modules/adb` | `adb-recovery-keeps-authentication.patch` | Authenticate in recovery where ro.adb.secure asks for it |
+| `system/core` | `fastbootd-through-adb-only.patch` | Accept network connections only through adb |
 | `bootable/recovery` | `recovery-restart-after-wipe.patch` | Start Android right after a requested wipe; keep a bootloader wipe request when the wipe fails |
 
 The graphics build applies the `external/mesa3d` patches itself and needs an untouched

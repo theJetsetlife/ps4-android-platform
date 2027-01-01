@@ -1,16 +1,45 @@
 # PS4 recovery and Linux-hosted OEM bootloader mode:
 # No USB device controller exists on Aeolia, Belize or Baikal (xHCI is
 # host-only), so adbd, fastbootd and ps4-abl-bootloader listen on TCP.
-#   adb connect <ps4-ip>:5555          (recovery / sideload / rescue)
+#   adb connect <ps4-ip>:5555          (all of them, and recovery / sideload / rescue)
 #   fastboot -s tcp:<ps4-ip> ...       (fastbootd or ps4-abl-bootloader, port 5554)
+# With ro.adb.secure=1 (user builds) only computers approved in Android may
+# connect, and fastboot is reached through them:
+#   adb forward tcp:5554 tcp:5554 && fastboot -s tcp:127.0.0.1 ...
 # The interface address comes from the ps4-abl ip= kernel argument.
 on init
     setprop service.adb.tcp.port 5555
     setprop fastbootd.protocol tcp
 
+# The keys Android saved at its last shutdown (ps4-abl-kexec.rc). A data wipe
+# erases them too. Copy them to memory and unmount: a mounted /metadata would
+# stop recovery from formatting it.
+on post-fs
+    mkdir /data/misc
+    mkdir /data/misc/adb
+    mount tmpfs tmpfs /data/misc/adb nosuid nodev noexec mode=0750,uid=0,gid=2000
+    restorecon /data/misc/adb
+    wait /dev/block/by-name/metadata 10
+    mount ext4 /dev/block/by-name/metadata /metadata nosuid nodev noatime
+    copy /metadata/ps4-adb/adb_keys /data/misc/adb/adb_keys
+    umount /metadata
+    chown root shell /data/misc/adb/adb_keys
+    chmod 0640 /data/misc/adb/adb_keys
+
+on property:sys.usb.config=fastboot
+    start adbd
+
+# AOSP starts adbd in recovery only on debuggable or unlocked devices. Here it
+# is the only way in, and it accepts approved computers only.
+on boot && property:ro.adb.secure=1
+    start adbd
+
+on property:sys.usb.state=none && property:ro.adb.secure=1
+    start adbd
+
 # Genuine Linux-hosted OEM bootloader mode (is-userspace=no, HDMI framebuffer UI,
 # physical confirmation for lock/unlock, TCP fastboot on 5554, kexec-only exit).
-service ps4_abl_bootloader /system/bin/ps4-abl-bootloader --via-init
+service ps4_abl_bootloader /system/bin/ps4-abl-bootloader --via-init --adb-secure ${ro.adb.secure:-1}
     seclabel u:r:recovery:s0
     user root
     group root graphics inet
@@ -25,3 +54,4 @@ on boot
 on boot && property:ro.boot.ps4.bootloader_mode=1
     stop recovery
     start ps4_abl_bootloader
+    start adbd
