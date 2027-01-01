@@ -36,6 +36,11 @@ fi
 export PS4_KERNEL_IMAGE=${PS4_KERNEL_IMAGE:-$kernel_dir/bzImage}
 PS4_KERNEL_SHA256=$(sha256sum "$PS4_KERNEL_IMAGE" | cut -d' ' -f1)
 export PS4_KERNEL_SHA256
+# Android takes files only from its own folder. These are public keys.
+if [ -n "${PS4_ADB_KEYS:-}" ]; then
+    install -D -m 0644 "$PS4_ADB_KEYS" "$top/device/sony/ps4-private/adb_keys" || exit 2
+    export PS4_ADB_KEYS=device/sony/ps4-private/adb_keys
+fi
 log=${LOG:-$PWD/android-build-$BUILD_NUMBER.log}
 
 say() { printf '%s %s\n' "$(date '+%I:%M:%S %p')" "$*" | tee -a "$log"; }
