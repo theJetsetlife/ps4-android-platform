@@ -69,6 +69,16 @@ class ReleasePipelineAndHttpResumeTest(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("REFUSED", r.stderr + r.stdout)
 
+    def test_signing_replaces_every_public_key(self):
+        sys.path.insert(0, str(BUILD_OTA.parent))
+        import build_release_ota
+        args = build_release_ota.signing_args(Path("/k"), Path("/avb.pem"), Path("in.zip"), Path("out.zip"))
+        for name in ("bluetooth", "nfc"):
+            self.assertIn(f"build/make/target/product/security/{name}=/k/{name}", args)
+        self.assertEqual(args[args.index("--avb_vbmeta_key") + 1], "/avb.pem")
+        # Only vbmeta: the tool stops on a key for a partition that is not chained.
+        self.assertEqual([a for a in args if a.endswith("_key")], ["--avb_vbmeta_key"])
+
     def test_release_keys_manifest_signing_and_tamper_rejection(self):
         keys_dir = self.tmp / "keys"
         out_dir = self.tmp / "release"

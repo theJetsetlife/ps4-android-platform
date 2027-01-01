@@ -1,0 +1,13 @@
+# init.recovery.ps4.rc detaches the kernel's text console from the screen.
+# Without this every kernel message erases part of the fastbootd and
+# bootloader menus. AOSP forbids init to write unlabelled sysfs files.
+type sysfs_ps4_vtconsole, fs_type, sysfs_type;
+recovery_only(`
+  allow init sysfs_ps4_vtconsole:file w_file_perms;
+')
+
+# It also mounts a small memory disk over /data/misc/adb for the computers
+# approved in Android; the root file system's policy forbids writing them there.
+recovery_only(`
+  allow init adb_keys_file:dir mounton;
+')

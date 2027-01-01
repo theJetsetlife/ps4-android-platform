@@ -86,6 +86,18 @@ def run_releasetool(tool_bin: Path, args: list[str], extra_path: Path):
     subprocess.run([str(tool_bin), *args], env=env, check=True)
 
 
+def signing_args(keys: Path, avb_key: Path, source: Path, signed: Path) -> list[str]:
+    """Arguments that replace every public AOSP key. One vbmeta covers all
+    partitions, so only it takes an AVB key. -d does not cover Bluetooth and NFC."""
+    public = "build/make/target/product/security"
+    return ["-o", "-d", str(keys),
+            "-k", f"{public}/bluetooth={keys}/bluetooth",
+            "-k", f"{public}/nfc={keys}/nfc",
+            "--avb_vbmeta_key", str(avb_key),
+            "--avb_vbmeta_algorithm", "SHA256_RSA4096",
+            str(source), str(signed)]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -97,6 +109,13 @@ def main():
                     help="Output directory for release artifacts (keep outside Git)")
     ap.add_argument("--keys-dir", type=Path,
                     help="Offline release keys directory (from generate_release_keys.py)")
+    ap.add_argument("--avb-key", type=Path,
+                    help="Private AVB key of the channel (default: avb_rsa4096.pem in --keys-dir)")
+    ap.add_argument("--manifest-key", type=Path,
+                    help="Private manifest key (default: manifest_rsa4096.pem in --keys-dir)")
+    ap.add_argument("--wipe-data", choices=("yes", "no"),
+                    help="Required with --keys-dir. yes: the update erases all data. Needed when "
+                         "the installed build has other app keys, or Android does not start")
     ap.add_argument("--prev-target-files", type=Path, action="append", default=[],
                     help="Retained previous signed target_files.zip for incremental OTA generation")
     ap.add_argument("--channel", choices=("stable", "beta", "dev"), default="dev")
@@ -135,26 +154,23 @@ def main():
     if not args.gdrive_full_id and not args.ia_item and not args.mirror:
         sys.exit("Provide at least --gdrive-full-id, --ia-item, or --mirror for OTA download URLs.")
 
+    if args.keys_dir and not args.manifest_only and not args.wipe_data:
+        sys.exit("State --wipe-data yes or no: new app keys need an update that erases the data.")
+    wipe = ["--wipe_user_data"] if args.wipe_data == "yes" else []
+    if wipe and args.prev_target_files:
+        sys.exit("An update that erases the data is a full update: leave out --prev-target-files.")
+    mf_key = args.manifest_key or (args.keys_dir / "manifest_rsa4096.pem" if args.keys_dir else None)
+    if mf_key and not mf_key.is_file():
+        sys.exit(f"Missing manifest key: {mf_key}")
+
     signed_tf = args.target_files.resolve()
     if not args.manifest_only and args.keys_dir:
         keys = args.keys_dir.resolve()
+        avb_key = (args.avb_key or keys / "avb_rsa4096.pem").resolve()
+        if not avb_key.is_file():
+            sys.exit(f"Missing AVB key: {avb_key}")
         signed_tf = out_dir / f"ps4_android-target_files-{args.release_version}-signed.zip"
-        sign_args = [
-            "-o",
-            "-d", str(keys),
-            "--avb_vbmeta_key", str(keys / "avb_rsa4096.pem"),
-            "--avb_vbmeta_algorithm", "SHA256_RSA4096",
-            "--avb_system_key", str(keys / "avb_rsa4096.pem"),
-            "--avb_system_algorithm", "SHA256_RSA4096",
-            "--avb_boot_key", str(keys / "avb_rsa4096.pem"),
-            "--avb_boot_algorithm", "SHA256_RSA4096",
-            "--avb_init_boot_key", str(keys / "avb_rsa4096.pem"),
-            "--avb_init_boot_algorithm", "SHA256_RSA4096",
-            "--avb_recovery_key", str(keys / "avb_rsa4096.pem"),
-            "--avb_recovery_algorithm", "SHA256_RSA4096",
-            str(args.target_files.resolve()),
-            str(signed_tf),
-        ]
+        sign_args = signing_args(keys, avb_key, args.target_files.resolve(), signed_tf)
         run_releasetool(host_bin / "sign_target_files_apks", sign_args, host_bin)
 
     props = read_target_files_props(signed_tf)
@@ -173,7 +189,7 @@ def main():
         out_dir / f"ps4_android-ota-full-{args.release_version}.zip"
     )
     if not args.manifest_only:
-        ota_args = ["-v"]
+        ota_args = ["-v", *wipe]
         if args.keys_dir:
             ota_args += ["-k", str(args.keys_dir.resolve() / "releasekey")]
         ota_args += [str(signed_tf), str(full_ota)]
@@ -216,6 +232,7 @@ def main():
         "product": product,
         "abi": abi,
         "release_notes": notes,
+        "erases_data": bool(wipe),
         "full_package": {
             "filename": full_ota.name,
             "size_bytes": full_ota.stat().st_size,
@@ -241,8 +258,7 @@ def main():
             "internal_path": args.loader_internal_path,
         }
     payload_str = json.dumps(payload_obj, sort_keys=True, separators=(",", ":"))
-    mf_key = (args.keys_dir.resolve() / "manifest_rsa4096.pem") if args.keys_dir else None
-    sig_alg, sig_b64 = sign_manifest_payload(payload_str, mf_key if (mf_key and mf_key.exists()) else None)
+    sig_alg, sig_b64 = sign_manifest_payload(payload_str, mf_key)
 
     envelope = {
         "payload": payload_str,

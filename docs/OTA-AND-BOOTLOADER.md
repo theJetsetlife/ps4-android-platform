@@ -306,12 +306,13 @@ Release tooling lives in `tools/release/`:
 > updating the embedded key in `ps4-abl` simultaneously.
 >
 > **Required migration procedure:**
-> 1. Retain `eng` builds on the `dev` channel signed with test-keys for existing
->    development SSDs.
-> 2. Transition to `release-keys` (`userdebug` or `user` build) via a clean
->    initial installation (or factory reset) using a `ps4-abl` build carrying
->    the release `avb_rsa4096.avbpubkey` and `Ps4SystemUpdater` carrying
->    `manifest_rsa4096_pub.pem`.
+> 1. Build the channel image, then sign it with `build_release_ota.py --keys-dir
+>    KEYS --avb-key KEY --manifest-key KEY --wipe-data yes`. The update itself
+>    then asks recovery to erase `/data`.
+> 2. Builds up to r5.4 know only the public test keys. They refuse this update
+>    without changing anything. Such a console needs a clean installation with the
+>    new loader, or first an update signed with the test keys that carries the
+>    new `ps4-abl` and the channel's OTA certificate (`PRODUCT_EXTRA_OTA_KEYS`).
 > 3. From that first `release-keys` build onward, all subsequent full and
 >    incremental OTAs preserve installed apps, accounts, settings, internal
 >    storage, OEM unlock eligibility, and bootloader lock state.

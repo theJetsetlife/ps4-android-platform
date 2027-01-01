@@ -33,7 +33,8 @@ APK_KEYS = (
 def is_inside_git_repo(path: Path) -> bool:
     cur = path.resolve()
     for parent in (cur, *cur.parents):
-        if (parent / ".git").exists():
+        # A worktree has a .git file. An empty .git folder is not a repository.
+        if (parent / ".git").is_file() or (parent / ".git/HEAD").exists():
             return True
     return False
 
