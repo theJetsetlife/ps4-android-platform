@@ -74,10 +74,19 @@ AB_OTA_PARTITIONS := \
     system \
     vbmeta
 
-# Use AOSP's development AVB key, but keep the system hashtree enforced in eng.
+# PS4_AVB_KEY names the private release key, kept outside the source. Without it
+# the images get AOSP's public test key, which a release-stage ps4-abl refuses.
+# The system hashtree stays enforced in eng.
 BOARD_AVB_ENABLE := true
 BOARD_AVB_ALGORITHM := SHA256_RSA4096
+ifneq ($(PS4_AVB_KEY),)
+ifeq ($(wildcard $(PS4_AVB_KEY)),)
+$(error PS4_AVB_KEY names a file that does not exist: $(PS4_AVB_KEY))
+endif
+BOARD_AVB_KEY_PATH := $(PS4_AVB_KEY)
+else
 BOARD_AVB_KEY_PATH := external/avb/test/data/testkey_rsa4096.pem
+endif
 BOARD_AVB_SYSTEM_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
 BOARD_AVB_DISABLE_HASHTREE_FOR_ENG := false
 

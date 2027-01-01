@@ -10,7 +10,8 @@ include $(PS4_PAYLOAD_SDK)/toolchain/orbis.mk
 
 # ps4-abl (the Android bootloader) and libavb, built from their own tree.
 ABL     ?= ../ps4-abl
-ABL_KEYS ?= $(ABL)/keys/aosp-testkey_rsa4096.avbpubkey
+include $(ABL)/keys/trusted.mk
+ABL_KEYS ?= $(addprefix $(ABL)/keys/,$(ABL_TRUSTED))
 AVB_DIR := $(ABL)/third_party/avb/libavb
 
 ELF     := build/googlebook-loader.elf
@@ -57,7 +58,7 @@ build/avb/%.o: $(AVB_DIR)/%.c build/avb.verified
 	@mkdir -p $(dir $@)
 	$(CC) $(AVB_CFLAGS) -c $< -o $@
 
-build/abl_keys.c: $(ABL)/tools/embed_keys.py $(ABL_KEYS)
+build/abl_keys.c: $(ABL)/tools/embed_keys.py $(ABL)/keys/trusted.mk $(ABL_KEYS)
 	@mkdir -p build
 	python3 $(ABL)/tools/embed_keys.py $@ $(ABL_KEYS)
 

@@ -5,7 +5,8 @@ AOSP ?= $(if $(ANDROID_BUILD_TOP),$(ANDROID_BUILD_TOP),$(HOME)/aosp)
 BUILD_ROOT ?= $(AOSP)/out-ps4-r5
 OUT ?= $(BUILD_ROOT)/target/product/ps4
 LAYOUT ?= ../../tools/ps4-layout.sfdisk
-KEYS ?= keys/aosp-testkey_rsa4096.avbpubkey
+include keys/trusted.mk
+KEYS ?= $(addprefix keys/,$(ABL_TRUSTED))
 
 SAN := -fsanitize=address,undefined
 CFLAGS := -std=c11 -O2 -g -Wall -Wextra -Werror -Isrc $(SAN)
@@ -41,7 +42,7 @@ build/avb.verified: third_party/avb/SHA256SUMS $(AVB_SRC)
 	cd third_party/avb && sha256sum --quiet -c SHA256SUMS
 	@touch $@
 
-build/keys.c: tools/embed_keys.py $(KEYS)
+build/keys.c: tools/embed_keys.py keys/trusted.mk $(KEYS)
 	@mkdir -p build
 	python3 tools/embed_keys.py $@ $(KEYS)
 
@@ -51,6 +52,10 @@ build/host_test: tests/host_test.c $(LIB) src/*.h
 
 build/e2e_test: tests/e2e_test.c $(ABL) $(AVB_OBJ) src/*.h
 	$(CC) $(CFLAGS) -o $@ tests/e2e_test.c $(ABL) $(AVB_OBJ)
+
+# One binary per key table, for tests/keys_test.sh.
+build/keyt/%: tests/keys_test.c $(ABL) $(AVB_OBJ) src/*.h
+	$(CC) $(CFLAGS) -o $@ tests/keys_test.c $(filter-out build/keys.c,$(ABL)) $(KEYT_TABLE) $(AVB_OBJ)
 
 build/fb_server: tests/fb_server.c $(ABL) $(AVB_OBJ) src/*.h
 	$(CC) $(CFLAGS) -o $@ tests/fb_server.c $(ABL) $(AVB_OBJ)
@@ -81,6 +86,8 @@ test: build/host_test build/conformance build/e2e_test build/fb_server build/ps4
 	  build/rec/recovery.img build/rec/vbmeta.img
 	tests/fastboot_client_test.sh $(LAYOUT) $(OUT)
 	tests/linux_kexec_test.sh $(LAYOUT) $(OUT)
+	tests/keys_test.sh $(LAYOUT) $(OUT) $(BUILD_ROOT)/host/linux-x86/bin/avbtool \
+	  $(AOSP)/external/avb/test/data/testkey_rsa4096.pem
 
 clean:
 	rm -rf build

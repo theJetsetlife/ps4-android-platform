@@ -245,8 +245,8 @@ def main():
         args.top, args.out, args.kernel_sha256)
     avb = host / "avbtool"
     vbmeta = product / "vbmeta.img"
-    run(avb, "verify_image", "--key", args.top / "external/avb/test/data/testkey_rsa4096.pem",
-        "--image", vbmeta)
+    run(avb, "verify_image", "--image", vbmeta)
+    run(sys.executable, "-B", Path(__file__).with_name("release") / "check_avb_keys.py", vbmeta)
     require(vbmeta.stat().st_size == 65536, "Unexpected vbmeta file size")
     padded = stage / "vbmeta_a.img"
     padded.write_bytes(vbmeta.read_bytes().ljust(8 * MIB, b"\0"))

@@ -16,6 +16,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 from tools import package_ps4 as pack  # noqa: E402
+from tools.release.check_avb_keys import check as check_avb_keys  # noqa: E402
 from tools.release.verify_ota_artifact import verify_ota_zip  # noqa: E402
 
 PAYLOAD_DUMPER_SHA256 = "9e0a667a2e5f43fea8074bace4b3ad7aca2e109d28fee6007533110fb5af1a7b"
@@ -123,9 +124,8 @@ def package(args):
                 "payload-dumper-go did not produce all required partitions")
 
         avbtool = host / "avbtool"
-        test_key = top / "external/avb/test/data/testkey_rsa4096.pem"
-        checked_run(avbtool, "verify_image", "--key", test_key,
-                    "--image", partition_paths["vbmeta"])
+        checked_run(avbtool, "verify_image", "--image", partition_paths["vbmeta"])
+        check_avb_keys(partition_paths["vbmeta"])
         boot_info = capture(avbtool, "info_image", "--image", partition_paths["boot"]).decode()
         system_info = capture(avbtool, "info_image", "--image", partition_paths["system"]).decode()
         require(fingerprint in boot_info and fingerprint in system_info,
