@@ -3,16 +3,20 @@ package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
+// "path" keeps the folders below aidl/ equal to the package names, which the AIDL compiler checks.
+filegroup {
+    name: "ps4-procfs-reader-aidl",
+    srcs: ["aidl/**/*.aidl"],
+    path: "aidl",
+}
+
 // The process list in Ruby's Task Manager. Googlebook has its own programs for this.
 cc_binary {
     name: "ps4-procfs-reader",
     system_ext_specific: true,
     srcs: [
         "main.cpp",
-        "aidl/com/android/desktop/serviceability/IDesktopServiceabilityService.aidl",
-        "aidl/com/android/desktop/serviceability/ProcessMemoryUsageInfo.aidl",
-        "aidl/com/google/android/desktop/procfs_reader/IProcfsReader.aidl",
-        "aidl/com/google/android/desktop/procfs_reader/ProcessCpuUsage.aidl",
+        ":ps4-procfs-reader-aidl",
     ],
     aidl: {
         local_include_dirs: ["aidl"],
