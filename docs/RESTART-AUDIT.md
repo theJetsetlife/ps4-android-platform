@@ -113,8 +113,19 @@ once with `#79`; recovery and fastbootd are not tested. Each slot needs its own
 kernel with the change. A restart to the PS4 system is a hardware reset and is
 not affected.
 
-`#82` limits the change to the PS4 Pro and also stops the boot splash from being
-drawn over recovery and the bootloader. It is not tested on a console yet.
+### Results on all three consoles (January 1 and 2, 2027)
+
+| Console | Kernel | Result |
+| --- | --- | --- |
+| Pro | `#82` (bus mastering left on, Pro only) | 10 Android restarts out of 10 |
+| Slim | `#87` | 3 Android restarts out of 3; recovery, fastbootd, rescue, bootloader and back |
+| Fat | `#87` (still with the list) | 3 Android restarts out of 3, then the jump to the bootloader switched the console **off** |
+| Fat | `#89` (bus mastering left on) | 13 out of 13: Android, recovery, fastbootd, rescue, three times the bootloader |
+
+The Fat showed the same power-off as the Pro, so the release kernel leaves bus
+mastering on for both. The Slim keeps the list: it has passed with it. The fault
+was seen only once on the Fat, so a run of 30 on the Fat and the Pro is still
+open.
 
 One open point from the `#79` series: shortly after restart 5 the HDMI output
 read as disconnected once. The TV had no picture during the restarts and showed

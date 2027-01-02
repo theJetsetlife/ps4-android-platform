@@ -7,6 +7,39 @@
 
 ## Current checkpoint
 
+**January 2, 2027 · preparing `ps4.r5.5` · release kernel `#94`**
+
+This block is the current state. Older entries below are history.
+
+- **Restarts:** the power-off is fixed on the Pro and the Fat by leaving bus
+  mastering on. Results for all consoles are in the
+  [restart audit](RESTART-AUDIT.md#results-on-all-three-consoles-january-1-and-2-2027).
+  Open: 30 restarts in a row on the Pro and the Fat.
+- **Menus:** recovery, fastbootd, rescue and the bootloader were seen on the
+  Pro, Slim and Fat.
+- **HDMI after a replug:** two kernel faults, both fixed. The Fat never asked
+  the power controller for cable messages (`ps4-aeolia-hdmi-events`). And after
+  a replug the same mode only swapped the framebuffer, so the HDMI chip was
+  never set up again (`ps4-hdmi-replug-modeset`). On the Fat with `#93` the
+  picture came back by itself, 0.25 s after the plug. Open: the same test on the
+  Slim and the Pro, and a move between two screens. In recovery and the other
+  menus a replug still leaves the screen black.
+  AOSP MCP server: only the emulator's hotplug client and SurfaceFlinger's
+  `onHotplug`, nothing on this driver. Android CLI: not used for this.
+- **Written and compiled, not run on a console:** Esc in rescue mode, Reboot to
+  Orbis in the power menu, the loader's yellow and red warnings.
+- **Keys:** Stable, Beta and Dev each have their own Verified Boot key. Moving
+  to r5.5, or between channels, erases the data once.
+- **Kernel source:** `#94`, tree `dec45db3be47a10de539404fff1ba4b592aa80ce`, 43 patches
+  ([series](../reproduce/product38/kernel-series.txt)). Test kernels `#89`,
+  `#91` and `#93` added the last three changes one by one. `#94` is not built
+  yet.
+- **Next:** build `#94`, build Stable with it, fresh flash and the
+  [hardware test](R5.5-HARDWARE-TEST.md), then the SSD image and a live update.
+- **Known:** the Slim's Wi-Fi uses a generic MAC address.
+
+### Before January 2, 2027
+
 **December 30, 2026 · R5.4.3 (`ps4.r5.4.3.20261230`) · Product 38 · Android 17 · kernel #44**
 
 `ps4.r5.4.3.20261230` (built, `verify_product.py` passed, signed OTA ZIP verified, currently staged for Slim live validation) builds on the physically validated **`ps4.r5.4.2.20261229`** + **Kernel `#44`** baseline on PS4 Slim (Baikal):
