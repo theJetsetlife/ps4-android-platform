@@ -66,6 +66,24 @@ This block is the current state. Older entries below are history.
   - *Step 4:* repeat on the Fat and the Slim.
   - AOSP MCP server: only the software and emulator decoders. Android CLI: only
     general codec pages.
+- **Hardware pointer (measured, not written).** On the Fat's desktop (January 2,
+  2027, `#93`) the processor was 0.6% busy at rest and 12.4% with a simulated
+  125 Hz mouse. Every move composes the whole screen again.
+  - Per thread, in percent of one core: SurfaceFlinger about 22, the composer 6,
+    kernel buffer workers about 11. A hardware pointer can save most of these 40.
+    Input handling in `system_server`, the launcher and SystemUI stays.
+  - *Composer:* accept one `CURSOR` layer, copy it into a 64x64 ARGB buffer and
+    use the legacy cursor calls. `dce_v8_0` has them, with a limit of 64x64 on
+    Liverpool and Gladius. Anything larger, rotated or scaled stays `CLIENT`.
+  - *SurfaceFlinger:* needed as well. In Android 17 a move is a `Geometry`
+    change, which is in `kMustComposite`, and `setCursorPosition` only queues a
+    command until the next composition.
+  - *Test:* pointer shape and edges, hide and show, screenshots, HDMI replug,
+    sleep, 1080p and 4K.
+  - AOSP MCP server: `updateCursorAsync` and `writeCursorPositionToHWC`.
+    Android CLI: not used, the console was measured directly.
+- **Multi-generational LRU.** Off in our kernel (`CONFIG_LRU_GEN`). May reduce
+  stutter when memory is short. Needs its own test kernel.
 - **Wi-Fi in recovery, fastbootd and the bootloader menu.** They need a network
   cable today.
 
