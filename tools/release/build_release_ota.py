@@ -85,10 +85,10 @@ def build_urls(filename: str, ia_item: str | None, mirrors: list[str],
     return urls
 
 
-def run_releasetool(tool_bin: Path, args: list[str], extra_path: Path):
+def run_releasetool(tool_bin: Path, args: list[str], extra_path: Path, cwd: Path | None = None):
     env = dict(os.environ)
     env["PATH"] = f"{extra_path}:{env.get('PATH', '')}"
-    subprocess.run([str(tool_bin), *args], env=env, check=True)
+    subprocess.run([str(tool_bin), *args], env=env, check=True, cwd=cwd)
 
 
 def signing_args(keys: Path, avb_key: Path, source: Path, signed: Path) -> list[str]:
@@ -108,6 +108,9 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--aosp-host-bin", type=Path, required=True,
                     help="Path to AOSP out/host/linux-x86/bin (contains ota_from_target_files, avbtool, etc.)")
+    ap.add_argument("--aosp-top", type=Path,
+                    help="Android source tree, required with --keys-dir: the signing tool finds "
+                         "the modules' keys relative to it")
     ap.add_argument("--target-files", type=Path, required=True,
                     help="Input unsigned (or pre-signed) target_files.zip")
     ap.add_argument("--out-dir", type=Path, required=True,
@@ -161,6 +164,10 @@ def main():
 
     if args.keys_dir and not args.manifest_only and not args.wipe_data:
         sys.exit("State --wipe-data yes or no: new app keys need an update that erases the data.")
+    top = args.aosp_top.resolve() if args.aosp_top else None
+    if args.keys_dir and not args.manifest_only and not (
+            top and (top / "build/make/target/product/security").is_dir()):
+        sys.exit("--keys-dir needs --aosp-top, the Android source tree.")
     wipe = ["--wipe_user_data"] if args.wipe_data == "yes" else []
     if wipe and args.prev_target_files:
         sys.exit("An update that erases the data is a full update: leave out --prev-target-files.")
@@ -176,7 +183,7 @@ def main():
             sys.exit(f"Missing AVB key: {avb_key}")
         signed_tf = out_dir / f"ps4_android-target_files-{args.release_version}-signed.zip"
         sign_args = signing_args(keys, avb_key, args.target_files.resolve(), signed_tf)
-        run_releasetool(host_bin / "sign_target_files_apks", sign_args, host_bin)
+        run_releasetool(host_bin / "sign_target_files_apks", sign_args, host_bin, top)
 
     # Recovery uses the slot's boot kernel. Check the signed target and retained
     # source slots before creating any OTA, copying a loader or signing a manifest.
