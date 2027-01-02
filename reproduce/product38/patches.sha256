@@ -42,6 +42,7 @@ fc11a0079a614d407b9bcf62958aad423c7df923da479d8efd716a7542de0122  patches/kernel
 3b3bbdb84bef409d1f21a7481c49387b9c3144199567ded28466b85a894b7056  patches/kernel/android-mainline-7.3.0-ps4-kexec-sdio-wlan.patch
 199fef171909a5c85ade15e2147833c2c16369b526be1515eb4f80e2e788d008  patches/kernel/android-mainline-7.3.0-ps4-kexec-sky2-no-carrier.patch
 7c5884c0a603718a3b032f0a681f50fc62996a88fe05e7e9cf3ca10921f0767d  patches/android17/systemui-lockscreen-snap-to-gone.patch
+52b349044bfc18fa4de3c10e859ba47ebae96ef542ab4656564ecea41f3a2af1  patches/android17/systemui-reboot-to-orbis-power-menu.patch
 8c5996c6cfe51a19070754e6a9017e6f79327d4fac2049ee47e351771403ab76  patches/android17/ruby-taskbar-recent-tasks.patch
 2b4e66c26560ccaea8e0c08a2b865e5dd2974d177e65fe8c7285c416b11e79be  patches/android17/bluetooth-mt7668-le-set-privacy-mode.patch
 c65c22491a567c72696c86ce3f7335c9cda70c945b7cee7c89559d063049d9dd  patches/kernel/android-mainline-7.3.0-ps4-mts-baikal-kexec-rx-storm.patch

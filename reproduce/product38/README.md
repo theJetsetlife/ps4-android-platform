@@ -52,6 +52,7 @@ This table covers the releases up to `ps4.r5.4`. The newer ones are in the
 | `frameworks/base` | `ruby-desktop-drag-and-idesktopmode.patch` | Add `DragEvent.getInputSource()` / `getMetaState()` and full Ruby `IDesktopMode` codes 13-20 with `FLAG_ONEWAY` handling |
 | `frameworks/base` | `ruby-desktop-clipdata-and-user-switcher.patch` | Add `ClipData`/`ClipDescription.containsContentUri()` and `UserProperties.getShowInUserSwitcher()` |
 | `frameworks/base` | `ruby-taskbar-recent-tasks.patch` | Send the change flags Ruby's taskbar needs to reload its list of open windows |
+| `frameworks/base` | `systemui-reboot-to-orbis-power-menu.patch` | "Reboot to Orbis" next to Restart in the power menu; opens the existing app, which asks first |
 | `frameworks/libs/native_bridge_support` | `native-bridge-libbinder-ndk-arm64.patch` | Fix ARM64-to-x86-64 `libbinder_ndk` custom trampolines |
 | `frameworks/libs/native_bridge_support` | `native-bridge-libbinder-ndk-arm32.patch` | Add ARM32-to-x86 `libbinder_ndk` custom trampolines |
 | `frameworks/libs/native_bridge_support` | `berberis-vulkan-nullable-holder.patch` | Null-guard optional Vulkan out-struct proxy holders (`GuestHolder`/`HostHolder`) |

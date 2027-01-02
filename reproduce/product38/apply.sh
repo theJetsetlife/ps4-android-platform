@@ -87,6 +87,7 @@ apply_patch packages/modules/Bluetooth                "$android/bluetooth-restar
 apply_patch packages/modules/Bluetooth                "$android/bluetooth-csr8510-clones.patch"
 apply_patch packages/modules/Bluetooth                "$android/bluetooth-ignore-mismatched-response.patch"
 apply_patch frameworks/base                           "$android/audio-retry-bluetooth-after-restart.patch"
+apply_patch frameworks/base                           "$android/systemui-reboot-to-orbis-power-menu.patch"
 apply_patch system/core                               "$android/init-eng-clean-shutdown.patch"
 apply_patch system/core                               "$android/init-ps4-ddr3-swapoff.patch"
 apply_patch bootable/recovery                         "$android/recovery-restart-after-wipe.patch"

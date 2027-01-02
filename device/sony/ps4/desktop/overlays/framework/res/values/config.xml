@@ -19,7 +19,8 @@
     <string name="config_icon_mask" translatable="false">"M50,0 A50,50 0 1,1 50,100 A50,50 0 1,1 50,0 Z"</string>
     <item name="config_wallpaperDimAmount" format="float" type="dimen">0</item>
     <!-- Single power press enters sleep (display off, wake on next press);
-         long power press opens the power menu with Power off, Restart, and Bug report. -->
+         long power press opens the power menu with Power off, Restart,
+         Reboot to Orbis (added by SystemUI, not listed below) and Bug report. -->
     <integer name="config_shortPressOnPowerBehavior">1</integer>
     <integer name="config_longPressOnPowerBehavior">1</integer>
     <bool name="config_longPressOnPowerForAssistantSettingAvailable">false</bool>
