@@ -487,7 +487,7 @@ void ComposerClient::eventLoop() {
         }
         std::shared_ptr<c::IComposerCallback> callback;
         bool refreshNeeded = false;
-        bool reportReconnect = false;
+        bool modeChanged = false;
         uint64_t sequence = 0;
         bool connected = false;
         int64_t timestamp = 0;
@@ -522,15 +522,10 @@ void ComposerClient::eventLoop() {
                 refreshNeeded = applyHotplug(connected);
                 // A different sink, or the same one on another cable or port,
                 // can offer another size or refresh rate.
-                const bool modeChanged = config.width != reportedWidth_ ||
-                        config.height != reportedHeight_ || config.vsyncPeriod != reportedPeriod_;
-                // The output needs a new frame, and a refresh alone does not make
-                // SurfaceFlinger draw one while nothing on the screen changes. A
-                // reported reconnect does. It also turns the display on, so a
-                // sleeping display is reported only for a new mode.
-                reportReconnect = refreshNeeded &&
-                        (modeChanged || powerMode_ == c::PowerMode::ON);
-                if (reportReconnect) {
+                modeChanged = refreshNeeded &&
+                        (config.width != reportedWidth_ || config.height != reportedHeight_ ||
+                         config.vsyncPeriod != reportedPeriod_);
+                if (modeChanged) {
                     rememberReportedMode();
                     sequence = ++hotplugSeq_;
                 }
@@ -567,15 +562,15 @@ void ComposerClient::eventLoop() {
         // Restart the service: init then restarts SurfaceFlinger (onrestart),
         // which creates a client on a fresh DRM connection.
         LOG_ALWAYS_FATAL_IF(broken, "PS4 composer DRM connection failed (%d); restarting", broken);
-        if (reportReconnect && callback) {
+        if (modeChanged && callback) {
             // SurfaceFlinger reloads the modes when a connected display is
             // reported as connected again. The desktop session stays.
             std::lock_guard delivery(hotplugMutex_);
             if (sequence > reportedSeq_) {
                 reportedSeq_ = sequence;
-                ALOGI("PS4 HDMI reconnect reported to SurfaceFlinger");
+                ALOGI("PS4 HDMI mode changed; reporting it to SurfaceFlinger");
                 if (deliverHotplug(*callback, kDisplay, true))
-                    ALOGE("PS4 HDMI reconnect could not be reported");
+                    ALOGE("PS4 HDMI mode change could not be reported");
             }
         }
         if (refreshNeeded && callback) {
