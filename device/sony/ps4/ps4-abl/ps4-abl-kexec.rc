@@ -10,7 +10,7 @@
 #
 # A slot that has not booted successfully keeps the other slot's kernel loaded,
 # so a restart the kernel starts itself (dm-verity corruption) returns there. A
-# proven slot loads nothing.
+# proven slot keeps the bootloader menu loaded, which shows the RED warning.
 # Capture the SAMU EAP key into RAM before --fallback can consume the
 # one-shot sysfs node on an unproven OTA slot's first boot.
 on post-fs && property:ro.boot.bootloader=ps4-abl
@@ -30,7 +30,7 @@ on post-fs-data
     exec_start update_verifier
 
 on property:sys.boot_completed=1 && property:ro.boot.bootloader=ps4-abl
-    exec_background - root root -- /system_ext/bin/ps4-abl-kexec --unload
+    exec_background - root root -- /system_ext/bin/ps4-abl-kexec --fallback
 
 # Recovery, fastbootd and the bootloader menu accept the computers approved
 # here. Remove the old copy first: a revoked key must not stay behind.

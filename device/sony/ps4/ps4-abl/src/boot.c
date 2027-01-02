@@ -276,6 +276,36 @@ static int switch_channel(struct abl_ctx *c) {
   return ABL_OK;
 }
 
+static int android_verifies(struct abl_ctx *c, int slot);
+
+const char *abl_vbstate_name(enum abl_vbstate s) {
+  switch (s) {
+  case VB_GREEN: return "green";
+  case VB_YELLOW: return "yellow";
+  case VB_ORANGE: return "orange";
+  default: return "red";
+  }
+}
+
+const char *abl_vbstate_warning(enum abl_vbstate s) {
+  switch (s) {
+  case VB_GREEN: return "";
+  case VB_YELLOW:
+    return "YELLOW: signed with the public Android test key. Anybody can sign with it.";
+  case VB_ORANGE:
+    return "ORANGE: the bootloader is unlocked. The software is not verified.";
+  default:
+    return "RED: Android was stopped. Its signature check failed.";
+  }
+}
+
+/* RED: recovery's image then runs the bootloader menu, which shows the warning. */
+static void show_refused(struct abl_ctx *c) {
+  c->facts.bootloader_mode = 1;
+  c->facts.boot_reason = "bootloader,verify_failed";
+  abl_log("%s", abl_vbstate_warning(VB_RED));
+}
+
 int abl_decide(struct abl_ctx *c, struct boot_choice *ch) {
   if (switch_channel(c))
     return ABL_EIO;
@@ -293,6 +323,15 @@ int abl_decide(struct abl_ctx *c, struct boot_choice *ch) {
   }
   if (ch->ctrl_changed && abl_commit_misc(c, 0, 1, 0))
     return ABL_EIO; /* a try we cannot record must not be spent */
+  /* Nothing left to start. Say so in the bootloader menu if a failed
+   * verification is the reason, also on every later start. */
+  if (r == ABL_ENOSLOT && ch->target == TARGET_RECOVERY) {
+    for (unsigned s = 0; s < c->ctrl.nb_slot; s++)
+      if (android_verifies(c, (int)s) == ABL_EVERIFY)
+        c->refused |= 1u << s;
+    if (c->refused)
+      show_refused(c);
+  }
   return r == ABL_ENOSLOT ? ABL_OK : r;
 }
 
@@ -424,6 +463,7 @@ static const char *const owned_keys[] = {
     "androidboot.bootreason", "androidboot.ps4.model",
     "androidboot.ps4.southbridge", "androidboot.ps4.fw",
     "androidboot.ps4.bootloader_version", "androidboot.ps4.bootloader_mode",
+    "androidboot.ps4.android_refused",
     "androidboot.bootloader", "androidboot.hypervisor.vm.supported", NULL};
 
 static int detect_cpu_svm(int override) {
@@ -558,32 +598,49 @@ static AvbIOResult op_locked_always(AvbOps *ops, bool *out) {
   return AVB_IO_RESULT_OK;
 }
 
-int abl_verify_slot_locked(struct abl_ctx *c, int slot) {
-  static const char *const req_normal[] = {"boot", "init_boot", "vendor_boot", NULL};
-  static const char *const req_recovery[] = {"boot", "recovery", "vendor_boot", NULL};
+static void locked_ops(struct abl_ctx *c, AvbOps *ops) {
+  memset(ops, 0, sizeof *ops);
+  ops->user_data = c;
+  ops->read_from_partition = op_read;
+  ops->get_size_of_partition = op_size;
+  ops->validate_vbmeta_public_key = op_key;
+  ops->read_rollback_index = op_rb_read;
+  ops->write_rollback_index = op_rb_write;
+  ops->read_is_device_unlocked = op_locked_always;
+  ops->get_unique_guid_for_partition = op_guid;
+}
+
+/* Strict check of a slot's Android images. Only ABL_EVERIFY says they are bad. */
+static int android_verifies(struct abl_ctx *c, int slot) {
+  static const char *const req[] = {"boot", "init_boot", "vendor_boot", NULL};
   AvbOps ops;
   AvbSlotVerifyData *d = NULL;
 
-  memset(&ops, 0, sizeof ops);
-  ops.user_data = c;
-  ops.read_from_partition = op_read;
-  ops.get_size_of_partition = op_size;
-  ops.validate_vbmeta_public_key = op_key;
-  ops.read_rollback_index = op_rb_read;
-  ops.write_rollback_index = op_rb_write;
-  ops.read_is_device_unlocked = op_locked_always;
-  ops.get_unique_guid_for_partition = op_guid;
-
+  locked_ops(c, &ops);
   AvbSlotVerifyResult vr = avb_slot_verify(
-      &ops, req_normal, ab_suffix(slot), AVB_SLOT_VERIFY_FLAGS_NONE,
+      &ops, req, ab_suffix(slot), AVB_SLOT_VERIFY_FLAGS_NONE,
       AVB_HASHTREE_ERROR_MODE_RESTART_AND_INVALIDATE, &d);
   if (d)
     avb_slot_verify_data_free(d);
-  if (vr != AVB_SLOT_VERIFY_RESULT_OK) {
-    abl_log("avb: relock check failed for slot %s normal: %s", ab_suffix(slot),
-            avb_slot_verify_result_to_string(vr));
+  if (vr == AVB_SLOT_VERIFY_RESULT_OK)
+    return ABL_OK;
+  abl_log("avb: slot %s android: %s", ab_suffix(slot), avb_slot_verify_result_to_string(vr));
+  return vr == AVB_SLOT_VERIFY_RESULT_ERROR_OOM  ? ABL_ENOMEM
+         : vr == AVB_SLOT_VERIFY_RESULT_ERROR_IO ? ABL_EIO
+                                                 : ABL_EVERIFY;
+}
+
+int abl_verify_slot_locked(struct abl_ctx *c, int slot) {
+  static const char *const req_recovery[] = {"boot", "recovery", "vendor_boot", NULL};
+  AvbOps ops;
+  AvbSlotVerifyData *d = NULL;
+  AvbSlotVerifyResult vr;
+
+  if (android_verifies(c, slot) != ABL_OK) {
+    abl_log("avb: relock check failed for slot %s normal", ab_suffix(slot));
     return ABL_EVERIFY;
   }
+  locked_ops(c, &ops);
 
   /* Verify recovery if present in the slot as well. */
   char rec_name[32];
@@ -700,7 +757,11 @@ static int load_slot_inner(struct abl_ctx *c, enum boot_target t, int slot,
     return ABL_EVERIFY;
   }
   b->avb_data = d;
-  b->vbstate = vr == AVB_SLOT_VERIFY_RESULT_OK && !unlocked ? VB_GREEN : VB_ORANGE;
+  /* Locked, only a fully verified slot gets here (libavb returns no data
+   * otherwise). Anybody can sign with a key that belongs to no channel. */
+  b->vbstate = unlocked || vr != AVB_SLOT_VERIFY_RESULT_OK ? VB_ORANGE
+               : c->key_channel == ABL_CHANNEL_NONE        ? VB_YELLOW
+                                                           : VB_GREEN;
 
   /* Only images libavb loaded (hence described by vbmeta) are used. */
   const AvbPartitionData *bootp = loaded(d, "boot");
@@ -789,7 +850,7 @@ static int load_slot_inner(struct abl_ctx *c, enum boot_target t, int slot,
   if (t == TARGET_NORMAL)
     bootconfig_set(&bc, "androidboot.force_normal_boot", "1");
   bootconfig_set(&bc, "androidboot.verifiedbootstate",
-                 b->vbstate == VB_GREEN ? "green" : "orange");
+                 abl_vbstate_name(b->vbstate));
   bootconfig_set(&bc, "androidboot.flash.locked", unlocked ? "0" : "1");
   bootconfig_set(&bc, "androidboot.ps4.channel", abl_channel_name(c->state.channel));
   bootconfig_set(&bc, "androidboot.bootloader", "ps4-abl");
@@ -798,6 +859,8 @@ static int load_slot_inner(struct abl_ctx *c, enum boot_target t, int slot,
                  detect_cpu_svm(c->facts.svm_override) ? "1" : "0");
   if (c->facts.bootloader_mode && t == TARGET_RECOVERY)
     bootconfig_set(&bc, "androidboot.ps4.bootloader_mode", "1");
+  if (c->refused && c->facts.bootloader_mode && t == TARGET_RECOVERY)
+    bootconfig_set(&bc, "androidboot.ps4.android_refused", "1");
   const char *reason = c->facts.boot_reason;
   if (!reason || !reason[0]) {
     if (c->facts.bootloader_mode)
@@ -847,7 +910,7 @@ static int load_slot_inner(struct abl_ctx *c, enum boot_target t, int slot,
 
   /* A verified, previously successful slot raises the stored rollback
    * indexes (never on a first, untested boot). */
-  if (t == TARGET_NORMAL && b->vbstate == VB_GREEN &&
+  if (t == TARGET_NORMAL && b->vbstate != VB_ORANGE &&
       c->ctrl.slot[slot].successful_boot) {
     int changed = 0;
     for (int i = 0; i < ABL_ROLLBACK_SLOTS && i < AVB_MAX_NUMBER_OF_ROLLBACK_INDEX_LOCATIONS; i++)
@@ -865,7 +928,7 @@ static int load_slot_inner(struct abl_ctx *c, enum boot_target t, int slot,
   }
   abl_log("boot: slot %s %s, %s, kernel %zu, initrd %zu, cmdline %zu",
           ab_suffix(slot), t == TARGET_NORMAL ? "android" : "recovery",
-          b->vbstate == VB_GREEN ? "green" : "orange", b->kernel_size,
+          abl_vbstate_name(b->vbstate), b->kernel_size,
           b->initrd_size, strlen(b->cmdline));
   return ABL_OK;
 }
@@ -876,6 +939,17 @@ static int load_slot(struct abl_ctx *c, enum boot_target t, int slot,
   int r = load_slot_inner(c, t, slot, b);
   if (r)
     abl_boot_free(b);
+  if (r == ABL_EVERIFY && t == TARGET_NORMAL)
+    c->refused |= 1u << slot;
+  return r;
+}
+
+/* After RED any verified recovery image can show the menu, not just this slot's. */
+static int load_recovery(struct abl_ctx *c, int slot, struct abl_boot *b) {
+  int r = load_slot(c, TARGET_RECOVERY, slot, b);
+  for (unsigned s = 0; r == ABL_EVERIFY && c->refused && s < c->ctrl.nb_slot; s++)
+    if ((int)s != slot && (r = load_slot(c, TARGET_RECOVERY, (int)s, b)) != ABL_OK)
+      r = ABL_EVERIFY;
   return r;
 }
 
@@ -888,7 +962,7 @@ int abl_load(struct abl_ctx *c, enum boot_target t, int slot, struct abl_boot *b
     return load_slot(c, TARGET_RECOVERY, slot, b);
   }
   for (;;) {
-    int r = load_slot(c, t, slot, b);
+    int r = t == TARGET_RECOVERY ? load_recovery(c, slot, b) : load_slot(c, t, slot, b);
     if (r == ABL_OK)
       return ABL_OK;
     if (t != TARGET_NORMAL)
@@ -909,8 +983,10 @@ int abl_load(struct abl_ctx *c, enum boot_target t, int slot, struct abl_boot *b
     if (ch.ctrl_changed)
       abl_commit_misc(c, 0, 1, 0);
     if (ch.target != TARGET_NORMAL) {
+      if (c->refused)
+        show_refused(c);
       abl_log("no bootable slot left, trying recovery");
-      return load_slot(c, TARGET_RECOVERY, ch.slot, b);
+      return load_recovery(c, ch.slot, b);
     }
     slot = ch.slot;
   }
