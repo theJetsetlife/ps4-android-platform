@@ -115,7 +115,6 @@ extern int (*early_printf)(const char *fmt, ...);
 void *kernel_resolve(const char *name);
 
 void *kernel_alloc_contig(size_t size);
-void kernel_free_contig(void *addr, size_t size);
 
 void kernel_remap(void *start, void *end, int perm);
 

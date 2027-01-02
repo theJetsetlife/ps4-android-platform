@@ -190,6 +190,10 @@ from product builds. The default #58 series remains unchanged.
   Keeps the console running when the Wi-Fi chip does not answer its first
   command. It changes `mwifiex_sdio.ko`, so it needs new modules as well.
   Compiled, not tested on a console.
+- [android-mainline-7.3.0-ps4-kexec-keep-bus-master.patch](android-mainline-7.3.0-ps4-kexec-keep-bus-master.patch)
+  Leaves bus mastering on for every device at a restart (test kernel `#79`).
+  Six restarts out of six worked on a PS4 Pro. Ten in a row, the Fat and the
+  Slim are still open. See the [restart audit](../../docs/RESTART-AUDIT.md).
 
 ## Historical ACK 6.18.21 series (Products 35–37)
 

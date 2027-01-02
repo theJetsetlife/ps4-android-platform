@@ -145,31 +145,28 @@ static int resolve_symbols(void)
     return 1;
 }
 
-#define	M_WAITOK 0x0002
+#define	M_NOWAIT 0x0001
 #define	M_ZERO   0x0100
 
 #define	VM_MEMATTR_DEFAULT		0x06
 
+// Everything Linux gets must be below 2 GB. The last jump maps only the first
+// 4 GB, 2-4 GB is no RAM for Linux, and VRAM is carved out from 4 GB on. The
+// first MB is overwritten before the jump.
+#define ALLOC_LOW   0x100000ULL
+#define ALLOC_LIMIT 0x7efe8000ULL
+
+// Returns NULL when there is no such block. Asks once and does not wait: an
+// endless retry in this syscall could not be stopped any more.
 void *kernel_alloc_contig(size_t size)
 {
     // use kmem_alloc_contig instead of contigalloc to avoid messing with a malloc_type...
-    vm_offset_t ret = 0;
-    while(!(ret = kern.kmem_alloc_contig(
-                 *kern.kernel_map, size, M_ZERO | M_WAITOK, (vm_paddr_t)0,
-                 ~(vm_paddr_t)0, 1, 0, VM_MEMATTR_DEFAULT)));
-
-    /*if (!ret) {
-        kern.printf("Failed to allocate %zud bytes\n", size);
+    vm_offset_t ret = kern.kmem_alloc_contig(
+                 *kern.kernel_map, size, M_ZERO | M_NOWAIT, ALLOC_LOW,
+                 ALLOC_LIMIT, 1, 0, VM_MEMATTR_DEFAULT);
+    if (!ret)
         return NULL;
-    }*/
     return (void *)PA_TO_DM(kern.pmap_extract(kern.kernel_pmap_store, ret));
-}
-
-void kernel_free_contig(void *addr, size_t size)
-{
-    if (!addr)
-        return;
-    kern.kmem_free(*kern.kernel_map, (vm_offset_t)addr, size);
 }
 
 int kernel_hook_install(void *target, void *hook)

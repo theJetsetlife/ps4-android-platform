@@ -103,13 +103,39 @@ static void kexec_print_banner(u16 fw_ver, u16 vram_mb, u8 sb_id)
     kern.printf("========================================\n");
 }
 
+static struct piece img[MAX_PIECES], ird[MAX_PIECES];
+
+// Copy a user buffer into as many blocks as it takes, large ones first.
+static int load_pieces(struct piece *p, int *count, const u8 *src, size_t size,
+                       int (*copyin)(const void *, void *, size_t))
+{
+    size_t block = 4 << 20;
+
+    while (size) {
+        size_t len = size < block ? size : block;
+        void *mem = *count < MAX_PIECES ? kernel_alloc_contig(len) : NULL;
+        if (!mem) {
+            if (*count >= MAX_PIECES || block <= 256 << 10)
+                return ENOMEM;
+            block >>= 1;
+            continue;
+        }
+        p[*count].mem = mem;
+        p[(*count)++].size = len;
+        int err = copyin(src, mem, len);
+        if (err)
+            return err;
+        src += len;
+        size -= len;
+    }
+    return 0;
+}
+
 int sys_kexec(void *td, struct sys_kexec_args *uap)
 {
+    int img_count = 0, ird_count = 0;
     int err = 0;
     size_t initramfs_size = uap->initramfs_size;
-    void *image = NULL;
-    void *initramfs = NULL;
-    size_t firmware_size = 0;
     struct boot_params *bp = NULL;
     size_t cmd_line_maxlen = 0;
     char *cmd_line = NULL;
@@ -130,6 +156,75 @@ int sys_kexec(void *td, struct sys_kexec_args *uap)
     void *icc_query_nowait = kern.icc_query_nowait;
     if (!icc_query_nowait) {
         err = ENOENT;
+        goto cleanup;
+    }
+
+    err = load_pieces(img, &img_count, uap->image, uap->image_size, copyin);
+    if (err) {
+        kern.printf("Failed to load the kernel: %d\n", err);
+        goto cleanup;
+    }
+
+    // The initramfs starts with the GPU firmware of this console
+    ird[0].mem = kernel_alloc_contig(FW_CPIO_SIZE);
+    if (!ird[0].mem) {
+        err = ENOMEM;
+        goto cleanup;
+    }
+    ssize_t firmware_size = firmware_extract(ird[0].mem);
+    if (firmware_size < 0)
+        kern.printf("Failed to extract GPU firmware - continuing anyway\n");
+    else {
+        ird[0].size = firmware_size;
+        ird_count = 1;
+        initramfs_size += firmware_size;
+    }
+    err = load_pieces(ird, &ird_count, uap->initramfs, uap->initramfs_size, copyin);
+    if (err) {
+        kern.printf("Failed to load the initramfs: %d\n", err);
+        goto cleanup;
+    }
+
+    // Copy in cmdline
+    cmd_line_maxlen = ((struct boot_params *)img[0].mem)->hdr.cmdline_size + 1;
+    cmd_line = kernel_alloc_contig(cmd_line_maxlen);
+    if (!cmd_line) {
+        kern.printf("Failed to allocate cmdline\n");
+        err = ENOMEM;
+        goto cleanup;
+    }
+    err = copyinstr(uap->cmd_line, cmd_line, cmd_line_maxlen, NULL);
+    if (err) {
+        kern.printf("Failed to copy in cmdline\n");
+        goto cleanup;
+    }
+    cmd_line[cmd_line_maxlen - 1] = 0;
+
+    kern.printf("\nkexec parameters:\n");
+    kern.printf("    Kernel image size:   %zu bytes\n", uap->image_size);
+    kern.printf("    Initramfs size:      %zu bytes (%zu from user)\n",
+                initramfs_size, uap->initramfs_size);
+    kern.printf("    Kernel command line: %s\n", cmd_line);
+    kern.printf("    Pieces:              %d + %d\n", img_count, ird_count);
+
+    // Allocate our boot params
+    bp = kernel_alloc_contig(sizeof(*bp));
+    if (!bp) {
+        kern.printf("Failed to allocate bp\n");
+        err = ENOMEM;
+        goto cleanup;
+    }
+
+    // Initialize bp
+    // TODO should probably do this from cpu_quiesce_gate, then bp doesn't
+    // need to be allocated here, just placed directly into low mem
+    set_nix_info(bp, cmd_line, (int)vram_mb);
+
+    prepare_boot_params(bp, img[0].mem);
+
+    err = plan_linux(img, img_count, uap->image_size, ird, ird_count, initramfs_size);
+    if (err) {
+        kern.printf("No safe place for Linux: %d\n", err);
         goto cleanup;
     }
 
@@ -163,81 +258,6 @@ int sys_kexec(void *td, struct sys_kexec_args *uap)
     kern.set_gpu_freq(7, 673); //673 //673
     kern.update_vddnp(0x12);
 
-    // Copy in kernel image
-    image = kernel_alloc_contig(uap->image_size);
-    if (!image) {
-        kern.printf("Failed to allocate image\n");
-        err = ENOMEM;
-        goto cleanup;
-    }
-    err = copyin(uap->image, image, uap->image_size);
-    if (err) {
-        kern.printf("Failed to copy in image\n");
-        goto cleanup;
-    }
-
-    // Copy in initramfs
-    initramfs = kernel_alloc_contig(initramfs_size + FW_CPIO_SIZE);
-    if (!initramfs) {
-        kern.printf("Failed to allocate initramfs\n");
-        err = ENOMEM;
-        goto cleanup;
-    }
-
-    err = firmware_extract(((u8*)initramfs));
-    if (err < 0) {
-        kern.printf("Failed to extract GPU firmware - continuing anyway\n");
-    } else {
-        firmware_size = err;
-    }
-
-    if (initramfs_size) {
-        err = copyin(uap->initramfs, initramfs + firmware_size, initramfs_size);
-        if (err) {
-            kern.printf("Failed to copy in initramfs\n");
-            goto cleanup;
-        }
-    }
-    initramfs_size += firmware_size;
-
-    // Copy in cmdline
-    cmd_line_maxlen = ((struct boot_params *)image)->hdr.cmdline_size + 1;
-    cmd_line = kernel_alloc_contig(cmd_line_maxlen);
-    if (!cmd_line) {
-        kern.printf("Failed to allocate cmdline\n");
-        err = ENOMEM;
-        goto cleanup;
-    }
-    err = copyinstr(uap->cmd_line, cmd_line, cmd_line_maxlen, NULL);
-    if (err) {
-        kern.printf("Failed to copy in cmdline\n");
-        goto cleanup;
-    }
-    cmd_line[cmd_line_maxlen - 1] = 0;
-
-    kern.printf("\nkexec parameters:\n");
-    kern.printf("    Kernel image size:   %zu bytes\n", uap->image_size);
-    kern.printf("    Initramfs size:      %zu bytes (%zu from user)\n",
-                initramfs_size, uap->initramfs_size);
-    kern.printf("    Kernel command line: %s\n", cmd_line);
-    kern.printf("    Kernel image buffer: %p\n", image);
-    kern.printf("    Initramfs buffer:    %p\n", initramfs);
-
-    // Allocate our boot params
-    bp = kernel_alloc_contig(sizeof(*bp));
-    if (!bp) {
-        kern.printf("Failed to allocate bp\n");
-        err = ENOMEM;
-        goto cleanup;
-    }
-
-    // Initialize bp
-    // TODO should probably do this from cpu_quiesce_gate, then bp doesn't
-    // need to be allocated here, just placed directly into low mem
-    set_nix_info(image, bp, initramfs, initramfs_size, cmd_line, (int)vram_mb);
-
-    prepare_boot_params(bp, image);
-
     // Hook the final ICC shutdown function
     if (!kernel_hook_install(hook_icc_query_nowait, icc_query_nowait)) {
         kern.printf("Failed to install shutdown hook\n");
@@ -257,10 +277,8 @@ int sys_kexec(void *td, struct sys_kexec_args *uap)
     return 0;
 
 cleanup:
-    kernel_free_contig(cmd_line, cmd_line_maxlen);
-    kernel_free_contig(bp, sizeof(*bp));
-    kernel_free_contig(image, uap->image_size);
-    kernel_free_contig(initramfs, uap->initramfs_size);
+    // The blocks are not given back: their direct map addresses cannot be
+    // passed to kmem_free(). The PS4 system keeps running without them.
     return err;
 
     copyout(NULL, NULL, 0);

@@ -24,6 +24,10 @@ and Orbis→Linux `kexec`).
 
 ## DualShock 4 pairings
 
+**The loader here does not capture pairings.** That step is not published, so the
+kernel and Android parts find nothing to import and do nothing. The rest of this
+section describes the design.
+
 **Release order** — Ship the kernel with `ps4-bt-bonds` first. Older kernels
 can leave sensitive pairing data in the recovery ramdisk. Keep the previous
 loader until every bootable slot, including rollback, has a compatible kernel.
@@ -44,7 +48,7 @@ driver strings in the embedded zstd-compressed kernel. It requires `zstd`.
 This is a build compatibility check. Validate recovery cleanup on hardware
 before release without reading or logging pairing data.
 
-`ps4-kexec-common/bond_capture.c` (by Armandas Kvietkus, from
+The capture code (by Armandas Kvietkus, in
 [ArabPixel/ps4-linux-loader](https://github.com/ArabPixel/ps4-linux-loader))
 reads the controller pairings from the Orbis registry, so a controller that
 works in the PS4 system software also works in Android without pairing it again.

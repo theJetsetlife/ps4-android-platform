@@ -80,8 +80,24 @@ OFIELD(0x1f1, struct setup_header hdr);
 OFIELD(0x2d0, struct e820entry e820_map[E820MAX]);
 OSTRUCT_END
 
-void set_nix_info(void *linux_image, struct boot_params *bp, void *initramfs,
-                  size_t initramfs_size, char *cmd_line, int v);
+// Linux is loaded in pieces, because the running PS4 system has no free block
+// that is large enough. The stub joins them after that system has stopped.
+struct piece {
+    void *mem;      // direct map address
+    size_t size;
+};
+#define MAX_PIECES 120
+
+// One copy for the stub in linux_thunk.S. Physical addresses, len 0 ends.
+struct copy_entry {
+    u64 src, dst, len;
+};
+
+// Choose where Linux and its initramfs go and check that no copy overwrites a
+// piece that is still needed. Returns 0, or an errno value.
+int plan_linux(struct piece *img, int img_count, size_t img_size,
+               struct piece *ird, int ird_count, size_t ird_size);
+void set_nix_info(struct boot_params *bp, char *cmd_line, int v);
 void prepare_boot_params(struct boot_params *bp, u8 *linux_image);
 int hook_icc_query_nowait(u8 *icc_msg);
 

@@ -215,17 +215,11 @@ static int pack_kexec_args(int vram_mb, u16 fw_ver, int sb_val) {
                ((u32)vram_mb & KEXEC_VRAM_MASK));
 }
 
-static void *reboot_thread(void *arg) {
-  (void)arg;
-  struct timespec ts = {1, 0};
-  nanosleep(&ts, NULL);
+static void shut_down_orbis(void) {
   long evf = ps_syscall(SYS_EVF_OPEN, "SceSysCoreReboot");
   ps_syscall(SYS_EVF_CANCEL, evf, 0x4000, 0);
   ps_syscall(SYS_EVF_CLOSE, evf);
   kill(1, SIGUSR1);
-  for (;;)
-    pause();
-  return NULL;
 }
 
 /* ------------------------------------------------------------------ */
@@ -265,7 +259,15 @@ int main(void) {
   if (escalate())
     report("warning: privilege setup incomplete; disk access may fail");
 
-  /* 3. ps4-abl */
+  /* 3. ring 0 */
+  report("entering kernel stage");
+  long r = ps_syscall(SYS_KEXEC, (long)kernel_main);
+  if (r < 0) {
+    report("kexec syscall 11 failed (%ld, errno %d)", r, errno);
+    return 1;
+  }
+
+  /* 4. ps4-abl */
   char *f[3];
   unsigned long long sz[2];
   int vram_mb = 0;
@@ -295,21 +297,19 @@ int main(void) {
     return 1; /* ps4-abl reported why */
   }
 
-  /* 4. ring 0 */
-  report("entering kernel stage");
-  long r = ps_syscall(SYS_KEXEC, (long)kernel_main);
-  if (r < 0) {
-    report("kexec syscall 11 failed (%ld, errno %d)", r, errno);
+  /* 5. load Linux. Shut the PS4 system down only once that has worked. */
+  report("loading Linux");
+  r = ps_syscall(SYS_KEXEC_LOAD, f[0], sz[0], f[1], sz[1], f[2],
+                 pack_kexec_args(vram_mb, fw_ver, sb_val));
+  if (r) {
+    report("STOP: Linux not loaded (%ld, errno %d%s). Restart the PS4 and try "
+           "again.", r, errno, errno == ENOMEM ? ", not enough free memory"
+           : errno == ENOSPC ? ", no safe place in memory" : "");
     return 1;
   }
-
-  /* 5. hand off */
-  pthread_t th;
-  if (pthread_create(&th, NULL, reboot_thread, NULL))
-    report("warning: reboot thread failed to start");
   report("handing off to Linux");
-  ps_syscall(SYS_KEXEC_LOAD, f[0], sz[0], f[1], sz[1], f[2],
-             pack_kexec_args(vram_mb, fw_ver, sb_val));
+  sleep(1);
+  shut_down_orbis();
   for (;;)
     pause();
 }

@@ -43,7 +43,7 @@ struct desc_struct {
     u16 limit: 4, avl: 1, l: 1, d: 1, g: 1, base2: 8;
 } __attribute__((packed));
 
-typedef void (*jmp_to_linux_t)(uintptr_t linux_startup, uintptr_t bootargs,
+typedef void (*jmp_to_linux_t)(uintptr_t copy_list, uintptr_t bootargs,
                                uintptr_t new_cr3, uintptr_t gdt_ptr,
                                uintptr_t kernel_dest);
 extern uint8_t *jmp_to_linux;
@@ -51,28 +51,25 @@ extern size_t jmp_to_linux_size;
 
 // FreeBSD DMAP addresses
 struct linux_boot_info {
-    void *linux_image;
-    void *initramfs;
+    u64 kernel_dest;
+    u64 initramfs_dest;
     size_t initramfs_size;
     struct boot_params *bp;
     char *cmd_line;
 };
 static struct linux_boot_info nix_info;
 
-void set_nix_info(void *linux_image, struct boot_params *bp, void *initramfs,
-                  size_t initramfs_size, char *cmd_line, int v)
+void set_nix_info(struct boot_params *bp, char *cmd_line, int v)
 {
-    nix_info.linux_image = linux_image;
     nix_info.bp = bp;
-    nix_info.initramfs = initramfs;
-    nix_info.initramfs_size = initramfs_size;
     nix_info.cmd_line = cmd_line;
     vram_mb = v;
 }
 
+static struct copy_entry copy_list[MAX_PIECES + 1];
 
 // Physical window the decompressor may use: [dest, dest + init_size).
-// It must not overlap the bzImage source buffer or the initramfs, and it
+// It must not overlap any loaded piece or the joined initramfs, and it
 // must stay inside the usable RAM range of the e820 map built above.
 #define KDEST_DEFAULT   0x6000000ULL
 #define KDEST_MIN       0x1000000ULL
@@ -84,43 +81,82 @@ static int ranges_overlap(u64 a, u64 alen, u64 b, u64 blen)
     return a < b + blen && b < a + alen;
 }
 
-static int kdest_ok(u64 d, u64 span, u64 img, u64 img_len, u64 ird, u64 ird_len)
+static int dest_ok(u64 d, u64 span, struct piece *img, int ni,
+                   struct piece *ird, int nr)
 {
     if (d < KDEST_MIN || d + span > KDEST_LIMIT)
         return 0;
-    if (ranges_overlap(d, span, img, img_len))
-        return 0;
-    if (ird_len && ranges_overlap(d, span, ird, ird_len))
-        return 0;
+    for (int i = 0; i < ni; i++)
+        if (ranges_overlap(d, span, DM_TO_ID(img[i].mem), img[i].size))
+            return 0;
+    for (int i = 0; i < nr; i++)
+        if (ranges_overlap(d, span, DM_TO_ID(ird[i].mem), ird[i].size))
+            return 0;
     return 1;
 }
 
-static u64 pick_kernel_dest(u8 *image_dm)
+static u64 pick_dest(u64 first, u64 span, struct piece *img, int ni,
+                     struct piece *ird, int nr)
 {
-    u8 setup_sects = image_dm[0x1f1];
-    u32 syssize = *(u32 *)(image_dm + 0x1f4);
-    u32 init_size = *(u32 *)(image_dm + 0x260);
-    u64 img = DM_TO_ID(image_dm);
-    u64 img_len = ((u64)setup_sects + 1) * 512 + (u64)syssize * 16;
-    u64 ird = DM_TO_ID(nix_info.initramfs);
-    u64 ird_len = nix_info.initramfs_size;
-    u64 span = init_size;
-    u64 copy_len = (u64)syssize * 16;
+    for (u64 d = first; d + span <= KDEST_LIMIT; d += KDEST_ALIGN)
+        if (dest_ok(d, span, img, ni, ird, nr))
+            return d;
+    return 0;
+}
+
+int plan_linux(struct piece *img, int ni, size_t img_size,
+               struct piece *ird, int nr, size_t ird_size)
+{
+    u8 *hdr = img[0].mem;
+    u64 skip = ((u64)hdr[0x1f1] + 1) * 512;     // real-mode part, not copied
+    u64 copy_len = (u64)*(u32 *)(hdr + 0x1f4) * 16;
+    u64 span = *(u32 *)(hdr + 0x260);           // init_size
+    u64 ird_span = (ird_size + KDEST_ALIGN - 1) & ~(KDEST_ALIGN - 1);
+    u64 pos = 0, end;
+    int n = 0;
+
+    if (ni + nr > MAX_PIECES || *(u32 *)(hdr + 0x202) != 0x53726448 /* HdrS */)
+        return EINVAL;
+    if (skip >= img[0].size || skip + copy_len > img_size)
+        return EINVAL;
     if (span < copy_len)
         span = copy_len;
     span = (span + KDEST_ALIGN - 1) & ~(KDEST_ALIGN - 1);
 
-    kern.printf("kexec: image %llx+%llx initramfs %llx+%llx init_size %x\n",
-                img, img_len, ird, ird_len, init_size);
+    u64 kd = pick_dest(KDEST_DEFAULT, span, img, ni, ird, nr);
+    if (!kd)
+        kd = pick_dest(KDEST_MIN, span, img, ni, ird, nr);
+    if (!kd)
+        return ENOSPC;
+    u64 rd = pick_dest(kd + span, ird_span, img, ni, ird, nr);
+    for (u64 d = KDEST_MIN; !rd && d + ird_span <= kd; d += KDEST_ALIGN)
+        if (dest_ok(d, ird_span, img, ni, ird, nr))
+            rd = d;
+    if (!rd)
+        return ENOSPC;
 
-    if (kdest_ok(KDEST_DEFAULT, span, img, img_len, ird, ird_len))
-        return KDEST_DEFAULT;
-    for (u64 d = KDEST_DEFAULT + KDEST_ALIGN; d + span <= KDEST_LIMIT; d += KDEST_ALIGN)
-        if (kdest_ok(d, span, img, img_len, ird, ird_len))
-            return d;
-    for (u64 d = KDEST_MIN; d < KDEST_DEFAULT; d += KDEST_ALIGN)
-        if (kdest_ok(d, span, img, img_len, ird, ird_len))
-            return d;
+    for (int i = 0; i < ni; pos += img[i].size, i++) {
+        u64 from = pos < skip ? skip - pos : 0;
+        end = pos + img[i].size;
+        if (end > skip + copy_len)
+            end = skip + copy_len;
+        if (pos + from >= end)
+            continue;
+        copy_list[n].src = DM_TO_ID(img[i].mem) + from;
+        copy_list[n].dst = kd + pos + from - skip;
+        copy_list[n++].len = end - pos - from;
+    }
+    pos = 0;
+    for (int i = 0; i < nr; pos += ird[i].size, i++) {
+        copy_list[n].src = DM_TO_ID(ird[i].mem);
+        copy_list[n].dst = rd + pos;
+        copy_list[n++].len = ird[i].size;
+    }
+    copy_list[n].len = 0;
+    nix_info.kernel_dest = kd;
+    nix_info.initramfs_dest = rd;
+    nix_info.initramfs_size = ird_size;
+    kern.printf("kexec: %d copies, kernel to %llx, initramfs to %llx\n", n, kd, rd);
     return 0;
 }
 
@@ -388,9 +424,9 @@ static void cpu_quiesce_gate(void *arg)
 
     struct setup_header *shdr = &bp_lo->hdr;
     shdr->cmd_line_ptr = lowmem_pos;
-    shdr->ramdisk_image = DM_TO_ID(nix_info.initramfs) & 0xffffffff;
+    shdr->ramdisk_image = nix_info.initramfs_dest & 0xffffffff;
     shdr->ramdisk_size = nix_info.initramfs_size & 0xffffffff;
-    bp_lo->ext_ramdisk_image = DM_TO_ID(nix_info.initramfs) >> 32;
+    bp_lo->ext_ramdisk_image = nix_info.initramfs_dest >> 32;
     bp_lo->ext_ramdisk_size = nix_info.initramfs_size >> 32;
     shdr->hardware_subarch = X86_SUBARCH_PS4;
     // This needs to be nonzero for the initramfs to work
@@ -399,6 +435,10 @@ static void cpu_quiesce_gate(void *arg)
     strlcpy((char *)DM_TO_ID(shdr->cmd_line_ptr), nix_info.cmd_line,
         nix_info.bp->hdr.cmdline_size);
     lowmem_pos += strlen(nix_info.cmd_line) + 1;
+
+    // The copy list must be out of the way of the copies, too
+    struct copy_entry *list_lo = (struct copy_entry *)((lowmem_pos + 7) & ~7ULL);
+    memcpy(list_lo, copy_list, sizeof(copy_list));
 
     uart_write_str("kexec: Cleaning up hardware...\n");
 
@@ -488,22 +528,14 @@ static void cpu_quiesce_gate(void *arg)
     *(volatile u64 *)PA_TO_DM(0xe4805e30) = 0x156;
     *(volatile u64 *)PA_TO_DM(0xe4805e34) = 0x014510f0;
 
-    u64 kernel_dest = pick_kernel_dest((u8 *)nix_info.linux_image);
-    kern.printf("kexec: kernel destination %llx\n", kernel_dest);
-    if (!kernel_dest) {
-        uart_write_str("kexec: no safe kernel destination, aborting\n");
-        while (1)
-            __asm__ volatile("hlt");
-    }
-
     uart_write_str("kexec: About to relocate and jump to kernel\n");
 
     ((jmp_to_linux_t)thunk_copy)(
-            DM_TO_ID(nix_info.linux_image),
+            DM_TO_ID(list_lo),
             DM_TO_ID(bp_lo),
             DM_TO_ID(pml4_base),
             (uintptr_t)&gdt_ptr,
-            (uintptr_t)kernel_dest
+            (uintptr_t)nix_info.kernel_dest
             );
 
     // should never reach here

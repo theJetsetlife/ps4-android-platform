@@ -5,7 +5,8 @@
 An Android restart on a PS4 is a kexec: the running kernel shuts the hardware
 down and starts the next one. On the PS4 Pro (Belize) this fails about as often
 as it works. This page records what the source audit of January 1, 2027 found,
-and how each change is tested. **The cause is not proven yet.**
+and how each change is tested. **The cause is not proven yet.** `#79` is the best
+candidate so far.
 
 ## What is known
 
@@ -23,7 +24,10 @@ and how each change is tested. **The cause is not proven yet.**
   tree that [kernel.sh](../reproduce/product38/kernel.sh) assembles and checks
   (`6396de837674a87a787752dff29ed3d23823a4d0`).
 
-## Main suspect: the GPU reset moved
+## First suspect, ruled out: the GPU reset moved
+
+`#76` put the reset back to the last step and failed its first restart, so the
+order alone is not the cause.
 
 The loader that starts Linux from the PS4 system stops the other processors
 first and resets the GPU last. `kexec-handoff` did the same. One day later
@@ -60,6 +64,17 @@ DMA addresses on Aeolia and Belize (`amd_iommu_def_domain_type()`), although the
 log names the kernel-wide default, "Translated". `xhci-aeolia` shuts down every
 controller and the SATA ports it shares.
 
+## Fat code on the PS4 Pro
+
+Belize is not Aeolia. Compared with the PS4's own kernel (described, not copied):
+
+| Restart step | Same on both? |
+| --- | --- |
+| Southbridge interrupts off | Yes |
+| Devices that keep bus mastering | No. The list was made for the Fat; on Belize, USB and SATA share one function. `#79` drops the list |
+| Network card stop | Doubtful. Belize takes the Fat's path, and its own clock setup is missing in `sky2` |
+| USB controller reset | No. Belize has extra steps that Aeolia does not have |
+
 ## Test kernels
 
 Each is clean `#58` plus one change. A change that fails is taken out before the
@@ -67,10 +82,10 @@ next one goes in.
 
 | Kernel | Change |
 | --- | --- |
-| `#76` | GPU halted and reset as the last step |
+| `#76` | GPU halted and reset as the last step. **Failed restart 1** (January 1, 2027) |
 | `#77` | Southbridge interrupts: stop new ones, mask, wait until idle, switch off |
 | `#78` | No ICC command open or sent before the jump |
-| `#79` | Bus mastering left on for every device |
+| `#79` | Bus mastering left on for every device. **6 of 6 worked** (January 1, 2027), 47 to 60 s for the five timed ones; the series was stopped by hand before 10 |
 | `#80` | Bus mastering also cleared on the network card once it has stopped |
 
 **Pass:** ten restarts in a row for a test kernel, thirty for a release. A fault
@@ -91,3 +106,17 @@ The Slim and the Fat run the same code and need the same series.
   `StatusBarManagerService.restart()` still restarts the framework. An installed
   update, recovery, fastbootd and the bootloader menu would then need a start
   from the PS4 system.
+
+One open point from the `#79` series: shortly after restart 5 the HDMI output
+read as disconnected once. The TV had no picture during the restarts and showed
+one again after restart 6.
+
+## Starts from the PS4 system
+
+Some starts on the Pro hung before Linux ran. The loader asked for one
+contiguous block of about 19 MB below 2 GB, and a memory test on the console
+found 1 MB and 4 MB blocks there but none of 19 MB. The loader now reads the
+kernel and the ramdisk into blocks of at most 4 MB and joins them after the PS4
+system has stopped. If memory is missing, it stops with a message and the PS4
+keeps running. Three starts out of three worked on a Pro with firmware 13.52.
+Other consoles and firmware versions are only covered by an emulator test.
