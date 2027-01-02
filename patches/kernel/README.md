@@ -191,10 +191,11 @@ from product builds. The default #58 series remains unchanged.
   command. It changes `mwifiex_sdio.ko`, so it needs new modules as well.
   Compiled, not tested on a console.
 - [android-mainline-7.3.0-ps4-kexec-keep-bus-master.patch](android-mainline-7.3.0-ps4-kexec-keep-bus-master.patch)
-  Leaves bus mastering on for every device when a PS4 Pro restarts. `#79`, which
-  did this on all models, came back from six restarts out of six on a Pro. The
-  Pro-only version (`#82`) is compiled, not tested on a console. See the
-  [restart audit](../../docs/RESTART-AUDIT.md).
+  Leaves bus mastering on for every device when a PS4 Fat or Pro restarts; the
+  Slim keeps the list from `#39`. The Pro passed ten restarts out of ten with
+  `#82`. A Fat switched off on the way to the bootloader with `#87` and passed
+  13 restarts out of 13 with `#89`, menus included. The release kernel is `#90`.
+  See the [restart audit](../../docs/RESTART-AUDIT.md).
 - [android-mainline-7.3.0-ps4-splash-normal-boot-only.patch](android-mainline-7.3.0-ps4-splash-normal-boot-only.patch)
   Stops the boot splash from covering recovery and the bootloader menu (`#82`).
   Compiled, not tested on a console.

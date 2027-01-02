@@ -23,7 +23,7 @@ or apply [apply.sh](apply.sh) to a Product 36 staged AOSP checkout (superseding
 
 All patch checksums are locked in [patches.sha256](patches.sha256) and checked
 by `python3 -B reproduce/check.py` (pass `--mainline "$MAINLINE_REPO"` to
-verify exact Kernel `#88` source tree hash `2f13964fdb1d5a7659dd890470677f3042f47669`).
+verify exact Kernel `#90` source tree hash `e019700d0fe6e792a14a868fa8740cfb699f95c3`).
 
 ## Clean-room check
 

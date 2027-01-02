@@ -104,7 +104,7 @@ b6e55f95532668d4d69ab955112f905b1c9f94800ad00fc35c84d59130acc9b0  patches/androi
 7b2be85ff1ef0dbf2c0c79c6a7989b824d26a4f34bcd476e82819453bf32039e  patches/android17/fastbootd-through-adb-only.patch
 fe61766f81ac6cc3278126e514d0bb1775abfb748e18e0fdfbfa58c053c91bb1  patches/kernel/android-mainline-7.3.0-ps4-gladius-fresh-queue.patch
 b83b4acf5e935a1c6010063981fd868e096f1b97bdde92ae5cf8da4d04c011ed  patches/kernel/android-mainline-7.3.0-mwifiex-failed-init.patch
-b2633e228793f46e381193f45621d5f8fb9aea80d2dea09e5ee6fac95000571c  patches/kernel/android-mainline-7.3.0-ps4-kexec-keep-bus-master.patch
+203a4e7979420115b75becf4b811beaeab1cea6b6bc400d5c3383c4c16f173ec  patches/kernel/android-mainline-7.3.0-ps4-kexec-keep-bus-master.patch
 fe469ee659c9f574d5fc178b63432224dac4850926bd872b17294e741235db12  patches/kernel/android-mainline-7.3.0-ps4-splash-normal-boot-only.patch
 0cec5d2d8890d94b8a934743109bcd3c89e08c29fc99373a8d5aacbcdf5b681c  patches/kernel/android-mainline-7.3.0-ps4-kexec-gladius-compute-reset.patch
 1696e370dd62675ac046e206cc7c69d3be0909a55a20e17b9fae026ac6a758a0  patches/kernel/android-mainline-7.3.0-ps4-menu-1080p.patch
