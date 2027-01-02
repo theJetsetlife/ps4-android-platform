@@ -25,7 +25,7 @@ PS4 Android Platform turns a PlayStation 4 into a full hardware-accelerated Andr
 | --- | --- | --- | --- |
 | **PS4 Fat** (`CUH-1115A` / Aeolia) | Marvell SD8797 / SD8897 | **Physically validated** | Full desktop, HDMI audio, Wi-Fi, Bluetooth, hands-free Wi-Fi kexec (`r5.3.1`), A/B OTA, EAP key carry. Marvell `btmrvl_sdio` supports SCO-over-SDIO (`r5.5` auto-HFP planned). |
 | **PS4 Slim** (`CUH-2215B` / Baikal) | MediaTek MT7668 SDIO | **Physically validated** | Full desktop (`r5.4.2` / Kernel `#44`), Gigabit Ethernet, Wi-Fi, BT A2DP stereo + USB mic VoIP, Task Manager, 12 desktop hotkeys, KVM/Linux Terminal, A/B OTA. *(See Bluetooth note below.)* |
-| **PS4 Pro** (Belize / Gladius) | Marvell 88W8897 SDIO | **Physically validated, released with `r5.5`** | Desktop in 4K at 60 Hz, restarts, all recovery menus, 1 GB of DDR3 as swap. `r5.5` is not released yet. |
+| **PS4 Pro** (Belize / Gladius) | Marvell 88W8897 SDIO | **Physically validated, planned for `r5.5`** | Desktop in 4K at 60 Hz, restarts, all recovery menus, 1 GB of DDR3 as swap. `r5.5` is not released yet. |
 
 ---
 

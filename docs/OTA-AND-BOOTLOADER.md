@@ -325,7 +325,7 @@ Release tooling lives in `tools/release/`:
 >
 > **Required migration procedure:**
 > 1. Build the channel image, then sign it with `build_release_ota.py --keys-dir
->    KEYS --avb-key KEY --manifest-key KEY --wipe-data yes`. The update itself
+>    KEYS --aosp-top TREE --avb-key KEY --manifest-key KEY --wipe-data yes`. The update itself
 >    then asks recovery to erase `/data`.
 > 2. Builds up to r5.4 know only the public test keys. They refuse this update
 >    without changing anything. Such a console needs a clean installation with the
@@ -334,3 +334,33 @@ Release tooling lives in `tools/release/`:
 > 3. From that first `release-keys` build onward, all subsequent full and
 >    incremental OTAs preserve installed apps, accounts, settings, internal
 >    storage, OEM unlock eligibility, and bootloader lock state.
+
+### Planned: change the keys without a wipe
+
+Decided by the project owner on January 2, 2027. Nobody has r5.5 yet, so every user
+can still keep their data. Both key sets are trusted for a short time; the old one is
+dropped later. Nothing below was tested.
+
+1. **Bridge update**, signed with the old test keys. It brings a `ps4-abl` and a loader
+   that accept the old and the new AVB key, and the new OTA certificate
+   (`PRODUCT_EXTRA_OTA_KEYS`).
+2. **r5.5**, signed with the new keys:
+   - *System apps:* an APK signing lineage from the old to the new key. Android's
+     `verifySignatures()` accepts it through the `INSTALLED_DATA` capability. Packages
+     that share a user ID are checked separately (`SHARED_USER_ID`). Give the old key
+     nothing else, because it is public. `sign_target_files_apks` has no lineage
+     option, so this step needs a change there.
+   - *Screen lock and logins:* on a locked console KeyMint binds stored keys to the
+     boot key, the lock state and the boot state. The
+     [draft patch](../patches/android17/keymint-key-handover-draft.patch) opens them
+     with the old key once and reports them as outdated, so that keystore saves them
+     again. An unlocked console uses an all-zero key and should not need this.
+   - *Modules:* replace the public APEX keys as well.
+3. **A later release** drops the old keys. The updater must not let anyone skip r5.5.
+
+Check in particular which boot state older builds reported (green or yellow), and going
+back to the old slot after the first start of r5.5: the old version cannot read keys that
+were already saved again. New installations get only the new keys.
+
+**Test:** an older installation with apps, accounts and a screen lock must keep all of
+them. Test the clean installation separately.
