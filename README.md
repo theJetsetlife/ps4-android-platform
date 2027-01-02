@@ -8,6 +8,13 @@ PS4 Android Platform turns a PlayStation 4 into a full hardware-accelerated Andr
 
 ---
 
+## Support the Project
+
+Donations are optional. Thank you for supporting this project!
+
+- [Venmo](https://venmo.com/code?user_id=3488917185627347800)
+- [Cash App: $pdxunderfire](https://cash.app/$pdxunderfire)
+
 ## Quick Start (Users)
 
 1. **Flash an external USB SSD** using the step-by-step [Flashing Guide](FLASHING-README.md) and the cross-platform [Python SSD Flasher](tools/flash_ps4_ssd.py).
@@ -99,13 +106,6 @@ python3 -B -m unittest discover -s tools/tests
 ```
 
 These checks require no console or private assets — they validate the build manifest, all patch SHA-256 locks, documentation links, and host unit tests.
-
-## Support the Project
-
-Donations are optional. Thank you for supporting this project!
-
-- [Venmo](https://venmo.com/code?user_id=3488917185627347800)
-- [Cash App: $pdxunderfire](https://cash.app/$pdxunderfire)
 
 ## Public Repository Policy
 
