@@ -200,6 +200,9 @@ open hardware checks.
 - [android-mainline-7.3.0-ps4-gladius-fresh-queue.patch](android-mainline-7.3.0-ps4-gladius-fresh-queue.patch)
   Starts fresh Gladius queues. Only in the withdrawn test kernel `#67`, which
   did not bring Android back. Kept for reference.
+- [android-mainline-7.3.0-ps4-slim-4k.patch](android-mainline-7.3.0-ps4-slim-4k.patch)
+  Offers 4K on the Slim if its internal link is fast enough. Applies on top of the
+  default series. Compiled as test kernel `#98`, never started.
 
 ## Historical ACK 6.18.21 series (Products 35–37)
 

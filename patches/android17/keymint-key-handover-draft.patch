@@ -1,0 +1,101 @@
+KeyMint: open keys bound to the test AVB key once
+
+DRAFT: not compiled, not tested. A locked console binds stored keys to the
+Verified Boot key. Open them with the key of earlier builds and report them as
+outdated, so that keystore saves them again for the new key.
+
+--- a/ta/src/lib.rs
++++ b/ta/src/lib.rs
+@@ -59,6 +59,13 @@
+ #[cfg(test)]
+ mod tests;
+ 
++/// SHA-256 of the public AVB key of builds before the key change (AOSP's testkey_rsa4096).
++const PREVIOUS_VERIFIED_BOOT_KEY: [u8; 32] = [
++    0x77, 0x28, 0xe3, 0x0f, 0x50, 0xbf, 0xa5, 0xce, 0xa1, 0x65, 0xf4, 0x73, 0x17, 0x5a, 0x08,
++    0x80, 0x3f, 0x6a, 0x83, 0x46, 0x64, 0x2b, 0x5a, 0xa1, 0x09, 0x13, 0xe9, 0xd9, 0xe6, 0xde,
++    0xfe, 0xf6,
++];
++
+ /// Possible KeyMint HAL versions
+ #[repr(i32)]
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+@@ -443,18 +450,37 @@
+         let hidden = tag::hidden(params, self.root_of_trust()?)?;
+         let slot = encrypted_keyblob.secure_deletion_slot();
+         let root_kek = self.root_kek(encrypted_keyblob.kek_context())?;
+-        let keyblob = keyblob::decrypt(
+-            match &self.dev.sdd_mgr {
+-                None => None,
+-                Some(mr) => Some(&**mr),
+-            },
+-            &*self.imp.aes,
+-            &*self.imp.hkdf,
+-            &root_kek,
+-            encrypted_keyblob,
+-            hidden,
+-        )?;
+-        Ok(KeyBlobDecryptionResult { keyblob, slot, kek_context_is_outdated })
++        let decrypt = |blob, hidden| {
++            keyblob::decrypt(
++                match &self.dev.sdd_mgr {
++                    None => None,
++                    Some(mr) => Some(&**mr),
++                },
++                &*self.imp.aes,
++                &*self.imp.hkdf,
++                &root_kek,
++                blob,
++                hidden,
++            )
++        };
++        let err = match decrypt(encrypted_keyblob.clone(), hidden) {
++            Ok(keyblob) => {
++                return Ok(KeyBlobDecryptionResult { keyblob, slot, kek_context_is_outdated })
++            }
++            Err(e) => e,
++        };
++        // Key handover: the blob may still be bound to the AVB key of older builds. Report
++        // it as outdated, so that keystore asks for an upgrade, which binds it to this key.
++        for rot in self.previous_roots_of_trust()? {
++            if let Ok(keyblob) = decrypt(encrypted_keyblob.clone(), tag::hidden(params, &rot)?) {
++                return Ok(KeyBlobDecryptionResult {
++                    keyblob,
++                    slot,
++                    kek_context_is_outdated: true,
++                });
++            }
++        }
++        Err(err)
+     }
+ 
+     /// Parse and decrypt an encrypted key blob, detecting keys that require upgrade.
+@@ -1278,6 +1304,28 @@
+         }
+     }
+ 
++    /// Return what the root of trust was with the AVB key of builds before the key change.
++    /// Only for a locked device; the lock state itself must be unchanged.
++    fn previous_roots_of_trust(&self) -> Result<Vec<Vec<u8>>, Error> {
++        let info = self.boot_info()?;
++        let mut roots = Vec::new();
++        if !info.device_boot_locked || info.verified_boot_key == PREVIOUS_VERIFIED_BOOT_KEY {
++            return Ok(roots);
++        }
++        for state in [VerifiedBootState::SelfSigned, VerifiedBootState::Verified] {
++            let rot = RootOfTrustInfo {
++                verified_boot_key: try_to_vec(&PREVIOUS_VERIFIED_BOOT_KEY)?,
++                device_boot_locked: true,
++                verified_boot_state: state,
++            };
++            roots.try_push(
++                rot.into_vec()
++                    .map_err(|e| km_err!(EncodingError, "failed to encode root-of-trust: {e:?}"))?,
++            )?;
++        }
++        Ok(roots)
++    }
++
+     /// Return the root key used for key encryption.
+     fn root_kek(&self, context: &[u8]) -> Result<OpaqueOr<hmac::Key>, Error> {
+         self.dev.keys.root_kek(context)

@@ -168,6 +168,15 @@ The `openbook-` patches and `mesa3d-radv-android-imports` come from
 [hwui-frameinfo-animation-counter.patch](hwui-frameinfo-animation-counter.patch) belongs to an older build that used
 Ruby's own framework classes. The current product does not apply it.
 
+### Not applied yet
+
+- [mesa3d-program-binary-units.patch](mesa3d-program-binary-units.patch) (`external/mesa3d`):
+  a program loaded with `glProgramBinary` uses the texture units that the app sets. Passes
+  [its test](../../tools/graphics/program_binary_units.c) on the original PS4; no game tried.
+- [keymint-key-handover-draft.patch](keymint-key-handover-draft.patch) (`system/keymint`):
+  draft for the [key change without a wipe](../../docs/OTA-AND-BOOTLOADER.md#planned-change-the-keys-without-a-wipe).
+  Not compiled.
+
 ## Product 37 launcher candidate
 
 Apply [the desktop launch change](ruby-37-launch.patch) once after Product 36

@@ -1,0 +1,83 @@
+PS4: offer 4K on the Slim
+
+The Slim has the Pro's HDMI chip and the same DCE 8 display engine, but 4K was
+allowed on the Pro only. Offer it when the internal DP link and the display
+clock can carry the mode, and use the finer Mvid/Nvid ratio for it.
+
+Compiled as test kernel #98. Never started on a console.
+
+--- a/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/dce_v8_0.c
+@@ -1932,7 +1932,11 @@
+ 	const u32 n = GLADIUS_DP_VID_N;
+ 	u32 m;
+ 
+-	if (adev->asic_type != CHIP_GLADIUS || !connector)
++	if (!connector)
++		return;
++	/* Liverpool needs the finer ratio only for 4K. */
++	if (adev->asic_type != CHIP_GLADIUS &&
++	    (!encoder->crtc || encoder->crtc->mode.hdisplay < 3840))
+ 		return;
+ 	dig_connector = to_amdgpu_connector(connector)->con_priv;
+ 	if (!dig_connector || !dig_connector->dp_clock)
+@@ -1944,7 +1948,7 @@
+ 	WREG32(mmDP_VID_N + offset, n);
+ 	WREG32(mmDP_VID_M + offset, m);
+ 	WREG32_OR(mmDP_VID_TIMING + offset, DP_VID_TIMING__DP_VID_M_N_GEN_EN_MASK);
+-	dev_info(adev->dev, "Gladius DP Mvid/Nvid start %u/%u, link %u kHz\n",
++	dev_info(adev->dev, "PS4 DP Mvid/Nvid start %u/%u, link %u kHz\n",
+ 		 m, n, dig_connector->dp_clock);
+ }
+ 
+--- a/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
++++ b/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
+@@ -1717,6 +1717,28 @@
+ 	}
+ }
+ 
++/* Offer 4K on the Slim only if the internal link and the display clock can carry it. */
++static enum drm_mode_status ps4_bridge_slim_4k_valid(struct drm_connector *connector,
++						     const struct drm_display_mode *mode)
++{
++	struct amdgpu_device *adev = drm_to_adev(connector->dev);
++	struct amdgpu_connector_atom_dig *dig = to_amdgpu_connector(connector)->con_priv;
++	enum drm_mode_status status = MODE_CLOCK_HIGH;
++
++	if (!dig)
++		return MODE_CLOCK_HIGH;
++	drm_info_once(connector->dev,
++		      "ps4_bridge: Slim 4K: link up to %d kHz x %d lanes, display clock %u kHz\n",
++		      drm_dp_max_link_rate(dig->dpcd), drm_dp_max_lane_count(dig->dpcd),
++		      adev->clock.default_dispclk * 10);
++	if (mode->clock <= adev->clock.default_dispclk * 10)
++		status = amdgpu_atombios_dp_mode_valid_helper(connector, mode);
++	if (status != MODE_OK)
++		drm_info_once(connector->dev, "ps4_bridge: Slim 4K: %d kHz mode refused\n",
++			      mode->clock);
++	return status;
++}
++
+ enum drm_mode_status ps4_bridge_mode_valid(struct drm_connector *connector,
+ 				  const struct drm_display_mode *mode)
+ {
+@@ -1731,7 +1753,9 @@
+ 			      drm_mode_vrefresh(mode) > 60))
+ 		return MODE_PANEL;
+ 	if (ps4_bridge_4k_index(vic) >= 0) {
+-		if (pdev->device != PCI_DEVICE_ID_CUH_7XXX)
++		/* The Slim has the Pro's HDMI chip and the same DCE 8 display engine. */
++		if (pdev->device != PCI_DEVICE_ID_CUH_7XXX &&
++		    pdev->device != PCI_DEVICE_ID_CUH_2XXX)
+ 			return MODE_BAD;
+ 		if (mode->clock > PS4_BRIDGE_4K_MAX_CLOCK)
+ 			return MODE_CLOCK_HIGH;
+@@ -1741,6 +1765,8 @@
+ 		    (!info->hdmi.scdc.supported ||
+ 		     !info->hdmi.scdc.scrambling.supported))
+ 			return MODE_CLOCK_HIGH;
++		if (pdev->device == PCI_DEVICE_ID_CUH_2XXX)
++			return ps4_bridge_slim_4k_valid(connector, mode);
+ 		if (mode->clock > PS4_BRIDGE_MAX_CLOCK)
+ 			return amdgpu_atombios_dp_mode_valid_helper(connector, mode);
+ 		return MODE_OK;

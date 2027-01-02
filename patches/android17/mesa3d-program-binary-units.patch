@@ -1,0 +1,89 @@
+Mesa: use the right texture units after glProgramBinary
+
+Two faults in Mesa 26.1.0-devel (875160ed32). The first is also in 26.3.3.
+
+1. A program saved with texture units other than 0 kept them after loading,
+   while its uniforms read 0 again. glUniform1i(sampler, 0) then looked like
+   "no change", and the shader sampled an empty unit.
+2. The GL thread did not treat glProgramBinary as a program change, so a
+   glGetUniformLocation right after it could fail with GL_INVALID_OPERATION.
+
+Tested with tools/graphics/program_binary_units.c on the original PS4. Not
+tested with a game and not part of the product yet.
+
+--- a/src/mesa/glapi/glapi/gen/ARB_get_program_binary.xml
++++ b/src/mesa/glapi/glapi/gen/ARB_get_program_binary.xml
+@@ -19,7 +19,8 @@
+         <param name="binary" type="GLvoid *"/>
+     </function>
+ 
+-    <function name="ProgramBinary" es2="3.0">
++    <function name="ProgramBinary" es2="3.0"
++              marshal_call_after="_mesa_glthread_ProgramChanged(ctx);">
+         <param name="program" type="GLuint"/>
+         <param name="binaryFormat" type="GLenum"/>
+         <param name="binary" type="const GLvoid *" count="length"/>
+--- a/src/mesa/main/program_binary.c
++++ b/src/mesa/main/program_binary.c
+@@ -33,6 +33,7 @@
+ #include "main/errors.h"
+ #include "main/mtypes.h"
+ #include "main/shaderapi.h"
++#include "main/uniforms.h"
+ #include "util/bitscan.h"
+ #include "util/blob.h"
+ #include "util/crc32.h"
+@@ -268,6 +269,45 @@
+    blob_finish(&blob);
+ }
+ 
++/* The uniform values of a loaded binary are back at their defaults, but the
++ * per-stage texture and image unit tables still hold what the application had
++ * set when the binary was saved. Make them agree. Otherwise glUniform1i() with
++ * the default value looks like "no change" and the old unit stays in use.
++ */
++static void
++reset_opaque_units(struct gl_shader_program *sh_prog)
++{
++   for (unsigned i = 0; i < sh_prog->data->NumUniformStorage; i++) {
++      const struct gl_uniform_storage *uni = &sh_prog->data->UniformStorage[i];
++      const bool sampler = glsl_type_is_sampler(uni->type);
++
++      if (uni->is_bindless || !uni->storage ||
++          (!sampler && !glsl_type_is_image(uni->type)))
++         continue;
++
++      for (unsigned s = 0; s < MESA_SHADER_MESH_STAGES; s++) {
++         struct gl_linked_shader *sh = sh_prog->_LinkedShaders[s];
++
++         if (!sh || !uni->opaque[s].active)
++            continue;
++
++         for (unsigned j = 0; j < MAX2(uni->array_elements, 1); j++) {
++            const unsigned index = uni->opaque[s].index + j;
++
++            if (sampler)
++               sh->Program->SamplerUnits[index] = uni->storage[j].i;
++            else
++               sh->Program->sh.ImageUnits[index] = uni->storage[j].i;
++         }
++      }
++   }
++
++   for (unsigned s = 0; s < MESA_SHADER_MESH_STAGES; s++) {
++      if (sh_prog->_LinkedShaders[s])
++         _mesa_update_shader_textures_used(sh_prog, sh_prog->_LinkedShaders[s]->Program);
++   }
++}
++
+ void
+ _mesa_program_binary(struct gl_context *ctx, struct gl_shader_program *sh_prog,
+                      GLenum binary_format, const GLvoid *binary,
+@@ -304,6 +344,7 @@
+    }
+ 
+    _mesa_create_program_resource_hash(sh_prog);
++   reset_opaque_units(sh_prog);
+ 
+    /* From section 7.3 (Program Objects) of the OpenGL 4.5 spec:
+     *
