@@ -32,25 +32,28 @@ echo "  power off: nothing loaded; unknown request: stop"
 
 run "" || fail "plain reboot (adb reboot leaves the request unset)"
 run "1" || fail "plain reboot as the rc passes it (unset request defaults to 1)"
-grep -q "^target android slot _a vbstate green" $B/out.txt || fail "plain reboot -> android"
-echo "  unset (adb reboot): Android, slot _a, green"
+# green with a release channel's key, yellow with the public test key
+S=$(sed -n 's/^target .* vbstate \([a-z]*\) .*/\1/p' $B/out.txt)
+[ "$S" = green ] || [ "$S" = yellow ] || fail "verified boot state '$S'"
+grep -q "^target android slot _a vbstate $S" $B/out.txt || fail "plain reboot -> android"
+echo "  unset (adb reboot): Android, slot _a, $S"
 
 bcb "boot-recovery"
 run "1recovery" || fail "recovery"
-grep -q "^target recovery slot _a vbstate green" $B/out.txt || fail "boot-recovery -> recovery"
+grep -q "^target recovery slot _a vbstate $S" $B/out.txt || fail "boot-recovery -> recovery"
 [ "$(bcb_cmd)" = "boot-recovery" ] || fail "boot-recovery must stay for recovery to read"
-echo "  1recovery (boot-recovery in misc): recovery, green; request kept"
+echo "  1recovery (boot-recovery in misc): recovery, $S; request kept"
 
 bcb "bootonce-bootloader"
 run "1bootloader" || fail "bootloader"
-grep -q "^target bootloader slot _a vbstate green" $B/out.txt || fail "bootloader -> ps4-abl-bootloader"
+grep -q "^target bootloader slot _a vbstate $S" $B/out.txt || fail "bootloader -> ps4-abl-bootloader"
 grep -q "loading Linux-hosted OEM bootloader mode" $B/out.txt || fail "bootloader log"
 [ -z "$(bcb_cmd)" ] || fail "bootonce-bootloader must be cleared ($(bcb_cmd))"
 echo "  1bootloader: bootonce cleared, Linux-hosted ps4-abl-bootloader loaded"
 
 bcb "boot-rescue"
 run "1rescue" || fail "rescue"
-grep -q "^target recovery slot _a vbstate green" $B/out.txt || fail "boot-rescue -> recovery"
+grep -q "^target recovery slot _a vbstate $S" $B/out.txt || fail "boot-rescue -> recovery"
 [ "$(bcb_cmd)" = "boot-rescue" ] || fail "boot-rescue must stay for recovery to read"
 echo "  1rescue (boot-rescue in misc): recovery rescue mode loaded; request kept"
 
@@ -62,6 +65,21 @@ grep -q "^target bootloader slot _a" $B/out.txt || fail "dry run decision"
 cmp -s $N/misc $B/misc.before || fail "--dry-run wrote misc"
 echo "  --dry-run: same decision, misc unchanged"
 
+# Damage found while Android runs: a proven slot keeps the RED menu loaded.
+cp $N/misc $B/misc.saved
+dd if=/dev/zero of=$N/misc bs=1 count=32 conv=notrunc status=none
+./build/ps4-abl-kexec --by-name $N --mark-successful --slot _a >$B/out.txt 2>&1 || fail "mark before fallback"
+cp $N/misc $B/misc.before
+./build/ps4-abl-kexec --by-name $N --no-load --fallback --slot _a >$B/out.txt 2>&1 || fail "fallback, proven slot"
+grep -q "the bootloader menu stays loaded" $B/out.txt || fail "proven slot must load the menu"
+grep -q "slot _a recovery, $S" $B/out.txt || fail "the menu comes from the verified recovery"
+cmp -s $N/misc $B/misc.before || fail "--fallback wrote misc"
+dd if=/dev/zero of=$N/misc bs=4096 count=1 conv=notrunc status=none
+./build/ps4-abl-kexec --by-name $N --no-load --fallback --slot _a >$B/out.txt 2>&1 || fail "fallback, no proven slot"
+grep -q "the bootloader menu stays loaded" $B/out.txt || fail "no proven slot must load the menu"
+echo "  --fallback, proven slot: bootloader menu kept ready, misc unchanged"
+cp $B/misc.saved $N/misc
+
 # The updater's channel request. Slot _a is not signed by that channel's key, so
 # the next start drops the request: no switch, no wipe.
 word() { od -An -tu4 -j$((8192 + $1)) -N4 $N/misc | tr -d ' '; }
@@ -70,7 +88,7 @@ dd if=/dev/zero of=$N/misc bs=1 count=32 conv=notrunc status=none
 ./build/ps4-abl-kexec --by-name $N --request-channel beta >$B/out.txt 2>&1 || fail "request-channel"
 [ "$(word 500)" = 2 ] || fail "channel request not in misc"
 run "1" || fail "restart with a refused channel request"
-grep -q "^target android slot _a vbstate green" $B/out.txt || fail "refused channel request -> android"
+grep -q "^target android slot _a vbstate $S" $B/out.txt || fail "refused channel request -> android"
 [ "$(word 500)" = 0 ] && [ "$(word 496)" != 2 ] && [ -z "$(bcb_cmd)" ] || fail "refused channel request changed something"
 echo "  --request-channel: recorded, and dropped when the slot has another key"
 
@@ -83,7 +101,7 @@ fastboot -s tcp:127.0.0.1:$BL_PORT getvar is-userspace >$B/bl_gv.txt 2>&1 || { k
 grep -q "is-userspace: no" $B/bl_gv.txt || { kill $BL_PID 2>/dev/null; cat $B/bl_gv.txt; fail "bl is-userspace"; }
 fastboot -s tcp:127.0.0.1:$BL_PORT reboot-bootloader >/dev/null 2>&1 || { kill $BL_PID 2>/dev/null; fail "bl self-reboot"; }
 wait $BL_PID
-grep -q "kexec-handoff target=1 slot=_a vbstate=green" $B/bl.out || { cat $B/bl.out; fail "bl self-reboot kexec"; }
+grep -q "kexec-handoff target=1 slot=_a vbstate=$S" $B/bl.out || { cat $B/bl.out; fail "bl self-reboot kexec"; }
 echo "  ps4-abl-bootloader: is-userspace=no verified, bootloader -> bootloader kexec handoff ok"
 
 # Android booted: the slot is marked successful in misc and keeps a try.

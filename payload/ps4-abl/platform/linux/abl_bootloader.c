@@ -561,6 +561,21 @@ static int cur_slot_of(const struct abl_ctx *c) {
   return 0;
 }
 
+/* How this start was verified, from ps4-abl's bootconfig. */
+static enum abl_vbstate started_as = VB_ORANGE;
+static int android_refused;
+
+static enum abl_vbstate shown_state(const struct abl_ctx *c) {
+  if (android_refused)
+    return VB_RED;
+  if (c->state.flags & ABL_FLAG_UNLOCKED)
+    return VB_ORANGE;
+  if (started_as != VB_ORANGE)
+    return started_as;
+  /* Locked in this menu: locking verified the slot, so its key is known. */
+  return c->key_channel == ABL_CHANNEL_NONE ? VB_YELLOW : VB_GREEN;
+}
+
 static void render_ui(struct abl_ctx *c, const struct menu *m,
                       enum ui_screen scr, const char *ip_str, int fb_connected,
                       const char *confirm_q, int confirm_yes) {
@@ -573,7 +588,11 @@ static void render_ui(struct abl_ctx *c, const struct menu *m,
 
   const uint32_t bg = 0x0010141c;
   const uint32_t panel = 0x0019202c;
-  const uint32_t accent = unlocked ? 0x00e67e22 : 0x002ecc71;
+  static const uint32_t colors[] = {0x002ecc71, 0x00f1c40f, 0x00e67e22, 0x00e74c3c};
+  static const char *const labels[] = {"GREEN (verified)", "YELLOW (public test key)",
+                                       "ORANGE (unverified)", "RED (Android refused)"};
+  const enum abl_vbstate vbs = shown_state(c);
+  const uint32_t accent = colors[vbs];
   const uint32_t fg = 0x00edf2f7;
   const uint32_t dim = 0x0094a3b8;
   const uint32_t sel_bg = 0x002563eb;
@@ -608,7 +627,7 @@ static void render_ui(struct abl_ctx *c, const struct menu *m,
 
   snprintf(line, sizeof line, "Device State:  %s   Verified Boot: %s   OEM Unlock Allowed: %s",
            unlocked ? "UNLOCKED" : "LOCKED",
-           unlocked ? "ORANGE (unverified)" : "GREEN (AVB enforced)",
+           labels[vbs],
            frp_allowed ? "YES" : "NO");
   fb_draw_text(44, y, line, accent, panel, 2); y += 26;
 
@@ -621,6 +640,11 @@ static void render_ui(struct abl_ctx *c, const struct menu *m,
 
   snprintf(line, sizeof line, "Status:        %s", last_status);
   fb_draw_text(44, y, line, dim, panel, 2);
+
+  if (vbs != VB_GREEN) {
+    fb_fill(28, 334, g_fb.w - 56, 28, accent);
+    fb_draw_text(44, 340, abl_vbstate_warning(vbs), 0x00000000, accent, 2);
+  }
 
   y = 368;
   if (confirm_q) {
@@ -745,7 +769,7 @@ static int kexec_and_jump(const struct abl_boot *b, int dry_run) {
   if (dry_run) {
     printf("kexec-handoff target=%d slot=%s vbstate=%s kernel=%zu initrd=%zu\ncmdline=%s\n",
            (int)b->target, ab_suffix(b->slot),
-           b->vbstate == VB_GREEN ? "green" : "orange",
+           abl_vbstate_name(b->vbstate),
            b->kernel_size, b->initrd_size, b->cmdline);
     fflush(stdout);
     return 0;
@@ -913,6 +937,13 @@ int main(int argc, char **argv) {
   g_sb = g_bc ? bc_get(g_bc, "androidboot.ps4.southbridge") : NULL;
   g_fw = g_bc ? bc_get(g_bc, "androidboot.ps4.fw") : NULL;
   g_nc = g_cl ? cl_word(g_cl, "netconsole") : NULL;
+  char *vb = g_bc ? bc_get(g_bc, "androidboot.verifiedbootstate") : NULL;
+  char *refused = g_bc ? bc_get(g_bc, "androidboot.ps4.android_refused") : NULL;
+  started_as = !vb ? VB_ORANGE : !strcmp(vb, "green") ? VB_GREEN
+               : !strcmp(vb, "yellow") ? VB_YELLOW : VB_ORANGE;
+  android_refused = refused && !strcmp(refused, "1");
+  free(vb);
+  free(refused);
   g_ip_arg = g_cl ? cl_word(g_cl, "ip") : NULL;
   char debug[512] = "";
   if (g_nc)

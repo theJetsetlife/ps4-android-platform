@@ -56,10 +56,24 @@ struct abl_ctx {
   const struct abl_key *keys;
   unsigned nkeys;
   uint32_t key_channel; /* of the key that signed the last verified vbmeta */
+  unsigned refused;     /* bit n: slot n failed verification in this start */
   struct abl_facts facts;
 };
 
-enum abl_vbstate { VB_GREEN, VB_YELLOW, VB_ORANGE };
+/*
+ * Verified Boot states as Android defines them:
+ *  GREEN   locked, signed with a release channel's key
+ *  YELLOW  locked, signed with a key that does not prove where the image comes
+ *          from: the public AOSP test key
+ *  ORANGE  unlocked, nothing is enforced
+ *  RED     no Android slot passed verification, so Android does not start
+ * A started image is never RED. The console then shows the bootloader menu.
+ */
+enum abl_vbstate { VB_GREEN, VB_YELLOW, VB_ORANGE, VB_RED };
+/* "green", "yellow", "orange" or "red" */
+const char *abl_vbstate_name(enum abl_vbstate s);
+/* The warning for the user, or "" for GREEN. */
+const char *abl_vbstate_warning(enum abl_vbstate s);
 
 struct abl_boot {
   enum boot_target target;

@@ -198,7 +198,9 @@ int main(int argc, char **argv) {
   CHECK(abl_decide(&ctx, &ch) == ABL_OK);
   CHECK(ch.target == TARGET_NORMAL && ch.slot == 0);
   CHECK(abl_load(&ctx, ch.target, ch.slot, &b) == ABL_OK);
-  CHECK(b.vbstate == VB_GREEN);
+  /* GREEN with a release channel's key, YELLOW with the public test key. */
+  const enum abl_vbstate verified = ctx.key_channel ? VB_GREEN : VB_YELLOW;
+  CHECK(b.vbstate == verified);
   CHECK(b.kernel_size == bi.kernel.size && !memcmp(b.kernel, boot + bi.kernel.off, bi.kernel.size));
   CHECK(!memcmp(b.initrd, ib + ii.ramdisk.off, ii.ramdisk.size));
   CHECK(!memcmp(b.initrd + b.initrd_size - 12, "#BOOTCONFIG\n", 12));
@@ -207,7 +209,7 @@ int main(int argc, char **argv) {
   CHECK(strstr(b.cmdline, "console=tty0") != NULL);
   const char *v;
   CHECK((v = bc_value(&b, "androidboot.slot_suffix")) && !strcmp(v, "_a"));
-  CHECK((v = bc_value(&b, "androidboot.verifiedbootstate")) && !strcmp(v, "green"));
+  CHECK((v = bc_value(&b, "androidboot.verifiedbootstate")) && !strcmp(v, abl_vbstate_name(verified)));
   CHECK((v = bc_value(&b, "androidboot.vbmeta.device_state")) && !strcmp(v, "locked"));
   CHECK((v = bc_value(&b, "androidboot.hardware")) && !strcmp(v, "android-desktop"));
   CHECK((v = bc_value(&b, "androidboot.ps4.southbridge")) && !strcmp(v, "aeolia"));
@@ -221,7 +223,7 @@ int main(int argc, char **argv) {
     fwrite(b.initrd + b.initrd_size - 20 - bsz, 1, strlen((const char *)b.initrd + b.initrd_size - 20 - bsz), o);
     fclose(o);
   }
-  printf("1 green boot: kernel %zu, initrd %zu, cmdline \"%.60s...\"\n",
+  printf("1 verified boot: kernel %zu, initrd %zu, cmdline \"%.60s...\"\n",
          b.kernel_size, b.initrd_size, b.cmdline);
   abl_boot_free(&b);
 
@@ -259,6 +261,8 @@ int main(int argc, char **argv) {
   CHECK(open_ctx() == ABL_OK && abl_decide(&ctx, &ch) == ABL_OK);
   CHECK(abl_load(&ctx, TARGET_NORMAL, ch.slot, &b) != ABL_OK);
   CHECK(open_ctx() == ABL_OK && ctx.ctrl.slot[0].priority == 0);
+  CHECK(ctx.refused == 0 && abl_decide(&ctx, &ch) == ABL_OK);
+  CHECK(ch.target == TARGET_RECOVERY && (ctx.refused & 1) && ctx.facts.bootloader_mode);
   printf("4 tampered boot_a, locked: refused, slot marked unbootable\n");
 
   /* 5. Same image, unlocked: boots ORANGE. */
@@ -288,13 +292,13 @@ int main(int argc, char **argv) {
   CHECK(abl_commit_misc(&ctx, 0, 0, 1) == ABL_OK);
   CHECK(open_ctx() == ABL_OK && abl_decide(&ctx, &ch) == ABL_OK);
   CHECK(abl_load(&ctx, TARGET_NORMAL, ch.slot, &b) == ABL_OK);
-  CHECK(b.vbstate == VB_GREEN && strstr(b.cmdline, "netconsole") == NULL);
+  CHECK(b.vbstate == verified && strstr(b.cmdline, "netconsole") == NULL);
   abl_boot_free(&b);
   /* A development payload's netconsole reaches the kernel even when locked,
    * in normal and recovery boots, and keeps the boot green. */
   ctx.facts.debug_cmdline = "netconsole=6665@192.0.2.13/eth0,6666@192.0.2.71/00:11:22:33:44:55";
   CHECK(abl_load(&ctx, TARGET_NORMAL, ch.slot, &b) == ABL_OK);
-  CHECK(b.vbstate == VB_GREEN && strstr(b.cmdline, "netconsole=6665@192.0.2.13/eth0,") != NULL);
+  CHECK(b.vbstate == verified && strstr(b.cmdline, "netconsole=6665@192.0.2.13/eth0,") != NULL);
   abl_boot_free(&b);
   ctx.facts.debug_cmdline = NULL;
   printf("6 extra cmdline: used when unlocked, ignored when locked; payload netconsole always\n");
@@ -341,13 +345,15 @@ int main(int argc, char **argv) {
     CHECK(abl_part_write(&ctx, "vbmeta_a", 0, pad, 8u << 20) == ABL_OK);
     free(pad);
     ab_ctrl_init(&ctx.ctrl, 2, 0);
-    CHECK(abl_commit_misc(&ctx, 0, 1, 0) == ABL_OK);
+    /* A product signed with a channel key has pinned it in test 6. */
+    ctx.state.channel = ABL_CHANNEL_NONE;
+    CHECK(abl_commit_misc(&ctx, 0, 1, 1) == ABL_OK);
     /* What init writes for adb reboot fastboot. */
     CHECK(abl_request_recovery(&ctx, "recovery\n--fastboot\n") == ABL_OK);
     CHECK(open_ctx() == ABL_OK && abl_decide(&ctx, &ch) == ABL_OK);
     CHECK(ch.target == TARGET_RECOVERY && ch.slot == 0);
     CHECK(abl_load(&ctx, ch.target, ch.slot, &b) == ABL_OK);
-    CHECK(b.vbstate == VB_GREEN);
+    CHECK(b.vbstate == VB_YELLOW); /* signed with the test key above */
     CHECK(b.kernel_size == bi.kernel.size && !memcmp(b.kernel, boot + bi.kernel.off, bi.kernel.size));
     CHECK(!memcmp(b.initrd, rec + ri.ramdisk.off, ri.ramdisk.size));
     CHECK(strstr(b.cmdline, "ip=192.0.2.13::") != NULL);
@@ -363,7 +369,7 @@ int main(int argc, char **argv) {
     memset(ctx.misc, 0, MISC_BCB_SIZE);
     CHECK(abl_commit_misc(&ctx, 1, 0, 0) == ABL_OK);
     CHECK(open_ctx() == ABL_OK && abl_decide(&ctx, &ch) == ABL_OK && ch.target == TARGET_NORMAL);
-    CHECK(abl_load(&ctx, ch.target, ch.slot, &b) == ABL_OK && b.vbstate == VB_GREEN);
+    CHECK(abl_load(&ctx, ch.target, ch.slot, &b) == ABL_OK && b.vbstate == VB_YELLOW);
     CHECK(strstr(b.cmdline, "ip=") == NULL);
     abl_boot_free(&b);
     /* Tampered recovery, locked: refused. */

@@ -41,6 +41,8 @@ display problem does not exist here.
 6. **Verify (AVB):** `vbmeta_X` with libavb, chained to `boot`, `init_boot` and
    `vendor_boot`. Verification is mandatory and never disabled:
    - LOCKED: any failure -> next slot, then recovery.
+   - LOCKED with the public test key: boot YELLOW. No slot verifies: RED, the
+     bootloader menu starts instead of Android.
    - UNLOCKED (dev): boot ORANGE state with `androidboot.verifiedbootstate=orange`.
 7. **Assemble:**
    - cmdline = boot cmdline + vendor cmdline (no slot or verified-boot facts;

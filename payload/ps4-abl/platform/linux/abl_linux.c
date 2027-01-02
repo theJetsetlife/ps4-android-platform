@@ -24,7 +24,7 @@
  *   ps4-abl-kexec <sys.shutdown.requested>    load for this reboot (empty: reboot)
  *   ps4-abl-kexec --mark-successful          Android booted: mark the slot good
  *   ps4-abl-kexec --check                    load as a reboot would, but leave misc as it is
- *   ps4-abl-kexec --fallback                 while this slot is unproven, load the other one
+ *   ps4-abl-kexec --fallback                 keep the other slot or the menu ready (dm-verity)
  *   ps4-abl-kexec --request-channel NAME     switch to stable, beta or dev at the next
  *                                            start; that erases the user data
  *   ps4-abl-kexec --unload                   drop a loaded kernel
@@ -644,10 +644,11 @@ static char *bc, *cl, *model, *sb, *fw, *nc, *ip, *suffix;
 
 /*
  * A restart the kernel starts itself (dm-verity found a corrupt block) never
- * reaches the shutdown trigger. While the running slot has not booted
- * successfully, keep the other slot's kernel loaded, so such a restart returns
- * to the previous system. A proven slot loads nothing: userdata may already be
- * newer than the other slot. misc is not written, so the tries still count.
+ * reaches the shutdown trigger, so its kernel must be loaded beforehand. While
+ * the running slot has not booted successfully, that is the other slot, if it
+ * has: such a restart returns to the previous system. Otherwise it is the
+ * bootloader menu with the RED warning; userdata may already be newer than the
+ * other slot. misc is not written, so the tries still count.
  */
 static int load_fallback(struct abl_ctx *c, struct abl_boot *b, const char *suffix) {
   int cur = !suffix ? -1 : !strcmp(suffix, "_a") ? 0 : !strcmp(suffix, "_b") ? 1 : -1;
@@ -655,23 +656,24 @@ static int load_fallback(struct abl_ctx *c, struct abl_boot *b, const char *suff
     stop("fallback: no A/B slot (androidboot.slot_suffix '%s')", suffix ? suffix : "");
     return 1;
   }
-  if (c->ctrl.slot[cur].successful_boot) {
-    log_info("fallback: slot %s is proven, nothing to load", ab_suffix(cur));
-    return 0;
-  }
   int other = 1 - cur;
-  if (!c->ctrl.slot[other].priority || !c->ctrl.slot[other].successful_boot) {
-    stop("fallback: slot %s is not proven either; nothing loaded", ab_suffix(other));
-    return 1;
+  if (!c->ctrl.slot[cur].successful_boot && c->ctrl.slot[other].priority &&
+      c->ctrl.slot[other].successful_boot) {
+    c->facts.boot_reason = "reboot,slot_fallback";
+    int r = abl_load(c, TARGET_NORMAL, other, b);
+    if (r == ABL_OK && b->target == TARGET_NORMAL && b->slot == other)
+      return 0;
+    stop("fallback: slot %s does not load (%s); keeping the bootloader menu instead",
+         ab_suffix(other), abl_strerror(r ? r : ABL_EVERIFY));
+    abl_boot_free(b);
   }
-  c->facts.boot_reason = "reboot,slot_fallback";
-  int r = abl_load(c, TARGET_NORMAL, other, b);
-  if (r || b->target != TARGET_NORMAL || b->slot != other) {
-    stop("fallback: slot %s does not load (%s); nothing loaded", ab_suffix(other),
-         abl_strerror(r ? r : ABL_EVERIFY));
-    return 1;
-  }
-  return 0;
+  c->facts.bootloader_mode = 1;
+  c->facts.boot_reason = "bootloader,verity";
+  c->refused |= 1u << cur;
+  int r = abl_load(c, TARGET_RECOVERY, cur, b);
+  if (r)
+    stop("fallback: the bootloader menu does not load (%s); nothing loaded", abl_strerror(r));
+  return r != 0;
 }
 
 static void release(void) {
@@ -737,6 +739,9 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (request[0] && request[0] != '1') {
+    /* Not even the kernel --fallback keeps ready may answer this. */
+    if (!no_load)
+      kexec_unload();
     stop("STOP: unknown shutdown request '%s'; nothing loaded", request);
     return 1;
   }
@@ -784,7 +789,10 @@ int main(int argc, char **argv) {
       return fr;
     if (!no_load && kexec_load_boot(&boot))
       return 1;
-    log_info("fallback: slot %s stays loaded until this slot has booted", ab_suffix(boot.slot));
+    if (boot.target == TARGET_RECOVERY)
+      log_info("fallback: the bootloader menu stays loaded in case system data is damaged");
+    else
+      log_info("fallback: slot %s stays loaded until this slot has booted", ab_suffix(boot.slot));
     return 0;
   }
 
@@ -889,14 +897,14 @@ int main(int argc, char **argv) {
                       ctx.facts.bootloader_mode ? TARGET_BOOTLOADER : t, no_load))
     return 1;
 
-  if (boot.vbstate == VB_ORANGE)
-    warn("ORANGE state: the bootloader is unlocked; the software is not verified");
+  if (boot.vbstate != VB_GREEN)
+    warn("%s", abl_vbstate_warning(boot.vbstate));
   if (no_load) {
     printf("target %s slot %s vbstate %s kernel %zu initrd %zu reason %s\ncmdline %s\n",
            ctx.facts.bootloader_mode ? "bootloader"
                                      : (t == TARGET_NORMAL ? "android" : "recovery"),
            ab_suffix(boot.slot),
-           boot.vbstate == VB_GREEN ? "green" : "orange", boot.kernel_size,
+           abl_vbstate_name(boot.vbstate), boot.kernel_size,
            boot.initrd_size, ctx.facts.boot_reason ? ctx.facts.boot_reason : "reboot",
            boot.cmdline);
     return 0;
@@ -905,7 +913,7 @@ int main(int argc, char **argv) {
            ctx.facts.bootloader_mode ? "bootloader"
                                      : (t == TARGET_NORMAL ? "Android" : "recovery"),
            ab_suffix(boot.slot),
-           boot.vbstate == VB_GREEN ? "green" : "orange", boot.kernel_size, boot.initrd_size,
+           abl_vbstate_name(boot.vbstate), boot.kernel_size, boot.initrd_size,
            check ? "check only, misc unchanged" : "the restart runs it");
   return 0;
 }

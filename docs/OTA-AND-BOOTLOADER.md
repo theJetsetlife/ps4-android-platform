@@ -89,8 +89,26 @@ Fastboot TCP v1 (`FB01`) protocol over Ethernet on **TCP port 5554**
 | --- | --- | --- |
 | `getvar is-userspace` | `no` | `yes` |
 | Scope | Raw GPT partitions, A/B slot switching, `fastboot boot`, OEM lock/unlock, `oem` diagnostics | Dynamic/logical partitions inside `super`, `create-logical-partition`, `delete-logical-partition`, `resize-logical-partition`, `snapshot-update`, slot-aware flashing |
-| Lock-state source | `abl_state` in `misc` + `frp_persist` SHA-256 | `ro.boot.verifiedbootstate` (`green` vs `orange`) set by `ps4-abl` |
+| Lock-state source | `abl_state` in `misc` + `frp_persist` SHA-256 | `ro.boot.verifiedbootstate` (`green`, `yellow` or `orange`) set by `ps4-abl` |
 | UI & Input | HDMI `/dev/fb0` OEM bootloader UI + `/dev/input/event*` (USB keyboard & DualShock 4/DualSense) | Native AOSP Recovery/FastbootD UI |
+
+### Verified Boot warnings
+
+| State | Meaning | What happens |
+|---|---|---|
+| Green | Locked, signed with a release channel key | Android starts |
+| Yellow | Locked, signed with the public AOSP test key, which anybody can use | Android starts; the menu shows a warning |
+| Orange | Unlocked; the software is not verified | Android starts; the menu shows a warning |
+| Red | Locked, and no Android slot passes its signature check | Android does not start; the bootloader menu opens with the reason |
+
+Red needs one recovery image that still verifies, in either slot. Without one,
+`ps4-abl` stops and names the error.
+
+Damage that dm-verity finds while Android runs makes the kernel restart without
+Android's shutdown, so `ps4-abl-kexec --fallback` loads the next kernel in
+advance: the other slot while a new slot is unproven and the other one is
+proven, otherwise the bootloader menu with the red warning. Host tests cover
+which image is loaded. The restart itself has not been tested on a console.
 
 ## 4. OEM unlocking lifecycle & trust boundaries
 

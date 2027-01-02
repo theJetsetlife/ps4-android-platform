@@ -5,7 +5,7 @@
  *
  * usage: channel_test DISK boot.img init_boot.img recovery.img DIR_WITH_VBMETA_IMAGES
  */
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,13 +59,15 @@ static void sign(const char *part, const char *key) {
   snprintf(path, sizeof path, "%s/%s.img", dir, key);
   put(part, path);
 }
-/* 1 green, 0 refused (ps4-abl then tries the other slot), -1 anything else */
+/* 1 green (yellow with the test key), 0 refused (ps4-abl then tries the other slot), -1 anything else */
 static int starts(int slot) {
   struct abl_boot b;
   int r = abl_load(&ctx, TARGET_NORMAL, slot, &b);
   if (r == ABL_EVERIFY) return 0;
   if (r != ABL_OK) return -1;
-  r = b.slot != slot ? 0 : b.vbstate == VB_GREEN ? 1 : -1;
+  /* The public test key belongs to no channel: YELLOW, never GREEN. */
+  enum abl_vbstate want = ctx.key_channel ? VB_GREEN : VB_YELLOW;
+  r = b.slot != slot ? 0 : b.vbstate == want ? 1 : -1;
   abl_boot_free(&b);
   return r;
 }
@@ -164,6 +166,36 @@ int main(int argc, char **argv) {
   CHECK(ctx.state.channel == ABL_CHANNEL_STABLE && ctx.state.next_channel == ABL_CHANNEL_BETA);
   CHECK(wipes());
   printf("6 a failed write stops the start; the next one switches and wipes\n");
+
+  /* Both Android slots damaged, slot _a's recovery damaged too. */
+  uint8_t ib[2], rec;
+  CHECK(abl_part_read(&ctx, "init_boot_a", 8192, &ib[0], 1) == ABL_OK);
+  CHECK(abl_part_read(&ctx, "init_boot_b", 8192, &ib[1], 1) == ABL_OK);
+  CHECK(abl_part_read(&ctx, "recovery_a", 8192, &rec, 1) == ABL_OK);
+  ib[0] ^= 0xff, ib[1] ^= 0xff, rec ^= 0xff;
+  CHECK(abl_part_write(&ctx, "init_boot_a", 8192, &ib[0], 1) == ABL_OK);
+  CHECK(abl_part_write(&ctx, "init_boot_b", 8192, &ib[1], 1) == ABL_OK);
+  CHECK(abl_part_write(&ctx, "recovery_a", 8192, &rec, 1) == ABL_OK);
+  sign("vbmeta_a", "ps4-stable");
+  sign("vbmeta_b", "ps4-stable");
+  state(ABL_CHANNEL_STABLE, 0, 1, 0);
+  for (int start = 0; start < 2; start++) { /* the second start must say it too */
+    struct abl_boot b;
+    reopen();
+    CHECK(abl_decide(&ctx, &ch) == ABL_OK);
+    CHECK(ch.target == (start ? TARGET_RECOVERY : TARGET_NORMAL));
+    CHECK(abl_load(&ctx, ch.target, ch.slot, &b) == ABL_OK);
+    CHECK(b.target == TARGET_RECOVERY && b.slot == 1 && ctx.refused == 3);
+    CHECK(b.initrd && memmem(b.initrd, b.initrd_size, "androidboot.ps4.android_refused = \"1\"", 37));
+    CHECK(b.initrd && memmem(b.initrd, b.initrd_size, "androidboot.ps4.bootloader_mode = \"1\"", 37));
+    abl_boot_free(&b);
+  }
+  /* A start that was asked for is not RED. */
+  state(ABL_CHANNEL_STABLE, 0, 1, 0);
+  CHECK(abl_request_recovery(&ctx, "recovery\n") == ABL_OK);
+  reopen();
+  CHECK(abl_decide(&ctx, &ch) == ABL_OK && ch.target == TARGET_RECOVERY && !ctx.refused);
+  printf("7 no Android slot verifies: bootloader menu with the RED warning, on every start\n");
 
   fclose(f);
   printf("channel_test: %s\n", fails ? "FAILED" : "all checks pass");

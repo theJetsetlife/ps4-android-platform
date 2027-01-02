@@ -567,13 +567,17 @@ enum abl_orbis_result abl_orbis_run(const struct abl_orbis_env *e,
                                   "launch it as its own process (nexHEN elfldr, port 9021)." : "");
       return ABL_ORBIS_EXIT;
     }
+    if (ctx.refused)
+      e->report("%s", abl_vbstate_warning(VB_RED));
     e->report("%s: cannot boot (%s); entering bootloader mode",
               t == TARGET_NORMAL ? "Android" : "recovery", abl_strerror(r));
     t = TARGET_BOOTLOADER;
   }
 
-  if (boot.vbstate == VB_ORANGE)
-    e->report("ORANGE state: the bootloader is unlocked; the software is not verified");
+  if (ctx.refused && ctx.facts.bootloader_mode)
+    e->report("%s", abl_vbstate_warning(VB_RED));
+  else if (boot.vbstate != VB_GREEN)
+    e->report("%s", abl_vbstate_warning(boot.vbstate));
   out->kernel = boot.kernel;
   out->kernel_size = boot.kernel_size;
   out->initrd = boot.initrd;
