@@ -92,7 +92,8 @@ fi
 product=$OUT_DIR/target/product/ps4
 # A new BUILD_NUMBER alone does not regenerate these files.
 rm -f "$product/system/build.prop" "$product/vendor/build.prop" "$product/system/vendor/build.prop" \
-      "$product/system/product/etc/build.prop" "$product/system/system_ext/etc/build.prop"
+      "$product/system/product/etc/build.prop" "$product/system/system_ext/etc/build.prop" \
+      "$product/misc_info.txt"
 cmp -s "$PS4_KERNEL_IMAGE" "$product/kernel" || install -D -m 0644 "$PS4_KERNEL_IMAGE" "$product/kernel" ||
     stop "could not put the kernel in the output"
 say "checks passed; building $BUILD_NUMBER"
@@ -101,6 +102,10 @@ run -j"$(nproc)" droid vendorimage systemimage bootimage initbootimage recoveryi
 say "build exit=$rc"
 [ $rc -eq 0 ] || { errors; exit 11; }
 cmp "$PS4_KERNEL_IMAGE" "$product/kernel" || stop "the kernel in the product differs"
+# The signing tool takes the names for the boot images from this file.
+! grep -F '.fingerprint:' "$product/misc_info.txt" | grep -vF "/$BUILD_NUMBER:" | grep . ||
+    stop "misc_info.txt names another build"
+grep -qF "/$BUILD_NUMBER:" "$product/misc_info.txt" || stop "misc_info.txt has no build name"
 export PS4_KERNEL_DIR=$kernel_dir
 bash -c 'set -eo pipefail; plat=$1; lunch=$2; set --; source build/envsetup.sh; lunch "$lunch" >/dev/null
     python3 -B "$plat/tools/verify_product.py" "$ANDROID_BUILD_TOP" "$OUT_DIR" "$PS4_KERNEL_SHA256"' \
