@@ -7,42 +7,102 @@
 
 ## Current checkpoint
 
-**January 2, 2027 · preparing `ps4.r5.5` · release kernel `#94`**
+**January 2, 2027 · `ps4.r5.5` candidate built · release kernel `#94` · not released**
 
 This block is the current state. Older entries below are history.
+
+#### Start here
+
+- **Branch:** `ps4-r5.5`. `main` does not have r5.5 yet; merge it at the release.
+- **Candidate:** `ps4.r5.5.20270102`, a `user` build of the Stable channel with
+  kernel `#94`, signed with the Stable keys. `verify_product.py` passed at 8:00 AM. The
+  full image was written to an erased SSD and read back without a difference. **It has
+  not been started on a console yet.** SHA-256:
+  - image (`.raw`): `aa0672d111e155abc812d82a5415a924c20d2a45b412d86a5b0eede9855ef644`
+  - full update: `d8a5f10dd231e803be6b090eac10958261b45747d70163a84fac7b8d1e65671a`. It asks recovery to erase the data. Not uploaded.
+  - loader: `126ea10eabbb04f846c5bda40a6fe34538c224db7bf94da299b1c18ff825eee9`
+- **Release gate:** nothing is published without a direct yes from the project
+  owner. The exact image must first pass a first start on a PS4, and the same
+  build needs a live update. See the [release notes draft](R5.5-RELEASE-NOTES.md).
+- **The owner wants the key change without a data wipe** before r5.5 goes public.
+  The candidate does not have it. This is the next work item:
+  [plan and state](OTA-AND-BOOTLOADER.md#planned-change-the-keys-without-a-wipe).
+
+#### Next steps, in this order
+
+1. Start the candidate once on a PS4 with the new loader. Older loaders do not
+   know the Stable key. Allow 15 minutes: the first start takes about 7.
+2. On that start, check what never ran on a console: Task Manager with SELinux
+   enforcing, Esc in rescue mode, Reboot to Orbis in the power menu, the loader's
+   yellow and red warnings, and `#94` itself.
+3. Key handover without a wipe, then build again.
+4. 4K on the Slim with the test kernel below, on a TV. A capture card may stop at 4K30.
+5. HDMI replug on the Slim and the Pro, and a move between two screens.
+6. 30 restarts in a row on the Pro and the Fat.
+7. The rest of the [hardware test](R5.5-HARDWARE-TEST.md), then the release.
+
+#### Known problems of the candidate
+
+- **Public module keys:** Android's own modules (APEX files such as ADB, Wi-Fi and
+  media) are still signed with the public keys from AOSP. `sign_target_files_apks`
+  can replace them (`--extra_apks`, `--extra_apex_payload_key`). Do it together
+  with the key handover.
+- **Stale build name (fixed):** the first signed image was refused, because
+  `misc_info.txt` still named the previous build. Android does not rebuild that file
+  when only the build number changes, and the signing tool copies the names from it.
+  `build_release.sh` now removes it first and checks it afterwards.
+- **File name:** the image is now called `ps4-android17-cp2a-user.raw.zst`, but
+  `flash_ps4_ssd.py --download` and the release notes still expect `-eng`.
+- **Play certification steps** in the release notes use `adb root`, which a `user`
+  build refuses. Another way to read the ID is needed.
+- **Three open questions to the owner:** a power button in quick settings, Sleep and
+  Lock in the power menu, and no Bug report there in Stable.
+
+#### Results
 
 - **Restarts:** the power-off is fixed on the Pro and the Fat by leaving bus
   mastering on. Results for all consoles are in the
   [restart audit](RESTART-AUDIT.md#results-on-all-three-consoles-january-1-and-2-2027).
-  Open: 30 restarts in a row on the Pro and the Fat.
 - **Menus:** recovery, fastbootd, rescue and the bootloader were seen on the
   Pro, Slim and Fat.
 - **HDMI after a replug:** two kernel faults, both fixed. The Fat never asked
   the power controller for cable messages (`ps4-aeolia-hdmi-events`). And after
   a replug the same mode only swapped the framebuffer, so the HDMI chip was
   never set up again (`ps4-hdmi-replug-modeset`). On the Fat with `#93` the
-  picture came back by itself, 0.25 s after the plug. Open: the same test on the
-  Slim and the Pro, and a move between two screens. In recovery and the other
+  picture came back by itself, 0.25 s after the plug. In recovery and the other
   menus a replug still leaves the screen black.
-  AOSP MCP server: only the emulator's hotplug client and SurfaceFlinger's
-  `onHotplug`, nothing on this driver. Android CLI: not used for this.
 - **Task Manager:** the process list was empty because two Googlebook services
   were missing. `ps4-procfs-reader` provides both. Tried by hand on the Fat with
-  SELinux permissive: three cold starts, all apps listed, no error. The SELinux
-  rules pass Android's policy check on the PC. Open: a run from a real build with
-  SELinux enforcing. AOSP MCP server: only Android's own memory profiling.
-  Android CLI: the "Processes" header without any apps.
-- **Written and compiled, not run on a console:** Esc in rescue mode, Reboot to
-  Orbis in the power menu, the loader's yellow and red warnings.
-- **Keys:** Stable, Beta and Dev each have their own Verified Boot key. Moving
-  to r5.5, or between channels, erases the data once.
-- **Kernel source:** `#94`, tree `7745cc98d914af5d01f9a631cb201cc3b9c59af3`, 43 patches
-  ([series](../reproduce/product38/kernel-series.txt)). Test kernels `#89`,
-  `#91` and `#93` added the last three changes one by one. `#94` is not built
-  yet.
-- **Next:** build `#94`, build Stable with it, fresh flash and the
-  [hardware test](R5.5-HARDWARE-TEST.md), then the SSD image and a live update.
+  SELinux permissive: three cold starts, all apps listed, no error. It is built
+  into the candidate.
+- **GPU load and clock:** `#94` adds both readings. The same change worked on the
+  Fat as test kernel `#95`.
+- **Keys:** Stable, Beta and Dev each have their own Verified Boot key. The private
+  keys are not in this repository.
+- **Kernel source:** `#94`, tree `7745cc98d914af5d01f9a631cb201cc3b9c59af3`, 44 patches
+  ([series](../reproduce/product38/kernel-series.txt)), built with
+  [kernel.sh](../reproduce/product38/kernel.sh) without warnings. Test kernels
+  `#89`, `#91`, `#93` and `#95` added the last four changes one by one.
+- **Source check:** `check_android.py --compare` matched the Android tree before
+  the build.
 - **Known:** the Slim's Wi-Fi uses a generic MAC address.
+
+#### Written, but not in the candidate
+
+| Item | State | What is missing |
+| --- | --- | --- |
+| [4K on the Slim](../patches/kernel/android-mainline-7.3.0-ps4-slim-4k.patch) | Compiled as test kernel `#98` | Never started. The log line `Slim 4K: link up to` shows what the link can do; 4K60 needs 540000 kHz x 4 |
+| [OpenGL program binaries](../patches/android17/mesa3d-program-binary-units.patch) | Own [test program](../tools/graphics/program_binary_units.c) passes on the Fat with it and fails without it | No game tried. It may be the cause of the missing ground in Genshin Impact; that is not proven |
+| HiZ in Vulkan | One line in `radv_physical_device.c`: drop `CHIP_LIVERPOOL` from the `use_hiz` exception. 32 [test scenes](../tools/graphics/vulkan_hiz.c) identical on the Fat, hidden layers 34.6 to 3.8 ms | Real games, the Slim, and a separate test on the Pro |
+| Multi-generational LRU, transparent huge pages | Test kernel `#97` ran on the Fat; 3DMark result unchanged | About 1.1 GB went to zram with 2.5 GB free. Find out why first |
+| [KeyMint key handover](../patches/android17/keymint-key-handover-draft.patch) | Draft, not compiled | Everything; see the plan |
+
+- **Online games:** never read the memory of an online game, attach probes to it or
+  copy its graphics buffers. Genshin Impact's protection reacted to that on January
+  2, 2027. Use own test programs, screenshots and our driver's log.
+- **Tools:** AOSP MCP server: package signature checks and how KeyMint binds keys
+  to the boot key; nothing on Mesa, HiZ or the HDMI chip. Android CLI: only general
+  pages on app signing.
 
 ### Planned for r5.6
 
@@ -82,8 +142,8 @@ This block is the current state. Older entries below are history.
     sleep, 1080p and 4K.
   - AOSP MCP server: `updateCursorAsync` and `writeCursorPositionToHWC`.
     Android CLI: not used, the console was measured directly.
-- **Multi-generational LRU.** Off in our kernel (`CONFIG_LRU_GEN`). May reduce
-  stutter when memory is short. Needs its own test kernel.
+- **Other Linux systems.** `ps4-abl` starts Android images only. Support for a normal
+  Linux boot entry would open A/B systems such as Vanilla OS. An idea, not started.
 - **Wi-Fi in recovery, fastbootd and the bootloader menu.** They need a network
   cable today.
 
