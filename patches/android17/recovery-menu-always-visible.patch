@@ -1,0 +1,86 @@
+Subject: recovery: always show the menu, keep fastbootd running
+
+- Recovery opens its menu on every build, and rescue mode says what it waits
+  for. AOSP shows the "No command" picture until the right key is pressed.
+- Without a screen, fastbootd restarted after two minutes, which could interrupt
+  a flash. It now keeps running.
+- A leftover rescue request no longer turns a restart into the bootloader into
+  another rescue boot. Other pending requests, such as a wipe, stay.
+---
+--- a/bootloader_message/bootloader_message.cpp
++++ b/bootloader_message/bootloader_message.cpp
+@@ -231,6 +231,11 @@
+   if (!read_bootloader_message(&boot, err)) {
+     return false;
+   }
++  // Rescue mode leaves its request in place until a command succeeds. It must not turn a request
++  // for the bootloader into another rescue boot. Anything else, such as a wipe, stays.
++  if (!strncmp(boot.command, "boot-rescue", sizeof(boot.command))) {
++    boot = {};
++  }
+   if (boot.command[0] != '\0') {
+     *err = "Bootloader command pending.";
+     return false;
+--- a/fastboot/fastboot.cpp
++++ b/fastboot/fastboot.cpp
+@@ -93,15 +93,17 @@
+                  std::back_inserter(fastboot_menu_items),
+                  [](const auto& entry) { return entry.first; });
+ 
+-  auto chosen_item = ui->ShowMenu(
+-      {}, fastboot_menu_items, 0, false,
+-      std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
++  // Without a screen, ShowMenu() times out after two minutes. Keep serving fastboot then: a
++  // restart could interrupt a flash.
++  size_t chosen_item;
++  do {
++    chosen_item = ui->ShowMenu(
++        {}, fastboot_menu_items, 0, false,
++        std::bind(&Device::HandleMenuKey, device, std::placeholders::_1, std::placeholders::_2));
++  } while (chosen_item == static_cast<size_t>(RecoveryUI::KeyError::TIMED_OUT));
+ 
+   if (chosen_item == static_cast<size_t>(RecoveryUI::KeyError::INTERRUPTED)) {
+     return Device::KEY_INTERRUPTED;
+   }
+-  if (chosen_item == static_cast<size_t>(RecoveryUI::KeyError::TIMED_OUT)) {
+-    return Device::BuiltinAction::NO_ACTION;
+-  }
+   return kFastbootMenuActions[chosen_item].second;
+ }
+--- a/install/adb_install.cpp
++++ b/install/adb_install.cpp
+@@ -374,7 +374,9 @@
+     });
+     command_map.emplace(MinadbdCommand::kNoOp, []() { return std::make_pair(true, true); });
+ 
+-    ui->Print("\n\nWaiting for rescue commands...\n");
++    ui->Print(
++        "\n\nRescue mode. Waiting for commands from a computer...\n"
++        "To leave, run \"adb reboot\" there.\n");
+   }
+ 
+   CreateMinadbdServiceAndExecuteCommands(ui, command_map, rescue_mode);
+--- a/recovery.cpp
++++ b/recovery.cpp
+@@ -881,15 +881,15 @@
+     }
+   } else if (rescue) {
+     save_current_log = true;
++    // Say what this mode waits for instead of showing the "No command" picture.
++    ui->ShowText(true);
+     status = ApplyFromAdb(device, true /* rescue_mode */, &next_action);
+     ui->Print("\nInstall from ADB complete (status: %d).\n", status);
+   } else if (!just_exit) {
+-    // If this is an eng or userdebug build, automatically turn on the text display if no command
+-    // is specified. Note that this should be called before setting the background to avoid
+-    // flickering the background image.
+-    if (IsRoDebuggable()) {
+-      ui->ShowText(true);
+-    }
++    // Open the menu on every build. AOSP shows the "No command" picture on user builds until
++    // somebody finds the right key. Note that this should be called before setting the background
++    // to avoid flickering the background image.
++    ui->ShowText(true);
+     status = INSTALL_NONE;  // No command specified
+     ui->SetBackground(RecoveryUI::NO_COMMAND);
+   }
