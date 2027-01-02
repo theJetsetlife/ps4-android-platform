@@ -103,6 +103,7 @@ These checks require no console or private assets — they validate the build ma
 ## Credits
 
 - **Windows installer (`flash_ps4_ssd.exe`):** Amara Fazackerley
+- **Several PS4 kernel drivers (fan, LED, buzzer, random numbers, CPU frequency, GPU power control, Slim Ethernet) and the Bluetooth pairing capture:** Armandas Kvietkus (rmux), author of [Strawberry](https://gitlab.com/rmuxnet/linux)
 - **PS4 Pro DDR3 register protocol:** Debarshi (Deb) S.
 - **ARM64 translator:** [Digitalis](https://github.com/DigitalisX64) by utzcoz and contributors
 - **Desktop, translator port and several fixes:** [OpenBook](https://github.com/Mhsbrian/OpenBook)
