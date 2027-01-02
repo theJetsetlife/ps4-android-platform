@@ -1,0 +1,6 @@
+# Always running: Task Manager does not wait for the memory service and closes
+# with an error if it is missing.
+service ps4-procfs-reader /system_ext/bin/ps4-procfs-reader
+    class late_start
+    user system
+    group system readproc

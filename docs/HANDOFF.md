@@ -26,6 +26,12 @@ This block is the current state. Older entries below are history.
   menus a replug still leaves the screen black.
   AOSP MCP server: only the emulator's hotplug client and SurfaceFlinger's
   `onHotplug`, nothing on this driver. Android CLI: not used for this.
+- **Task Manager:** the process list was empty because two Googlebook services
+  were missing. `ps4-procfs-reader` provides both. Tried by hand on the Fat with
+  SELinux permissive: three cold starts, all apps listed, no error. The SELinux
+  rules pass Android's policy check on the PC. Open: a run from a real build with
+  SELinux enforcing. AOSP MCP server: only Android's own memory profiling.
+  Android CLI: the "Processes" header without any apps.
 - **Written and compiled, not run on a console:** Esc in rescue mode, Reboot to
   Orbis in the power menu, the loader's yellow and red warnings.
 - **Keys:** Stable, Beta and Dev each have their own Verified Boot key. Moving

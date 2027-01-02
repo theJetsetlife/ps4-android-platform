@@ -1,0 +1,14 @@
+# ps4-procfs-reader: CPU time and memory of the running processes for Task Manager
+# (device/sony/ps4/procfs-reader). Only system apps may ask for them.
+type ps4_procfs_reader, domain, coredomain, mlstrustedsubject;
+type ps4_procfs_reader_exec, system_file_type, exec_type, file_type;
+type ps4_procfs_reader_service, service_manager_type;
+init_daemon_domain(ps4_procfs_reader)
+
+binder_use(ps4_procfs_reader)
+add_service(ps4_procfs_reader, ps4_procfs_reader_service)
+r_dir_file(ps4_procfs_reader, appdomain)
+r_dir_file(ps4_procfs_reader, system_server)
+
+allow system_app ps4_procfs_reader_service:service_manager find;
+binder_call(system_app, ps4_procfs_reader)

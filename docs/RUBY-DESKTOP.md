@@ -10,6 +10,12 @@ Physically validated on PS4 Slim (`ps4.r5.4.2.20261229`, Kernel `#44`):
   re-signed with the platform key in `tools/stage_ruby_apps.py` alongside `seapp_contexts`
   (`levelFrom=user`) and `serviceability.te` (`proc_asound`). Launches cleanly via
   `Ctrl+Shift+Esc` or `Meta+Shift+Esc` with live CPU, memory, swap, and process telemetry.
+- **Process list (r5.5, `device/sony/ps4/procfs-reader`):** up to `ps4.r5.4.3` the list under
+  "Processes" stays empty. Task Manager also needs two Googlebook services that were missing:
+  `IProcfsReader` (CPU time) and `IDesktopServiceabilityService` (memory). Our
+  `ps4-procfs-reader` provides both. With only the first one, Task Manager closes with an
+  error. Memory is the private memory of each process, not Android's PSS, so the numbers
+  differ a little from `dumpsys meminfo`.
 - **Desktop/PC keyboard shortcuts (`ps4-desktop-keyboard-shortcuts.patch`):**
   Wired 12 desktop shortcuts (`Alt+F4`, `Ctrl/Meta+Shift+Esc`, `Meta+Left/Right/Up/Down`,
   `Meta+Ctrl+T`, and direct `Meta+E/C/P/F` for Gmail, Calendar, Contacts, and Files without

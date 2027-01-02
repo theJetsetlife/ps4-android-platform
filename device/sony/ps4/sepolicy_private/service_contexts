@@ -1,0 +1,2 @@
+com.google.android.desktop.procfs_reader.IProcfsReader/default u:object_r:ps4_procfs_reader_service:s0
+com.android.server.desktop.serviceability.IDesktopServiceabilityService/default u:object_r:ps4_procfs_reader_service:s0

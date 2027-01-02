@@ -407,6 +407,7 @@ PRODUCT_PACKAGES += \
     SetupWizardPrebuilt_cl3b \
     SetupWizardDesktopPrebuilt_cl3b \
     Login \
+    ps4-procfs-reader \
     privapp-permissions-ps4-ruby-product.xml \
     privapp-permissions-ps4-ruby-system_ext.xml \
     vendor.google.libraries.desktop.serviceability.xml

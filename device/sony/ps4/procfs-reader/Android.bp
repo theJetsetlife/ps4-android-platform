@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: Apache-2.0
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// The process list in Ruby's Task Manager. Googlebook has its own programs for this.
+cc_binary {
+    name: "ps4-procfs-reader",
+    system_ext_specific: true,
+    srcs: [
+        "main.cpp",
+        "aidl/com/android/desktop/serviceability/IDesktopServiceabilityService.aidl",
+        "aidl/com/android/desktop/serviceability/ProcessMemoryUsageInfo.aidl",
+        "aidl/com/google/android/desktop/procfs_reader/IProcfsReader.aidl",
+        "aidl/com/google/android/desktop/procfs_reader/ProcessCpuUsage.aidl",
+    ],
+    aidl: {
+        local_include_dirs: ["aidl"],
+    },
+    cflags: [
+        "-Wall",
+        "-Werror",
+        "-Wextra",
+    ],
+    shared_libs: [
+        "libbase",
+        "libbinder",
+        "libcutils",
+        "liblog",
+        "libutils",
+    ],
+    init_rc: ["ps4-procfs-reader.rc"],
+}
