@@ -100,6 +100,13 @@ python3 -B -m unittest discover -s tools/tests
 
 These checks require no console or private assets — they validate the build manifest, all patch SHA-256 locks, documentation links, and host unit tests.
 
+## Support the Project
+
+Donations are optional. Thank you for supporting this project!
+
+- [Venmo](https://venmo.com/code?user_id=3488917185627347800)
+- [Cash App: $pdxunderfire](https://cash.app/$pdxunderfire)
+
 ## Public Repository Policy
 
 This repository is **public**. Ruby desktop assets and hardware firmware references are permitted; **personal data** (accounts, tokens, local IPs/MACs, operator SSH/ADB keys, raw userdata dumps) and **private signing keys** (AVB/OTA/release keys) must never be committed or uploaded.
