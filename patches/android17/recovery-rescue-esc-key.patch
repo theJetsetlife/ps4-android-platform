@@ -1,0 +1,188 @@
+Subject: recovery: leave rescue mode with Esc or any restart
+
+- Rescue mode kept its boot request. "adb reboot" over the network does not pass
+  through recovery's own exit, so every restart led back to rescue mode. The
+  request now counts for one boot.
+- Rescue mode and ADB sideload only listened to a computer. Esc on a keyboard now
+  goes back to the menu. It works only while recovery waits, never during an
+  installation.
+- Leaving without an installation is no longer reported as a failed one.
+- Rescue mode opened from the menu keeps its text instead of showing the
+  "No command" picture.
+---
+--- a/install/adb_install.cpp
++++ b/install/adb_install.cpp
+@@ -18,6 +18,7 @@
+ 
+ #include <errno.h>
+ #include <fcntl.h>
++#include <linux/input.h>
+ #include <signal.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -188,7 +189,7 @@
+ // TODO(xunchang) add a wrapper function and kill the minadbd service there.
+ static void ListenAndExecuteMinadbdCommands(
+     RecoveryUI* ui, pid_t minadbd_pid, android::base::unique_fd&& socket_fd,
+-    const std::map<MinadbdCommand, CommandFunction>& command_map) {
++    const std::map<MinadbdCommand, CommandFunction>& command_map, bool* cancelled) {
+   android::base::unique_fd epoll_fd(epoll_create1(O_CLOEXEC));
+   if (epoll_fd == -1) {
+     PLOG(ERROR) << "Failed to create epoll";
+@@ -209,6 +210,8 @@
+ 
+   // Set the timeout to be 300s when waiting for minadbd commands.
+   constexpr int TIMEOUT_MILLIS = 300 * 1000;
++  // Look for the Esc key this often. Esc only ends the wait, never a running command.
++  constexpr int KEY_POLL_MILLIS = 50;
+   while (true) {
+     // Reset the progress bar and the background image before each command.
+     ui->SetProgressType(RecoveryUI::EMPTY);
+@@ -216,8 +219,17 @@
+ 
+     // Poll for the status change of the socket_fd, and handle the message if the fd is ready to
+     // read.
+-    int event_count =
+-        TEMP_FAILURE_RETRY(epoll_wait(epoll_fd.get(), events, EPOLL_MAX_EVENTS, TIMEOUT_MILLIS));
++    int event_count = 0;
++    for (int waited = 0; event_count == 0 && waited < TIMEOUT_MILLIS; waited += KEY_POLL_MILLIS) {
++      event_count = TEMP_FAILURE_RETRY(
++          epoll_wait(epoll_fd.get(), events, EPOLL_MAX_EVENTS, KEY_POLL_MILLIS));
++      if (event_count == 0 && ui->IsKeyPressed(KEY_ESC)) {
++        LOG(INFO) << "Cancelled with the Esc key";
++        *cancelled = true;
++        kill(minadbd_pid, SIGKILL);
++        return;
++      }
++    }
+     if (event_count == -1) {
+       PLOG(ERROR) << "Failed to wait for epoll events";
+       kill(minadbd_pid, SIGKILL);
+@@ -278,7 +290,7 @@
+ //
+ static void CreateMinadbdServiceAndExecuteCommands(
+     RecoveryUI* ui, const std::map<MinadbdCommand, CommandFunction>& command_map,
+-    bool rescue_mode) {
++    bool rescue_mode, bool* cancelled) {
+   signal(SIGPIPE, SIG_IGN);
+ 
+   android::base::unique_fd recovery_socket;
+@@ -318,7 +330,7 @@
+   }
+ 
+   std::thread listener_thread(ListenAndExecuteMinadbdCommands, ui, child,
+-                              std::move(recovery_socket), std::ref(command_map));
++                              std::move(recovery_socket), std::ref(command_map), cancelled);
+   if (listener_thread.joinable()) {
+     listener_thread.join();
+   }
+@@ -348,8 +360,14 @@
+   RecoveryUI* ui = device->GetUI();
+ 
+   InstallResult install_result = INSTALL_ERROR;
++  bool install_started = false;
++  bool cancelled = false;
+   std::map<MinadbdCommand, CommandFunction> command_map{
+-    { MinadbdCommand::kInstall, std::bind(&AdbInstallPackageHandler, device, &install_result) },
++    { MinadbdCommand::kInstall,
++      [&]() {
++        install_started = true;
++        return AdbInstallPackageHandler(device, &install_result);
++      } },
+     { MinadbdCommand::kRebootAndroid, std::bind(&AdbRebootHandler, MinadbdCommand::kRebootAndroid,
+                                                 &install_result, reboot_action) },
+     { MinadbdCommand::kRebootBootloader,
+@@ -366,7 +384,8 @@
+   if (!rescue_mode) {
+     ui->Print(
+         "\n\nNow send the package you want to apply\n"
+-        "to the device with \"adb sideload <filename>\"...\n");
++        "to the device with \"adb sideload <filename>\"...\n"
++        "To cancel, press Esc on the keyboard.\n");
+   } else {
+     command_map.emplace(MinadbdCommand::kWipeData, [&device]() {
+       bool result = WipeData(device);
+@@ -376,10 +395,10 @@
+ 
+     ui->Print(
+         "\n\nRescue mode. Waiting for commands from a computer...\n"
+-        "To leave, run \"adb reboot\" there.\n");
++        "To leave, press Esc on the keyboard or run \"adb reboot\" on the computer.\n");
+   }
+ 
+-  CreateMinadbdServiceAndExecuteCommands(ui, command_map, rescue_mode);
++  CreateMinadbdServiceAndExecuteCommands(ui, command_map, rescue_mode, &cancelled);
+ 
+   // Clean up before switching to the older state, for example setting the state
+   // to none sets sys/class/android_usb/android0/enable to 0.
+@@ -393,5 +412,10 @@
+     }
+   }
+ 
++  // Leaving without an installation is not a failed installation.
++  if (cancelled && !install_started) {
++    ui->FlushKeys();
++    return INSTALL_NONE;
++  }
+   return install_result;
+ }
+--- a/recovery.cpp
++++ b/recovery.cpp
+@@ -494,14 +494,14 @@
+           }
+         }
+ 
++        const bool was_in_progress = update_in_progress;
+         update_in_progress = true;
+         WriteUpdateInProgress();
+ 
+         bool adb = true;
+         Device::BuiltinAction reboot_action{};
+         if (chosen_action == Device::ENTER_RESCUE) {
+-          // Switch to graphics screen.
+-          ui->ShowText(false);
++          // Keep the text: it says what this mode waits for and how to leave it.
+           status = ApplyFromAdb(device, true /* rescue_mode */, &reboot_action);
+         } else if (chosen_action == Device::APPLY_ADB_SIDELOAD) {
+           status = ApplyFromAdb(device, false /* rescue_mode */, &reboot_action);
+@@ -510,6 +510,13 @@
+           status = ApplyFromSdcard(device);
+         }
+ 
++        if (status == INSTALL_NONE) {
++          // Cancelled before anything was installed.
++          update_in_progress = was_in_progress;
++          ui->Print("\nCancelled. Nothing was installed.\n");
++          break;
++        }
++
+         ui->Print("\nInstall from %s completed with status %d.\n", adb ? "ADB" : "SD card", status);
+         if (status == INSTALL_REBOOT) {
+           return reboot_action;
+@@ -884,7 +891,11 @@
+     // Say what this mode waits for instead of showing the "No command" picture.
+     ui->ShowText(true);
+     status = ApplyFromAdb(device, true /* rescue_mode */, &next_action);
+-    ui->Print("\nInstall from ADB complete (status: %d).\n", status);
++    if (status == INSTALL_NONE) {
++      ui->Print("\nCancelled. Nothing was installed.\n");
++    } else {
++      ui->Print("\nInstall from ADB complete (status: %d).\n", status);
++    }
+   } else if (!just_exit) {
+     // Open the menu on every build. AOSP shows the "No command" picture on user builds until
+     // somebody finds the right key. Note that this should be called before setting the background
+--- a/recovery_main.cpp
++++ b/recovery_main.cpp
+@@ -169,6 +169,11 @@
+     args.emplace_back("--fastboot");
+   } else if (args.size() == 1 && boot_command == "boot-rescue") {
+     args.emplace_back("--rescue");
++    // Rescue mode counts for this boot only. A restart that recovery does not handle itself, such
++    // as "adb reboot" over the network, would otherwise lead back here every time.
++    if (!clear_bootloader_message(&err)) {
++      LOG(ERROR) << "Failed to clear the rescue request: " << err;
++    }
+   }
+ 
+   return args;

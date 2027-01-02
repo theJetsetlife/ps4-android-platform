@@ -70,6 +70,7 @@ This table covers the releases up to `ps4.r5.4`. The newer ones are in the
 | `system/core` | `fastbootd-through-adb-only.patch` | Accept network connections only through adb |
 | `bootable/recovery` | `recovery-restart-after-wipe.patch` | Start Android right after a requested wipe; keep a bootloader wipe request when the wipe fails |
 | `bootable/recovery` | `recovery-menu-always-visible.patch` | Show the menu instead of "No command"; no automatic restart of fastbootd without a screen; a leftover rescue request no longer blocks the bootloader menu |
+| `bootable/recovery` | `recovery-rescue-esc-key.patch` | Leave rescue mode with Esc or any restart; Esc also cancels ADB sideload |
 
 The graphics build applies the `external/mesa3d` patches itself and needs an untouched
 Mesa checkout, so `apply.sh` only checks their checksums.
