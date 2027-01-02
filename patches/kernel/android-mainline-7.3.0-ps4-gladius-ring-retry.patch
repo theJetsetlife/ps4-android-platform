@@ -1,0 +1,34 @@
+Subject: drm/amdgpu: PS4 Pro: ring a silent GPU queue again
+
+After a kexec, the first compute queue sometimes did not answer its test for
+1.2 s. amdgpu then gave up, and the menu had no picture. The registers showed
+that all eight queues had finished their work by then, so the queue was late or
+had missed its doorbell. Test it up to two more times.
+
+On a PS4 Pro with test kernel #87 this happened in 3 of 7 menu starts, and the
+second test passed each time.
+---
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_ring.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_ring.c
+@@ -805,9 +805,20 @@
+ int amdgpu_ring_test_helper(struct amdgpu_ring *ring)
+ {
+ 	struct amdgpu_device *adev = ring->adev;
+-	int r;
++	int r, retry;
+ 
+ 	r = amdgpu_ring_test_ring(ring);
++	/*
++	 * PS4 Pro: after a kexec, the first compute queue sometimes misses its
++	 * doorbell. It does the work once the next queue's doorbell rings, so
++	 * the queue is fine. Ring it again instead of giving up the whole GPU.
++	 */
++	for (retry = 1; r == -ETIMEDOUT && retry <= 2 &&
++	     adev->asic_type == CHIP_GLADIUS; retry++) {
++		r = amdgpu_ring_test_ring(ring);
++		dev_warn(adev->dev, "ring %s did not answer; try %d: %d\n",
++			 ring->name, retry + 1, r);
++	}
+ 	if (r)
+ 		DRM_DEV_ERROR(adev->dev, "ring %s test failed (%d)\n",
+ 			      ring->name, r);

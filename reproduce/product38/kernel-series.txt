@@ -32,3 +32,10 @@ android-mainline-7.3.0-ps4-kexec-display-idle.patch
 android-mainline-7.3.0-ps4-high-res-timers.patch
 android-mainline-7.3.0-ps4-ddr3-block-device.patch
 android-mainline-7.3.0-ps4-kexec-gpu-interrupts.patch
+android-mainline-7.3.0-mwifiex-failed-init.patch
+android-mainline-7.3.0-ps4-kexec-keep-bus-master.patch
+android-mainline-7.3.0-ps4-splash-normal-boot-only.patch
+android-mainline-7.3.0-ps4-kexec-gladius-compute-reset.patch
+android-mainline-7.3.0-ps4-menu-1080p.patch
+android-mainline-7.3.0-ps4-gladius-ring-retry.patch
+android-mainline-7.3.0-ps4-vbstate-warning.patch

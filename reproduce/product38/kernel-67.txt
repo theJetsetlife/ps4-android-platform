@@ -1,2 +1,0 @@
-android-mainline-7.3.0-ps4-gladius-fresh-queue.patch
-android-mainline-7.3.0-mwifiex-failed-init.patch

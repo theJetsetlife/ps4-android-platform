@@ -1,0 +1,44 @@
+Subject: x86/ps4: PS4 Pro: also reset the GPU's compute front end at a kexec
+
+CPC runs the compute queues. Reset it and CPG together with the rest of the
+command processor, as the driver's own soft reset does.
+
+This alone did not stop the compute queue fault, see ps4-gladius-ring-retry.
+---
+--- a/arch/x86/platform/ps4/kexec.c
++++ b/arch/x86/platform/ps4/kexec.c
+@@ -49,6 +49,7 @@
+ static void __iomem *gpu_mmio;
+ static void __iomem *hpet_mmio;
+ static bool gpu_quiesced;
++static u32 gpu_grbm_reset = 0x30005U;	/* GFX, CPF, RLC, CP */
+ 
+ static bool is_ps4(void)
+ {
+@@ -108,6 +109,13 @@
+ 		pr_emerg("no GPU found; the GPU is not reset\n");
+ 		return;
+ 	}
++	/*
++	 * PS4 Pro: also reset CPC and CPG. CPC runs the compute queues. Without
++	 * this, they stay active with the old kernel's read positions, and the
++	 * next kernel's compute rings sometimes do not answer.
++	 */
++	if (gpu->device == 0x9924)
++		gpu_grbm_reset |= 0xc0000U;
+ 	start = pci_resource_start(gpu, GPU_MMIO_BAR);
+ 	if (!start || pci_resource_len(gpu, GPU_MMIO_BAR) < GPU_MMIO_SIZE) {
+ 		pr_emerg("%s: no register BAR; the GPU is not reset\n", pci_name(gpu));
+@@ -143,10 +151,10 @@
+ 	writel(readl(gpu_mmio + GPU_CP_INT_CNTL_RING0) & ~0x180000U,
+ 	       gpu_mmio + GPU_CP_INT_CNTL_RING0);
+ 
+-	writel(readl(gpu_mmio + GPU_GRBM_SOFT_RESET) | 0x30005U,
++	writel(readl(gpu_mmio + GPU_GRBM_SOFT_RESET) | gpu_grbm_reset,
+ 	       gpu_mmio + GPU_GRBM_SOFT_RESET);
+ 	udelay(50);
+-	writel(readl(gpu_mmio + GPU_GRBM_SOFT_RESET) & ~0x30005U,
++	writel(readl(gpu_mmio + GPU_GRBM_SOFT_RESET) & ~gpu_grbm_reset,
+ 	       gpu_mmio + GPU_GRBM_SOFT_RESET);
+ 	udelay(50);
+ 	writel(readl(gpu_mmio + GPU_SRBM_SOFT_RESET) | 0x00100140U,

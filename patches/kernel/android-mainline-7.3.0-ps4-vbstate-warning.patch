@@ -1,0 +1,90 @@
+Subject: x86/ps4: show yellow and orange Verified Boot states on the start picture
+
+ps4-abl has no screen of its own, so its warning goes below the start picture.
+---
+--- a/arch/x86/platform/ps4/bootsplash.c
++++ b/arch/x86/platform/ps4/bootsplash.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0
+ #include <linux/bootconfig.h>
+ #include <linux/fb.h>
++#include <linux/font.h>
+ #include <linux/io.h>
+ #include <linux/init.h>
+ #include <linux/string.h>
+@@ -32,6 +33,58 @@
+ bool ps4_menu_boot __ro_after_init;
+ EXPORT_SYMBOL_GPL(ps4_menu_boot);
+ 
++/*
++ * Android wants the user to see a Verified Boot state other than green. ps4-abl
++ * has no screen of its own, so its warning goes on the start picture.
++ */
++static const char *ps4_boot_warning __ro_after_init;
++static u32 ps4_boot_warning_color __ro_after_init;
++
++static void __init ps4_splash_read_vbstate(void)
++{
++	const char *val = xbc_find_value("androidboot.verifiedbootstate", NULL);
++
++	if (val && !strcmp(val, "yellow")) {
++		ps4_boot_warning =
++			"YELLOW: signed with the public Android test key. Anybody can sign with it.";
++		ps4_boot_warning_color = 0xFFF1C40FU;
++	} else if (val && !strcmp(val, "orange")) {
++		ps4_boot_warning =
++			"ORANGE: the bootloader is unlocked. The software is not verified.";
++		ps4_boot_warning_color = 0xFFE67E22U;
++	}
++}
++
++static void ps4_draw_warning(u8 __iomem *base, u32 xres, u32 yres, u32 stride)
++{
++	const struct font_desc *font = find_font("VGA8x16");
++	u32 scale = max(yres / 540, 1U), len, x0, y0, i, row, col, sx, sy;
++
++	if (!ps4_boot_warning || !font)
++		return;
++	len = strlen(ps4_boot_warning);
++	if (len * 8 * scale > xres || 32 * scale > yres)
++		return;
++	x0 = (xres - len * 8 * scale) / 2;
++	y0 = yres - 32 * scale;
++	for (i = 0; i < len; i++) {
++		const u8 *glyph = (const u8 *)font->data +
++				  (u8)ps4_boot_warning[i] * 16;
++
++		for (row = 0; row < 16; row++)
++			for (col = 0; col < 8; col++) {
++				if (!(glyph[row] & (0x80 >> col)))
++					continue;
++				for (sy = 0; sy < scale; sy++)
++					for (sx = 0; sx < scale; sx++)
++						writel(ps4_boot_warning_color,
++						       base + (size_t)(y0 + row * scale + sy) * stride +
++						       (size_t)(x0 + (i * 8 + col) * scale + sx) * 4);
++			}
++	}
++	pr_info("ps4: %s\n", ps4_boot_warning);
++}
++
+ static int __init ps4_splash_read_mode(void)
+ {
+ 	const char *val = xbc_find_value("androidboot.force_normal_boot", NULL);
+@@ -39,6 +92,7 @@
+ 	ps4_normal_boot = val && !strcmp(val, "1");
+ 	ps4_menu_boot = !ps4_normal_boot &&
+ 			xbc_find_value("androidboot.slot_suffix", NULL);
++	ps4_splash_read_vbstate();
+ 	return 0;
+ }
+ core_initcall(ps4_splash_read_mode);
+@@ -103,6 +157,8 @@
+ 		}
+ 	}
+ 
++	ps4_draw_warning(base, xres, yres, stride);
++
+ 	/*
+ 	 * A DRM framebuffer lives in RAM, and only the framebuffer operations tell
+ 	 * the driver to copy it to the screen. fbcon is silent and does not, so

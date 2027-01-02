@@ -93,21 +93,16 @@ def main():
         p38 = ROOT / "product38"
         patches = [p.strip() for p in (p38 / "kernel-series.txt").read_text().splitlines()
                    if p.strip() and not p.strip().startswith("#")]
-        require(len(patches) == 34, "Unexpected Product 38 kernel series length")
+        require(len(patches) == 41, "Unexpected Product 38 kernel series length")
         with tempfile.TemporaryDirectory() as tmp:
             base_patch = Path(tmp) / "mainline-7.3-ps4-base.patch"
             base_patch.write_bytes(lzma.decompress((p38 / "mainline-7.3-ps4-base.patch.xz").read_bytes()))
             steps = [(base_patch, "cbd219d1d11fc3f77babd73299428acd62959d1e")]
             for i, name in enumerate(patches):
-                expected = "6396de837674a87a787752dff29ed3d23823a4d0" if i == len(patches) - 1 else None
-                steps.append((ROOT.parent / "patches/kernel" / name, expected))
-            candidate = (p38 / "kernel-67.txt").read_text().splitlines()
-            require(bool(candidate), "Empty candidate kernel series")
-            for i, name in enumerate(candidate):
-                expected = "c94387a2543333454b68db932d05a8b656504adb" if i == len(candidate) - 1 else None
+                expected = "2f13964fdb1d5a7659dd890470677f3042f47669" if i == len(patches) - 1 else None
                 steps.append((ROOT.parent / "patches/kernel" / name, expected))
             check_tree(args.mainline, "f560422e05b78b2bd66b55ff70e3a4de104e0c65", steps)
-        print("Linux 7.3.0 (#58 and candidate #67) kernel patch trees verified")
+        print("Linux 7.3.0 (#88) kernel patch tree verified")
 
 
 if __name__ == "__main__":

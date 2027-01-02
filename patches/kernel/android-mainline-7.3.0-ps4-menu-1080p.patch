@@ -1,0 +1,49 @@
+Subject: drm/amdgpu: PS4: 1080p for recovery, fastbootd and the bootloader menu
+
+Their text has a fixed size and is too small in 4K. Android keeps 4K.
+
+Seen on a PS4 Pro with test kernel #87 in all four menus.
+---
+--- a/arch/x86/include/asm/ps4.h
++++ b/arch/x86/include/asm/ps4.h
+@@ -67,6 +67,7 @@
+ extern void ps4_kexec_stop_sky2(void);
+ struct fb_info;
+ extern bool ps4_fbcon_muted;
++extern bool ps4_menu_boot;
+ extern void ps4_draw_bootsplash(struct fb_info *info);
+ 
+ 
+--- a/arch/x86/platform/ps4/bootsplash.c
++++ b/arch/x86/platform/ps4/bootsplash.c
+@@ -28,11 +28,17 @@
+  */
+ static bool ps4_normal_boot __ro_after_init;
+ 
++/* Started by ps4-abl into recovery, fastbootd or the bootloader menu. */
++bool ps4_menu_boot __ro_after_init;
++EXPORT_SYMBOL_GPL(ps4_menu_boot);
++
+ static int __init ps4_splash_read_mode(void)
+ {
+ 	const char *val = xbc_find_value("androidboot.force_normal_boot", NULL);
+ 
+ 	ps4_normal_boot = val && !strcmp(val, "1");
++	ps4_menu_boot = !ps4_normal_boot &&
++			xbc_find_value("androidboot.slot_suffix", NULL);
+ 	return 0;
+ }
+ core_initcall(ps4_splash_read_mode);
+--- a/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
++++ b/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
+@@ -1717,6 +1717,10 @@
+ 
+ 	if (mode->flags & DRM_MODE_FLAG_INTERLACE)
+ 		return MODE_NO_INTERLACE;
++	/* The menus have a fixed text size, which is too small in 4K. */
++	if (ps4_menu_boot && (mode->hdisplay > 1920 || mode->vdisplay > 1080 ||
++			      drm_mode_vrefresh(mode) > 60))
++		return MODE_PANEL;
+ 	if (ps4_bridge_4k_index(vic) >= 0) {
+ 		if (pdev->device != PCI_DEVICE_ID_CUH_7XXX)
+ 			return MODE_BAD;

@@ -1,17 +1,12 @@
 #!/usr/bin/env bash
-# Assemble the exact Linux 7.3.0 PS4 kernel (#58) source tree using a disposable
+# Assemble the exact Linux 7.3.0 PS4 kernel (#88) source tree using a disposable
 # Git index, verify firmware and Kconfig fragments, build bzImage + Marvell Wi-Fi
 # modules, and stage a verified prebuilt-7.3 directory.
 set -euo pipefail
-version=58
-timestamp="Thu Dec 31 07:06:14 UTC 2026"
-if [[ ${1:-} == --candidate-67 ]]; then
-    shift
-    version=67
-    timestamp="Fri Jan  1 04:47:00 UTC 2027"
-fi
+version=88
+timestamp="Sat Jan  2 05:00:00 UTC 2027"
 if [[ $# != 4 ]]; then
-    echo "usage: $0 [--candidate-67] MAINLINE_CHECKOUT FIRMWARE_ROOT AOSP_ROOT NEW_WORK_DIR" >&2
+    echo "usage: $0 MAINLINE_CHECKOUT FIRMWARE_ROOT AOSP_ROOT NEW_WORK_DIR" >&2
     exit 2
 fi
 here=$(dirname "$(realpath "$0")")
@@ -26,7 +21,7 @@ export PATH="$clang:$PATH"
 upstream_base=f560422e05b78b2bd66b55ff70e3a4de104e0c65
 upstream_tree=49551b234d362bd87c8bf7514ecb9cdce98c3773
 ps4_base_tree=cbd219d1d11fc3f77babd73299428acd62959d1e
-k58_tree=6396de837674a87a787752dff29ed3d23823a4d0
+k88_tree=2f13964fdb1d5a7659dd890470677f3042f47669
 
 test "$(git -C "$mainline" rev-parse "$upstream_base^{tree}")" = "$upstream_tree"
 (cd "$repo" && sha256sum -c "$here/patches.sha256" >/dev/null)
@@ -47,13 +42,7 @@ xz -dc "$here/mainline-7.3-ps4-base.patch.xz" > "$work/base.patch"
         [[ -z "$patch" || "$patch" == \#* ]] && continue
         git apply --whitespace=nowarn --cached "$repo/patches/kernel/$patch"
     done < "$here/kernel-series.txt"
-    test "$(git write-tree)" = "$k58_tree"
-    if [[ $version == 67 ]]; then
-        while IFS= read -r patch; do
-            git apply --whitespace=nowarn --cached "$repo/patches/kernel/$patch"
-        done < "$here/kernel-67.txt"
-        test "$(git write-tree)" = "c94387a2543333454b68db932d05a8b656504adb"
-    fi
+    test "$(git write-tree)" = "$k88_tree"
     git checkout-index -a --prefix="$work/source/"
 )
 rm -f "$work/base.patch"

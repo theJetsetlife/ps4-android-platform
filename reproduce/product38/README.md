@@ -23,28 +23,7 @@ or apply [apply.sh](apply.sh) to a Product 36 staged AOSP checkout (superseding
 
 All patch checksums are locked in [patches.sha256](patches.sha256) and checked
 by `python3 -B reproduce/check.py` (pass `--mainline "$MAINLINE_REPO"` to
-verify exact Kernel `#58` source tree hash `6396de837674a87a787752dff29ed3d23823a4d0`).
-
-## Candidate kernel #67
-
-**Diagnostic replay only.** Entry from #66 on the Pro failed on December 31.
-Keep this build out of product images. See the [test record](../../docs/HANDOFF.md#current-checkpoint).
-
-The default replay still builds #58. To build #67 in a separate, new work
-directory, run this from the repository root.
-
-```sh
-bash reproduce/product38/kernel.sh --candidate-67 "$MAINLINE_REPO" "$FIRMWARE_ROOT" "$ANDROID_BUILD_TOP" "$NEW_WORK_DIR"
-```
-
-The script verifies the #58 source tree before applying [the two additional
-patches](kernel-67.txt) and checking the resulting tree. The first patch
-starts fresh Gladius compute queues with matching pointers. It records a
-dequeue timeout while the compute engines are halted and tests every ring
-after startup. The second prevents work on a failed Wi-Fi adapter. The Wi-Fi
-change is in the modules. Keep the staged kernel and both modules together
-when building Android. Writing only boot and vbmeta leaves the installed
-modules unchanged. This candidate uses the previous non-pairing loader.
+verify exact Kernel `#88` source tree hash `2f13964fdb1d5a7659dd890470677f3042f47669`).
 
 ## Clean-room check
 
