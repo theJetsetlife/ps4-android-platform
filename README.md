@@ -12,7 +12,7 @@ PS4 Android Platform turns a PlayStation 4 into a full hardware-accelerated Andr
 
 Donations are optional. Thank you for supporting this project!
 
-- [Venmo](https://venmo.com/code?user_id=3488917185627347800)
+- [Venmo: @majorgstudios](https://www.venmo.com/u/majorgstudios)
 - [Cash App: $pdxunderfire](https://cash.app/$pdxunderfire)
 
 ## Quick Start (Users)
