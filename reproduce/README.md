@@ -12,7 +12,7 @@ additional free space before packaging.
 | --- | --- | --- |
 | `36` | [Desktop baseline](product36/README.md) | [Private image hashes](product36/reference-images.json) and a Slim boot |
 | `37` | [Desktop launch candidate](product37/README.md) | Source replay and incremental SystemUI compilation only |
-| `38` | [OpenBook + Linux 7.3 + ARM64](product38/README.md) | Current. Boots on the Fat, Slim and Pro; the r5.5 patches are not yet tested in a full build |
+| `38` | [OpenBook + Linux 7.3 + ARM64](product38/README.md) | Current. Boots on the Fat, Slim and Pro; the latest r5.5 patches still need a full build |
 
 The [Product 35 kit](product35/README.md) supplies the common manifest,
 kernel and Android patch series. For historical Product 35 checkout
@@ -76,16 +76,16 @@ for the development layout. Do not use this guide to flash a disk.
 
 ## Reproducibility limits
 
-- **Checked:** the kernel source (`#58`, tree `6396de83...`) and all 32 patched Android projects are recreated
+- **Checked:** the kernel source (`#94`, tree `dec45db3...`) and all 34 patched Android projects are recreated
   from public commits and this repository alone. Commands: `reproduce/check.py --mainline "$mainline"` and
   [check_android.py](product38/README.md#clean-room-check). The real
   `apply.sh` was also run on clean copies of the projects and gave the same trees.
 - **Kernel build:** `kernel.sh` was run from start to finish. The result has the same configuration, symbols and
-  name as our `#58` and passes the module check. It is not byte-identical, and it was not started on a console.
+  name as our `#58` and passes the module check. It was not byte-identical, and it was not started on a console. Repeat this with `#94`.
 - **Not checked:** a complete `./reproduce/build.sh 38` on a clean host, from `repo sync` to the packed image,
   has not been run from start to finish.
 - **Not in the repository:** the Ruby 17068098 image and the 45 firmware files. Both are locked by hash.
-- **The prebuilt kernel** in `device/sony/ps4/kernel/prebuilt-7.3` is still `#56`. `build.sh 38` builds and uses `#58`.
+- **The prebuilt kernel** in `device/sony/ps4/kernel/prebuilt-7.3` is replaced by `#94` before the release. `build.sh 38` builds and uses `#94`.
 - **Releases** are built with [build_release.sh](../tools/release/build_release.sh) in a tree that is already
   patched and staged. It runs the clean-room check first. Release and OTA signing keys stay private, so your
   images carry your own signatures.

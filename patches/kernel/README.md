@@ -169,36 +169,35 @@ open hardware checks.
 33. [android-mainline-7.3.0-ps4-ddr3-block-device.patch](android-mainline-7.3.0-ps4-ddr3-block-device.patch)
     PS4 Pro only: expose the 1 GB of DDR3 on the southbridge as `/dev/block/ps4ddr3`. Off until it is enabled; a failed self-test or any transfer error stops it. All 1024 MiB passed a full data check and three 500 MB swap rounds (863 MB/s write, 968 MB/s read).
 34. [android-mainline-7.3.0-ps4-kexec-gpu-interrupts.patch](android-mainline-7.3.0-ps4-kexec-gpu-interrupts.patch)
-    Before a kexec, switch the GPU's interrupts off before its interrupt ring. A PS4 Pro hung between the two. Restarts of the Pro are still not reliable, see the [handoff](../../docs/HANDOFF.md).
+    Before a kexec, switch the GPU's interrupts off before its interrupt ring. A PS4 Pro hung between the two. The restart power-off of the Pro had another cause, see patch 36.
 
-### Separate #67 diagnostic series
-
-[Optional replay](../../reproduce/product38/README.md#candidate-kernel-67) adds
-[Gladius queue initialization](android-mainline-7.3.0-ps4-gladius-fresh-queue.patch)
-and the Wi-Fi failed-init patch below, in that order. Only the fresh Gladius
-descriptor gets a matching read position. A setup timeout is logged while
-the compute engines are halted. The normal live ring tests are unchanged.
-The Pro failed to return to Android on entry from #66. Keep #67 separate
-from product builds. The default #58 series remains unchanged.
+35. [android-mainline-7.3.0-mwifiex-failed-init.patch](android-mainline-7.3.0-mwifiex-failed-init.patch)
+    Keep the console running when the Wi-Fi chip does not answer its first command. Wi-Fi is still missing after such a start. Changes the Wi-Fi modules too.
+36. [android-mainline-7.3.0-ps4-kexec-keep-bus-master.patch](android-mainline-7.3.0-ps4-kexec-keep-bus-master.patch)
+    Fat and Pro: leave bus mastering on for every device at a restart; the Slim keeps the list from `#39`. The Pro passed ten restarts out of ten with `#82`. A Fat switched off on the way to the bootloader with `#87` and passed 13 out of 13 with `#89`, menus included. See the [restart audit](../../docs/RESTART-AUDIT.md).
+37. [android-mainline-7.3.0-ps4-splash-normal-boot-only.patch](android-mainline-7.3.0-ps4-splash-normal-boot-only.patch)
+    Draw the boot splash only on a normal Android start, so it no longer covers recovery and the bootloader menu.
+38. [android-mainline-7.3.0-ps4-kexec-gladius-compute-reset.patch](android-mainline-7.3.0-ps4-kexec-gladius-compute-reset.patch)
+    PS4 Pro: also reset the GPU's compute front end before a restart.
+39. [android-mainline-7.3.0-ps4-menu-1080p.patch](android-mainline-7.3.0-ps4-menu-1080p.patch)
+    Recovery, fastbootd, rescue and the bootloader menu use 1080p; Android keeps 4K on the Pro. Seen on all three consoles.
+40. [android-mainline-7.3.0-ps4-gladius-ring-retry.patch](android-mainline-7.3.0-ps4-gladius-ring-retry.patch)
+    PS4 Pro: test a GPU queue that did not answer up to two more times. Needed in 3 of 7 menu starts; the second test passed each time.
+41. [android-mainline-7.3.0-ps4-vbstate-warning.patch](android-mainline-7.3.0-ps4-vbstate-warning.patch)
+    Show yellow and orange Verified Boot states on the start picture. Not seen on a console yet.
+42. [android-mainline-7.3.0-ps4-aeolia-hdmi-events.patch](android-mainline-7.3.0-ps4-aeolia-hdmi-events.patch)
+    Fat: ask the power controller for HDMI cable messages, as on the Slim and the Pro. On a CUH-1115A the messages arrive in the same format.
+43. [android-mainline-7.3.0-ps4-hdmi-replug-modeset.patch](android-mainline-7.3.0-ps4-hdmi-replug-modeset.patch)
+    Set the HDMI chip up completely after a replug, also when the mode is the same as before. On a Fat the picture was back 0.25 s after the plug. Not tested on the Slim and the Pro; in recovery and the other menus a replug still leaves the screen black.
 
 ### Outside the default series
 
 - [android-mainline-7.3.0-ps4-bt-bonds.patch](android-mainline-7.3.0-ps4-bt-bonds.patch)
   Offers the DualShock 4 pairings that the loader read from the PS4 system
   software once to `ps4-bt-bonds`. Compiled, not tested on a console.
-- [android-mainline-7.3.0-mwifiex-failed-init.patch](android-mainline-7.3.0-mwifiex-failed-init.patch)
-  Keeps the console running when the Wi-Fi chip does not answer its first
-  command. It changes `mwifiex_sdio.ko`, so it needs new modules as well.
-  Compiled, not tested on a console.
-- [android-mainline-7.3.0-ps4-kexec-keep-bus-master.patch](android-mainline-7.3.0-ps4-kexec-keep-bus-master.patch)
-  Leaves bus mastering on for every device when a PS4 Fat or Pro restarts; the
-  Slim keeps the list from `#39`. The Pro passed ten restarts out of ten with
-  `#82`. A Fat switched off on the way to the bootloader with `#87` and passed
-  13 restarts out of 13 with `#89`, menus included. The release kernel is `#90`.
-  See the [restart audit](../../docs/RESTART-AUDIT.md).
-- [android-mainline-7.3.0-ps4-splash-normal-boot-only.patch](android-mainline-7.3.0-ps4-splash-normal-boot-only.patch)
-  Stops the boot splash from covering recovery and the bootloader menu (`#82`).
-  Compiled, not tested on a console.
+- [android-mainline-7.3.0-ps4-gladius-fresh-queue.patch](android-mainline-7.3.0-ps4-gladius-fresh-queue.patch)
+  Starts fresh Gladius queues. Only in the withdrawn test kernel `#67`, which
+  did not bring Android back. Kept for reference.
 
 ## Historical ACK 6.18.21 series (Products 35–37)
 

@@ -9,7 +9,7 @@ SELinux MLS policies, and default-enabled AVF Linux Terminal.
 ## Applying Product 38 patches
 
 Use the [replay wrapper](../README.md) with argument `38` (which now invokes
-[kernel.sh](kernel.sh) to reconstruct and compile Linux `7.3.0` `#58` directly
+[kernel.sh](kernel.sh) to reconstruct and compile Linux `7.3.0` `#94` directly
 from public `android-mainline` commit `f560422e05b78b2bd66b55ff70e3a4de104e0c65`
 plus [mainline-7.3-ps4-base.patch.xz](mainline-7.3-ps4-base.patch.xz),
 [kernel-series.txt](kernel-series.txt), and [firmware.sha256](firmware.sha256)),
@@ -23,11 +23,11 @@ or apply [apply.sh](apply.sh) to a Product 36 staged AOSP checkout (superseding
 
 All patch checksums are locked in [patches.sha256](patches.sha256) and checked
 by `python3 -B reproduce/check.py` (pass `--mainline "$MAINLINE_REPO"` to
-verify exact Kernel `#90` source tree hash `e019700d0fe6e792a14a868fa8740cfb699f95c3`).
+verify exact Kernel `#94` source tree hash `dec45db3be47a10de539404fff1ba4b592aa80ce`).
 
 ## Clean-room check
 
-[check_android.py](check_android.py) recreates all 32 patched Android projects on temporary Git indexes,
+[check_android.py](check_android.py) recreates all 34 patched Android projects on temporary Git indexes,
 from the pinned public commits and the files in this repository. It compares them with
 [projects.lock](projects.lock) and does not touch the checkout:
 
@@ -167,5 +167,18 @@ and six RTL8761 firmware files):
 32. `patches/kernel/android-mainline-7.3.0-ps4-high-res-timers.patch`
 33. `patches/kernel/android-mainline-7.3.0-ps4-ddr3-block-device.patch`
 34. `patches/kernel/android-mainline-7.3.0-ps4-kexec-gpu-interrupts.patch`
+
+Kernel `#94` (`ps4.r5.5`) adds patches 35–43. Patch 35 changes the Wi-Fi modules
+as well:
+
+35. `patches/kernel/android-mainline-7.3.0-mwifiex-failed-init.patch`
+36. `patches/kernel/android-mainline-7.3.0-ps4-kexec-keep-bus-master.patch`
+37. `patches/kernel/android-mainline-7.3.0-ps4-splash-normal-boot-only.patch`
+38. `patches/kernel/android-mainline-7.3.0-ps4-kexec-gladius-compute-reset.patch`
+39. `patches/kernel/android-mainline-7.3.0-ps4-menu-1080p.patch`
+40. `patches/kernel/android-mainline-7.3.0-ps4-gladius-ring-retry.patch`
+41. `patches/kernel/android-mainline-7.3.0-ps4-vbstate-warning.patch`
+42. `patches/kernel/android-mainline-7.3.0-ps4-aeolia-hdmi-events.patch`
+43. `patches/kernel/android-mainline-7.3.0-ps4-hdmi-replug-modeset.patch`
 
 See [the build and test procedure](../../docs/WIFI-BRINGUP.md).

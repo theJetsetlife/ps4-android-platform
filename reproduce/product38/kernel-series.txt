@@ -39,3 +39,5 @@ android-mainline-7.3.0-ps4-kexec-gladius-compute-reset.patch
 android-mainline-7.3.0-ps4-menu-1080p.patch
 android-mainline-7.3.0-ps4-gladius-ring-retry.patch
 android-mainline-7.3.0-ps4-vbstate-warning.patch
+android-mainline-7.3.0-ps4-aeolia-hdmi-events.patch
+android-mainline-7.3.0-ps4-hdmi-replug-modeset.patch

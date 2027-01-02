@@ -1,0 +1,36 @@
+Subject: drm/amdgpu: ps4_bridge: full mode set after an HDMI replug
+
+After the cable was pulled and plugged in again, Android asks for the picture
+with the same mode as before. drm_crtc_helper_set_config() then only swaps the
+framebuffer. The HDMI chip is never set up for the new link, and the screen
+stays black until the display is switched off and on.
+
+When the power controller reports a plug, mark the connector as switched off.
+The next mode set is then a full one, as after a real DPMS off.
+
+Tested on 2027-01-02 on a PS4 Fat (CUH-1115A), test kernels #91 and #93 (this
+change): without it the screen stayed black; with it the picture was set up
+0.25 s after the plug, with nothing touched. Not tested on the Slim and the Pro.
+Recovery and the other menus do not set the mode again, so a replug there still
+leaves them black.
+---
+--- a/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
++++ b/drivers/gpu/drm/amd/amdgpu/ps4_bridge.c
+@@ -1458,6 +1458,17 @@
+ 		    drm_get_connector_status_name(status), copy ? edid_size : 0);
+ 	if (mn_bridge->extcon && status == connector_status_disconnected)
+ 		extcon_set_state_sync(mn_bridge->extcon, EXTCON_DISP_HDMI, false);
++	if (status == connector_status_connected) {
++		struct drm_device *dev = mn_bridge->connector->dev;
++
++		/* The HDMI chip has to be set up again for the new link. The mode
++		 * is often the same as before, and the next mode set would then
++		 * only swap the picture. As after a DPMS off, make it a full one.
++		 */
++		drm_modeset_lock_all(dev);
++		mn_bridge->connector->dpms = DRM_MODE_DPMS_OFF;
++		drm_modeset_unlock_all(dev);
++	}
+ 	drm_kms_helper_connector_hotplug_event(mn_bridge->connector);
+ }
+ 
