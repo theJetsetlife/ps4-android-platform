@@ -301,7 +301,8 @@ ifeq ($(filter eng userdebug,$(TARGET_BUILD_VARIANT)),)
 $(error PS4_ADB_AUTH_REQUIRED=false is only supported on eng/userdebug builds)
 endif
 PRODUCT_SYSTEM_PROPERTIES += ro.adb.secure=0
-else
+else ifneq ($(TARGET_BUILD_VARIANT),user)
+# build/soong/scripts/gen_build_prop.py adds the same line to user builds.
 PRODUCT_SYSTEM_PROPERTIES += ro.adb.secure=1
 endif
 

@@ -115,7 +115,9 @@ class RubyDesktopTest(unittest.TestCase):
                 authenticated = self.evaluate(f"TARGET_BUILD_VARIANT={variant}",
                                               "PS4_ADB_AUTH_REQUIRED=true")
                 self.assertEqual(authenticated.returncode, 0, authenticated.stderr)
-                self.assertIn("ro.adb.secure=1", authenticated.stdout.split())
+                # Android's gen_build_prop.py adds the line to user builds itself.
+                self.assertEqual(authenticated.stdout.split().count("ro.adb.secure=1"),
+                                 0 if variant == "user" else 1)
                 self.assertIn("service.adb.tcp.port=5555", authenticated.stdout.split())
                 self.assertNotIn("ro.adb.secure=0", authenticated.stdout.split())
 
@@ -128,7 +130,7 @@ class RubyDesktopTest(unittest.TestCase):
 
         user = self.evaluate("TARGET_BUILD_VARIANT=user")
         self.assertEqual(user.returncode, 0, user.stderr)
-        self.assertIn("ro.adb.secure=1", user.stdout.split())
+        self.assertFalse([w for w in user.stdout.split() if w.startswith("ro.adb.secure")])
         for token in ("ro.adb.secure=0", "persist.adb.tcp.port=5555", "ps4-bootlog"):
             self.assertNotIn(token, user.stdout.split())
         # Every variant must be able to install module updates.
