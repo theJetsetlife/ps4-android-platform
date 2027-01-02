@@ -41,3 +41,4 @@ android-mainline-7.3.0-ps4-gladius-ring-retry.patch
 android-mainline-7.3.0-ps4-vbstate-warning.patch
 android-mainline-7.3.0-ps4-aeolia-hdmi-events.patch
 android-mainline-7.3.0-ps4-hdmi-replug-modeset.patch
+android-mainline-7.3.0-ps4-gpu-readout.patch

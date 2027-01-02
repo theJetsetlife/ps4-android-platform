@@ -93,13 +93,13 @@ def main():
         p38 = ROOT / "product38"
         patches = [p.strip() for p in (p38 / "kernel-series.txt").read_text().splitlines()
                    if p.strip() and not p.strip().startswith("#")]
-        require(len(patches) == 43, "Unexpected Product 38 kernel series length")
+        require(len(patches) == 44, "Unexpected Product 38 kernel series length")
         with tempfile.TemporaryDirectory() as tmp:
             base_patch = Path(tmp) / "mainline-7.3-ps4-base.patch"
             base_patch.write_bytes(lzma.decompress((p38 / "mainline-7.3-ps4-base.patch.xz").read_bytes()))
             steps = [(base_patch, "cbd219d1d11fc3f77babd73299428acd62959d1e")]
             for i, name in enumerate(patches):
-                expected = "dec45db3be47a10de539404fff1ba4b592aa80ce" if i == len(patches) - 1 else None
+                expected = "7745cc98d914af5d01f9a631cb201cc3b9c59af3" if i == len(patches) - 1 else None
                 steps.append((ROOT.parent / "patches/kernel" / name, expected))
             check_tree(args.mainline, "f560422e05b78b2bd66b55ff70e3a4de104e0c65", steps)
         print("Linux 7.3.0 (#94) kernel patch tree verified")

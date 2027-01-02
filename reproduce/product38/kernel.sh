@@ -21,7 +21,7 @@ export PATH="$clang:$PATH"
 upstream_base=f560422e05b78b2bd66b55ff70e3a4de104e0c65
 upstream_tree=49551b234d362bd87c8bf7514ecb9cdce98c3773
 ps4_base_tree=cbd219d1d11fc3f77babd73299428acd62959d1e
-k94_tree=dec45db3be47a10de539404fff1ba4b592aa80ce
+k94_tree=7745cc98d914af5d01f9a631cb201cc3b9c59af3
 
 test "$(git -C "$mainline" rev-parse "$upstream_base^{tree}")" = "$upstream_tree"
 (cd "$repo" && sha256sum -c "$here/patches.sha256" >/dev/null)

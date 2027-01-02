@@ -189,6 +189,8 @@ open hardware checks.
     Fat: ask the power controller for HDMI cable messages, as on the Slim and the Pro. On a CUH-1115A the messages arrive in the same format.
 43. [android-mainline-7.3.0-ps4-hdmi-replug-modeset.patch](android-mainline-7.3.0-ps4-hdmi-replug-modeset.patch)
     Set the HDMI chip up completely after a replug, also when the mode is the same as before. On a Fat the picture was back 0.25 s after the plug. Not tested on the Slim and the Pro; in recovery and the other menus a replug still leaves the screen black.
+44. [android-mainline-7.3.0-ps4-gpu-readout.patch](android-mainline-7.3.0-ps4-gpu-readout.patch)
+    Report the GPU load in `gpu_busy_percent` and the clock in `pp_dpm_sclk`, where monitoring tools look for them. On a Fat: 800 MHz, 0% at rest, 17% while menus were drawn. The Pro reports the load only. Not tested on the Slim and the Pro.
 
 ### Outside the default series
 

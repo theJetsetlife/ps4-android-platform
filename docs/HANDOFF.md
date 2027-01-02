@@ -36,7 +36,7 @@ This block is the current state. Older entries below are history.
   Orbis in the power menu, the loader's yellow and red warnings.
 - **Keys:** Stable, Beta and Dev each have their own Verified Boot key. Moving
   to r5.5, or between channels, erases the data once.
-- **Kernel source:** `#94`, tree `dec45db3be47a10de539404fff1ba4b592aa80ce`, 43 patches
+- **Kernel source:** `#94`, tree `7745cc98d914af5d01f9a631cb201cc3b9c59af3`, 43 patches
   ([series](../reproduce/product38/kernel-series.txt)). Test kernels `#89`,
   `#91` and `#93` added the last three changes one by one. `#94` is not built
   yet.

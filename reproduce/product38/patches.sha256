@@ -112,3 +112,4 @@ fe469ee659c9f574d5fc178b63432224dac4850926bd872b17294e741235db12  patches/kernel
 4b121160ad52860ca67b32a4a9322de7e06d3a092b4ec84031101e4fd4459096  patches/kernel/android-mainline-7.3.0-ps4-vbstate-warning.patch
 d3251186751a3c375a757b603ab4016728d70ee508eab4397f04a3ba1b96db08  patches/kernel/android-mainline-7.3.0-ps4-aeolia-hdmi-events.patch
 85650f37369ab37284801e742e2e73ac4728915b5a8e29356ca43dc718309378  patches/kernel/android-mainline-7.3.0-ps4-hdmi-replug-modeset.patch
+88f79a0f9badfd5e44c033660677f73b16e8e0d28eb2bc29732b9742f65112e1  patches/kernel/android-mainline-7.3.0-ps4-gpu-readout.patch

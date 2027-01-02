@@ -23,7 +23,7 @@ or apply [apply.sh](apply.sh) to a Product 36 staged AOSP checkout (superseding
 
 All patch checksums are locked in [patches.sha256](patches.sha256) and checked
 by `python3 -B reproduce/check.py` (pass `--mainline "$MAINLINE_REPO"` to
-verify exact Kernel `#94` source tree hash `dec45db3be47a10de539404fff1ba4b592aa80ce`).
+verify exact Kernel `#94` source tree hash `7745cc98d914af5d01f9a631cb201cc3b9c59af3`).
 
 ## Clean-room check
 
@@ -168,7 +168,7 @@ and six RTL8761 firmware files):
 33. `patches/kernel/android-mainline-7.3.0-ps4-ddr3-block-device.patch`
 34. `patches/kernel/android-mainline-7.3.0-ps4-kexec-gpu-interrupts.patch`
 
-Kernel `#94` (`ps4.r5.5`) adds patches 35–43. Patch 35 changes the Wi-Fi modules
+Kernel `#94` (`ps4.r5.5`) adds patches 35–44. Patch 35 changes the Wi-Fi modules
 as well:
 
 35. `patches/kernel/android-mainline-7.3.0-mwifiex-failed-init.patch`
@@ -180,5 +180,6 @@ as well:
 41. `patches/kernel/android-mainline-7.3.0-ps4-vbstate-warning.patch`
 42. `patches/kernel/android-mainline-7.3.0-ps4-aeolia-hdmi-events.patch`
 43. `patches/kernel/android-mainline-7.3.0-ps4-hdmi-replug-modeset.patch`
+44. `patches/kernel/android-mainline-7.3.0-ps4-gpu-readout.patch`
 
 See [the build and test procedure](../../docs/WIFI-BRINGUP.md).

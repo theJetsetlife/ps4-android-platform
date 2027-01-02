@@ -1,0 +1,130 @@
+PS4: report the GPU load and clock
+
+amdgpu creates gpu_busy_percent and pp_dpm_sclk only with its power
+management block, which the PS4 does not have. Provide both, read-only, with
+the usual names and format. The load is sampled for about 0.1 s while the file
+is read. The clock comes from the active divider; the PS4 Pro takes its clock
+from another PLL and gets the load only.
+
+--- a/drivers/gpu/drm/amd/amdgpu/liverpool_smu.c
++++ b/drivers/gpu/drm/amd/amdgpu/liverpool_smu.c
+@@ -15,9 +15,13 @@
+ #include <linux/io.h>
+ #include <linux/mutex.h>
+ 
++#include <drm/drm_drv.h>
+ #include <asm/ps4.h>
+ #include "amdgpu.h"
++#include "liverpool_clk.h"
+ #include "liverpool_smu.h"
++#include "gca/gfx_7_2_d.h"
++#include "gca/gfx_7_2_sh_mask.h"
+ 
+ #define LIVERPOOL_SMU_MSG_REG		0xc2100000
+ #define LIVERPOOL_SMU_RESP_REG		0xc2100004
+@@ -268,7 +272,72 @@
+ }
+ static DEVICE_ATTR_WO(liverpool_smu_cmd);
+ 
++/*
++ * The PS4 has no amdgpu power management block, so amdgpu_pm.c does not
++ * create its usual files. Provide the two read-only ones that monitoring
++ * tools need, under the same names and in the same format.
++ */
++#define LIVERPOOL_BUSY_SAMPLES		100
++
++static ssize_t gpu_busy_percent_show(struct device *dev,
++				     struct device_attribute *attr, char *buf)
++{
++	struct amdgpu_device *adev =
++		drm_to_adev(pci_get_drvdata(to_pci_dev(dev)));
++	u32 i, busy = 0;
++	int idx;
++
++	if (amdgpu_in_reset(adev))
++		return -EPERM;
++	if (!drm_dev_enter(adev_to_drm(adev), &idx))
++		return -ENODEV;
++
++	/* Sampled only while the file is read: about 0.1 s, no idle cost. */
++	for (i = 0; i < LIVERPOOL_BUSY_SAMPLES; i++) {
++		if (RREG32(mmGRBM_STATUS) & GRBM_STATUS__GUI_ACTIVE_MASK)
++			busy++;
++		usleep_range(900, 1100);
++	}
++	drm_dev_exit(idx);
++
++	return sysfs_emit(buf, "%u\n", busy * 100 / LIVERPOOL_BUSY_SAMPLES);
++}
++static DEVICE_ATTR_RO(gpu_busy_percent);
++
++static ssize_t pp_dpm_sclk_show(struct device *dev,
++				struct device_attribute *attr, char *buf)
++{
++	struct amdgpu_device *adev =
++		drm_to_adev(pci_get_drvdata(to_pci_dev(dev)));
++	u32 sclk;
++	int idx;
++
++	if (amdgpu_in_reset(adev))
++		return -EPERM;
++	if (!drm_dev_enter(adev_to_drm(adev), &idx))
++		return -ENODEV;
++	sclk = liverpool_clk_get_sclk(adev);
++	drm_dev_exit(idx);
++
++	return sysfs_emit(buf, "0: %uMhz *\n", sclk / 100);
++}
++static DEVICE_ATTR_RO(pp_dpm_sclk);
++
++static umode_t liverpool_smu_attr_visible(struct kobject *kobj,
++					  struct attribute *attr, int n)
++{
++	struct amdgpu_device *adev =
++		drm_to_adev(pci_get_drvdata(to_pci_dev(kobj_to_dev(kobj))));
++
++	/* Gladius takes its clock from another PLL: no value beats a wrong one. */
++	if (attr == &dev_attr_pp_dpm_sclk.attr && adev->asic_type != CHIP_LIVERPOOL)
++		return 0;
++	return attr->mode;
++}
++
+ static struct attribute *liverpool_smu_attrs[] = {
++	&dev_attr_gpu_busy_percent.attr,
++	&dev_attr_pp_dpm_sclk.attr,
+ 	&dev_attr_liverpool_smu_cmd.attr,
+ 	&dev_attr_liverpool_smu_mempstate.attr,
+ 	NULL,
+@@ -276,6 +345,7 @@
+ 
+ static const struct attribute_group liverpool_smu_attr_group = {
+ 	.attrs = liverpool_smu_attrs,
++	.is_visible = liverpool_smu_attr_visible,
+ };
+ 
+ int liverpool_smu_sysfs_init(struct amdgpu_device *adev)
+--- a/drivers/gpu/drm/amd/amdgpu/liverpool_clk.c
++++ b/drivers/gpu/drm/amd/amdgpu/liverpool_clk.c
+@@ -205,6 +205,12 @@
+ 	return 2500;
+ }
+ 
++/* Current engine clock in 10 kHz units, from the active divider. */
++u32 liverpool_clk_get_sclk(struct amdgpu_device *adev)
++{
++	return liverpool_did_clock(RREG32_SMC(CG_SCLK_CNTL) & SCLK_DIVIDER_MASK);
++}
++
+ static u32 liverpool_clock_level(struct amdgpu_device *adev, u32 block, u32 bit,
+ 				 u32 levels, u32 did)
+ {
+--- a/drivers/gpu/drm/amd/amdgpu/liverpool_clk.h
++++ b/drivers/gpu/drm/amd/amdgpu/liverpool_clk.h
+@@ -6,6 +6,7 @@
+ 
+ #ifdef CONFIG_DRM_AMDGPU_CIK
+ int liverpool_clk_force_max(struct amdgpu_device *adev);
++u32 liverpool_clk_get_sclk(struct amdgpu_device *adev);
+ int liverpool_clk_gladius_set_div(struct amdgpu_device *adev, unsigned int div);
+ #else
+ static inline int liverpool_clk_force_max(struct amdgpu_device *adev)

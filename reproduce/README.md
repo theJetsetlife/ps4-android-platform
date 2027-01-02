@@ -76,7 +76,7 @@ for the development layout. Do not use this guide to flash a disk.
 
 ## Reproducibility limits
 
-- **Checked:** the kernel source (`#94`, tree `dec45db3...`) and all 34 patched Android projects are recreated
+- **Checked:** the kernel source (`#94`, tree `7745cc98...`) and all 34 patched Android projects are recreated
   from public commits and this repository alone. Commands: `reproduce/check.py --mainline "$mainline"` and
   [check_android.py](product38/README.md#clean-room-check). The real
   `apply.sh` was also run on clean copies of the projects and gave the same trees.
