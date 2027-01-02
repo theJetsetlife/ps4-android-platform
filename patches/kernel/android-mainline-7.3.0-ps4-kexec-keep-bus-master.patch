@@ -1,40 +1,54 @@
-Subject: PCI: PS4: leave bus mastering on for every device at a kexec
+Subject: PCI: PS4 Pro: leave bus mastering on for every device at a kexec
 
 ps4-kexec-bus-master keeps bus mastering on for a list of functions that was
 made for the Fat (Aeolia) and clears it on the others. On the PS4 Pro (Belize)
 the USB function also carries SATA, and restarts failed about as often as they
 worked. The loader that starts Linux from the PS4 system clears bus mastering on
-no device. Do the same here.
+no device. Do the same on Belize. The Fat and the Slim keep the list.
 
-On a PS4 Pro this kernel (clean #58 plus this change, #79) came back from six
-restarts out of six on 2027-01-01. The pass mark is ten in a row. It is not
-tested on the Fat or the Slim.
+Every restart into Android, recovery, fastbootd or the bootloader goes through
+this function, so one change covers them all.
+
+Test kernel #79 did this on every console model. On a PS4 Pro it came back from
+six Android restarts out of six on 2027-01-01 and started the bootloader once.
+The pass mark is ten in a row. This version, limited to Belize, is #82. It is
+compiled and not tested on a console yet.
 ---
 --- a/drivers/pci/pci-driver.c
 +++ b/drivers/pci/pci-driver.c
-@@ -576,23 +576,8 @@
+@@ -557,6 +557,20 @@
+ 	pci_dev_put(pci_dev);
+ }
+ 
++#ifdef CONFIG_X86_PS4
++/* Belize is the PS4 Pro's southbridge. */
++static bool pci_is_ps4_belize(void)
++{
++	static const struct pci_device_id belize[] = {
++		{ PCI_DEVICE(PCI_VENDOR_ID_SONY, PCI_DEVICE_ID_SONY_BELIZE_ACPI) },
++		{ }
++	};
++
++	return boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4 &&
++	       pci_dev_present(belize);
++}
++#endif
++
+ static void pci_device_shutdown(struct device *dev)
+ {
+ 	struct pci_dev *pci_dev = to_pci_dev(dev);
+@@ -576,6 +590,14 @@
  	 */
  	if (kexec_in_progress && (pci_dev->current_state <= PCI_D3hot)) {
  #ifdef CONFIG_X86_PS4
--		/*
--		 * Keep PCI Bus Master enabled on PS4 root/IOMMU (00:00.*),
--		 * Liverpool/Gladius GPU/audio (00:01.*), AMD Fam15h Northbridge
--		 * (00:18.*), and southbridge ACPI/ICC, GbE, PCIe glue / DDR3-SPM
--		 * (00:14.{0,1,4,6}) during kexec, matching the hardware state
--		 * Orbis hands Linux.
--		 */
--		if (boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4 &&
--		    pci_dev->bus && pci_dev->bus->number == 0 &&
--		    (PCI_SLOT(pci_dev->devfn) == 0x00 ||
--		     PCI_SLOT(pci_dev->devfn) == 0x01 ||
--		     PCI_SLOT(pci_dev->devfn) == 0x18 ||
--		     (PCI_SLOT(pci_dev->devfn) == 0x14 &&
--		      (PCI_FUNC(pci_dev->devfn) == 0 ||
--		       PCI_FUNC(pci_dev->devfn) == 1 ||
--		       PCI_FUNC(pci_dev->devfn) == 4 ||
--		       PCI_FUNC(pci_dev->devfn) == 6))))
-+		/* The PS4 kexec payload starts Linux with bus mastering left on. */
-+		if (boot_params.hdr.hardware_subarch == X86_SUBARCH_PS4)
- 			return;
- #endif
- 		pci_clear_master(pci_dev);
++		/*
++		 * The list below was made for Aeolia. On Belize, USB and SATA
++		 * share one function, and restarts failed about half of the
++		 * time. Leave bus mastering on for every device there, as the
++		 * payload that starts Linux from Orbis does.
++		 */
++		if (pci_is_ps4_belize())
++			return;
+ 		/*
+ 		 * Keep PCI Bus Master enabled on PS4 root/IOMMU (00:00.*),
+ 		 * Liverpool/Gladius GPU/audio (00:01.*), AMD Fam15h Northbridge

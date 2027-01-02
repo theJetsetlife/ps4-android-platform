@@ -1,0 +1,49 @@
+Subject: PS4: draw the boot splash only on a normal Android start
+
+The splash looked for the recovery and bootloader flags on the kernel command
+line, but ps4-abl passes them in the bootconfig. It was therefore drawn over
+recovery and the bootloader as well. Read androidboot.force_normal_boot from the
+bootconfig, which only a normal start has. Compiled, not tested on a console.
+---
+--- a/arch/x86/platform/ps4/bootsplash.c
++++ b/arch/x86/platform/ps4/bootsplash.c
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-2.0
++#include <linux/bootconfig.h>
+ #include <linux/fb.h>
+ #include <linux/io.h>
+ #include <linux/init.h>
+@@ -19,6 +20,23 @@
+ }
+ __setup("ps4_silent_hdmi", ps4_silent_hdmi);
+ 
++/*
++ * ps4-abl passes the boot mode in the bootconfig, not on the command line. Only
++ * a normal Android boot has force_normal_boot=1; recovery, fastbootd and the
++ * bootloader menu draw on the same framebuffer and must not get the splash.
++ * The bootconfig is freed after the initcalls, so read it here.
++ */
++static bool ps4_normal_boot __ro_after_init;
++
++static int __init ps4_splash_read_mode(void)
++{
++	const char *val = xbc_find_value("androidboot.force_normal_boot", NULL);
++
++	ps4_normal_boot = val && !strcmp(val, "1");
++	return 0;
++}
++core_initcall(ps4_splash_read_mode);
++
+ void ps4_draw_bootsplash(struct fb_info *info)
+ {
+ 	u8 __iomem *base;
+@@ -31,8 +49,7 @@
+ 		return;
+ 	if (!ps4_fbcon_muted)
+ 		return;
+-	if (strstr(saved_command_line, "bootloader_mode=1") ||
+-	    strstr(saved_command_line, "androidboot.mode=recovery"))
++	if (!ps4_normal_boot)
+ 		return;
+ 	if (info->var.bits_per_pixel != 32)
+ 		return;

@@ -107,6 +107,15 @@ The Slim and the Fat run the same code and need the same series.
   update, recovery, fastbootd and the bootloader menu would then need a start
   from the PS4 system.
 
+Every restart into Android, recovery, fastbootd or the bootloader uses the same
+kernel path, so the change covers all of them. `adb reboot bootloader` worked
+once with `#79`; recovery and fastbootd are not tested. Each slot needs its own
+kernel with the change. A restart to the PS4 system is a hardware reset and is
+not affected.
+
+`#82` limits the change to the PS4 Pro and also stops the boot splash from being
+drawn over recovery and the bootloader. It is not tested on a console yet.
+
 One open point from the `#79` series: shortly after restart 5 the HDMI output
 read as disconnected once. The TV had no picture during the restarts and showed
 one again after restart 6.
